@@ -188,6 +188,16 @@ class InstanceDiagnosticTests(unittest.TestCase):
         self.assertEqual(len(report["processes"]), 1)
         self.assertFalse(report_succeeded(report))
 
+    def test_inspector_rejects_multiple_canonical_runtimes_on_one_instance(self) -> None:
+        instance = SERVICE + "-7d458c8976-zsc58"
+        report = self._inspect_synthetic_process(
+            extra_instance=instance,
+            inspector_instance=instance,
+        )
+        self.assertEqual(len(report["processes"]), 2)
+        self.assertIn("canonical_runtime_process_count_unverified", report["failures"])
+        self.assertFalse(report_succeeded(report))
+
     def test_api_missing_authorization_never_requests(self) -> None:
         for environment, reason in (({}, "render_api_credential_unavailable"),):
             with patch.dict("os.environ", environment, clear=True), patch(

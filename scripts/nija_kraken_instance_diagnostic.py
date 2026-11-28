@@ -242,6 +242,8 @@ def inspect_instance() -> dict:
     except (OSError, ValueError):
         result["failures"].append("process_inventory_unavailable")
     if result["processes"]:
+        if len(result["processes"]) != 1:
+            result["failures"].append("canonical_runtime_process_count_unverified")
         since = min(row["started_at_epoch"] for row in result["processes"]) - 1
         counts: Counter[str] = Counter()
         for relative in ("nija.log", "nija.log.1", "data/nija.log", "logs/nija.log"):
