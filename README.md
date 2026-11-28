@@ -1,5 +1,41 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
+## Current implementation and production readiness — November 28, 2026
+
+**Status: active engineering and recovery; Kraken live-order activation is NO-GO.** This checkpoint summarizes repository evidence and dated operator reports, not a new production inspection. Historical checkpoints below remain for incident recovery; use this section and the linked issue for the latest documented status.
+
+### Engineering and product status
+
+| Workstream | Repository-confirmed progress | Outstanding acceptance |
+| --- | --- | --- |
+| Kraken recovery | [#4191](https://github.com/dantelrharrell-debug/Nija/pull/4191) and [#4194](https://github.com/dantelrharrell-debug/Nija/pull/4194) merged into the protected release: zero-fill restart and native API-key response parsing. | Genuine opening inventory, signed evidence, exact-release verification and installed production collector. |
+| Kraken release gates | [#4232](https://github.com/dantelrharrell-debug/Nija/pull/4232) remains open and unmerged; candidate includes extended-wallet hold checks from closed, unmerged [#4231](https://github.com/dantelrharrell-debug/Nija/pull/4231), CI repairs and runtime dependency cleanup. | Verify exact candidate source pins, hosted security and artifact checks; no production rollout established. |
+| Trading Foundations | [#4183](https://github.com/dantelrharrell-debug/Nija/pull/4183) merged to main: private entitlement-checked range playback. [#4251](https://github.com/dantelrharrell-debug/Nija/pull/4251) merged to the course sandbox branch: read-only media enforcement backport. | Exact deployed source, complete checksum-verified private inventory, authenticated playback and seeking, anonymous denial, entitlement delivery, refund/revocation and restart persistence. Reported TEST payment and webhook acknowledgments alone do not prove delivery. Retire public paid assets only after buyer access is verified. |
+| Founding 100 billing | [#4238](https://github.com/dantelrharrell-debug/Nija/pull/4238) merged to main; 139 focused offline tests reported. GET-only verifier requires a genuine invoice-scoped TEST payment, succeeded PaymentIntent and matching captured $50 charge. | Run against an authorized existing synthetic Stripe Test Clock; verify the actual provider payment and entitlement lifecycle separately. No live checkout certification inferred. |
+| Trading IQ Challenge | Existing $1 results and TEST checkout work remain tracked in [#4061](https://github.com/dantelrharrell-debug/Nija/pull/4061) and earlier checkpoints. | Verify exact deployed build, genuine sandbox payment, signed webhook, results entitlement, duplicate/refund handling and mobile completion before claiming live readiness. |
+| Adaptive intelligence | [#4184](https://github.com/dantelrharrell-debug/Nija/pull/4184) merged to main: owner-aligned acceptance policy, documentation only. | Audit and integrate existing learning modules; require chronological out-of-sample evaluation, verified costs, drawdown and risk limits before promoting any policy. No guarantee of profitability. |
+| Website, leads and outreach | Preserve the existing public site, free resources and consent-based lead workflow. | Independently verify public availability, private asset isolation, consent persistence, forwarding acknowledgments and real inbox delivery; do not infer delivery from configuration alone. |
+
+### Kraken production recovery: prioritized acceptance gates
+
+The [November 28 operator checkpoint](https://github.com/dantelrharrell-debug/Nija/issues/3890#issuecomment-7242940591) records a read-only production observation at 09:20 Pacific: `READ_ONLY_RECOVERY`, `allow_new_orders=false`, collector missing and 0/13 fresh certified observations. This is a dated reported observation, not a fresh inspection performed for this README. The running image digest and live execution proof were unverified. The [subsequent candidate update](https://github.com/dantelrharrell-debug/Nija/issues/3890#issuecomment-7243240213) reports 41 focused inventory/restore tests passing locally; hosted checks were running. The reviewed candidate at that update is `9d2750e3537cd372ddf44817c620ef5508a4c502`. Do not equate local tests or a healthy service with production certification.
+
+| Priority | Required work | Measurable acceptance |
+| --- | --- | --- |
+| P0 | Reconcile account-wide durable records with the retained private broker evidence. | One verified opening cutoff covering every order-producing process and durable store; journal watermark, writer/nonce authority, pending/retry intents and duplicate records reconciled. Preserve all 13 unresolved historical closes until provenance-backed disposition; no invented opening lots or zero obligations. |
+| P0 | Complete protective-exit, position and wallet reconciliation. | Genuine account-scoped balances, holds, fees, positions, open orders and applicable exits agree with reviewed evidence; unmatched items explicitly block certification. |
+| P0 | Complete release review and protected startup. | Exact source and immutable artifact verified; mandatory security and artifact gates pass; genuine required receipts verify; private startup files approved and provisioned only under separately authorized operation. |
+| P0 | Verify collector in the final production interpreter. | Factory registered, collector installed and 13/13 fresh authenticated observations; exclusive writer and nonce ownership, durable deduplication, risk publisher, kill switch, alerts and rollback verified. |
+| P1 | Obtain explicit bounded activation decision. | Owner receives the complete evidence and separately authorizes defined scope and risk limits only after all production acceptance gates pass. Missing/stale evidence remains fail-closed. |
+
+**Authorized scope:** repository documentation, offline tests, and already authorized read-only evidence review may proceed without changing production. New broker collection, protected-file provisioning, deployments, live payment activation, and live order admission require their applicable explicit authorization and verified prerequisites. Do not repeat completed repairs or broker queries merely to refresh documentation. Follow [recovery issue #3890](https://github.com/dantelrharrell-debug/Nija/issues/3890) for the evidence chain and current review requirements. Keep private receipts, keys, customer data and account-specific inventories outside the public repository.
+
+### Evidence and profitability discipline
+
+Track verified net trading P&L after fees and financing, drawdown, profit factor, and net operating profit per verified unique visitor against the $1 target. Report missing or incomplete evidence as **unverified**, not zero; segregate paper, backtest, sandbox and live results. Promote learning changes only with reproducible evaluation and retained risk controls. This README change is documentation only; it does not activate trading or checkout, deploy software, change credentials or modify production configuration.
+
+---
+
 ## Kraken recovery follow-up — November 22, 2026 (repository documentation)
 
 **New review references:** [PR #4094](https://github.com/dantelrharrell-debug/Nija/pull/4094) addresses history-recovery source pins; [PR #4096](https://github.com/dantelrharrell-debug/Nija/pull/4096) addresses durable submission intent; [PR #4099](https://github.com/dantelrharrell-debug/Nija/pull/4099) and [PR #4100](https://github.com/dantelrharrell-debug/Nija/pull/4100) address deployed snapshot-tool verification and atomic journal installation. [PR #4101](https://github.com/dantelrharrell-debug/Nija/pull/4101) is a release synchronization reference. **Verify each PR's merge status, exact SHA, and CI results before treating its changes as integrated.** These references do not prove that the recovery tool or journals are installed in production.
