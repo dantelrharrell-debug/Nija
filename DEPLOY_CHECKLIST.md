@@ -496,7 +496,7 @@ groups:
           severity: critical
         annotations:
           summary: "NIJA service is down"
-          
+
       - alert: HighErrorRate
         expr: rate(http_requests_total{status=~"5.."}[5m]) > 0.1
         for: 5m

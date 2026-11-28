@@ -167,15 +167,15 @@ leverage_state = dynamic_leverage_engine.calculate_leverage(
 )
 
 # 5. Only execute if all checks pass
-if (ensemble and 
+if (ensemble and
     signal_ensemble_system.should_execute(ensemble) and
     prediction.should_execute):
-    
+
     # Calculate position size with leverage
     size, margin = dynamic_leverage_engine.calculate_position_size_with_leverage(
         base_size, leverage_state.current_leverage
     )
-    
+
     # Execute trade
     execute_trade(symbol, size, margin)
 ```

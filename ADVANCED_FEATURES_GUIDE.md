@@ -226,7 +226,7 @@ print(f"Drawdown factor: {state.drawdown_factor:.2f}")
 # Calculate position size with leverage
 base_size = 1000.0
 leveraged_size, margin = dynamic_leverage_engine.calculate_position_size_with_leverage(
-    base_size, 
+    base_size,
     state.current_leverage
 )
 print(f"Position size: ${leveraged_size:.2f} (margin: ${margin:.2f})")
@@ -568,7 +568,7 @@ if opportunity and opportunity.is_valid():
     print(f"Buy on {opportunity.buy_exchange.value} @ ${opportunity.buy_price:.2f}")
     print(f"Sell on {opportunity.sell_exchange.value} @ ${opportunity.sell_price:.2f}")
     print(f"Estimated profit: ${opportunity.estimated_profit_usd:.2f}")
-    
+
     # Execute
     cross_exchange_arbitrage_engine.execute_arbitrage(opportunity)
 ```
@@ -642,7 +642,7 @@ if route:
     print(f"Average price: ${route.avg_price:.2f}")
     print(f"Total fees: ${route.total_fees:.2f}")
     print(f"Slippage: {route.slippage_pct:.2f}%")
-    
+
     for segment in route.segments:
         print(f"  {segment.side.upper()} {segment.size} on {segment.exchange.value} @ ${segment.price:.2f}")
 ```
@@ -712,7 +712,7 @@ should_rebalance, reason = risk_parity_engine.should_rebalance()
 
 if should_rebalance:
     print(f"Rebalancing needed: {reason}")
-    
+
     # Execute rebalance (dry run)
     summary = risk_parity_engine.execute_rebalance(dry_run=True)
     print(f"Would execute {len(summary['trades'])} trades")
@@ -747,7 +747,7 @@ def advanced_trade_decision(user_id, symbol, df, indicators, price):
     """
     # 1. Detect market regime
     regime_state, strategy = adaptive_regime_engine.detect_regime(df, indicators)
-    
+
     # 2. Generate signals from multiple strategies
     # (In practice, you'd have multiple strategy instances)
     signal = TradeSignal(
@@ -759,13 +759,13 @@ def advanced_trade_decision(user_id, symbol, df, indicators, price):
         price=price
     )
     signal_ensemble_system.add_signal(signal)
-    
+
     # 3. Generate ensemble signal
     ensemble = signal_ensemble_system.generate_ensemble_signal(symbol, price)
-    
+
     if not ensemble or not signal_ensemble_system.should_execute(ensemble):
         return None  # No valid signal
-    
+
     # 4. Extract features for AI filter
     features = TradeFeatures(
         rsi_9=indicators['rsi_9'].iloc[-1],
@@ -786,24 +786,24 @@ def advanced_trade_decision(user_id, symbol, df, indicators, price):
         signal_confidence=ensemble.confidence,
         signal_vote_count=ensemble.vote_count
     )
-    
+
     # 5. Predict trade quality
     prediction = ai_trade_quality_filter.predict(features)
-    
+
     if not prediction.should_execute:
         return None  # Rejected by AI filter
-    
+
     # 6. Get user's trading container
     container = user_capital_isolation_engine.get_container(user_id)
-    
+
     if not container:
         return None  # No container
-    
+
     # 7. Calculate position size
     regime_params = adaptive_regime_engine.get_regime_parameters(regime_state.regime)
     base_size = container.max_position_size_usd * 0.5  # 50% of max
     adjusted_size = base_size * regime_params['position_size_multiplier']
-    
+
     # 8. Apply dynamic leverage
     leverage_state = dynamic_leverage_engine.calculate_leverage(
         volatility_pct=indicators['atr'].iloc[-1] / price,
@@ -812,18 +812,18 @@ def advanced_trade_decision(user_id, symbol, df, indicators, price):
         total_trades=container.total_trades,
         regime_type=regime_state.regime.value
     )
-    
+
     final_size, margin = dynamic_leverage_engine.calculate_position_size_with_leverage(
         adjusted_size,
         leverage_state.current_leverage
     )
-    
+
     # 9. Check if container can open position
     can_open, reason = container.can_open_position(margin)
-    
+
     if not can_open:
         return None  # Cannot open
-    
+
     # 10. Return trade decision
     return {
         'symbol': symbol,
@@ -936,10 +936,10 @@ def test_full_trading_pipeline():
     """Test complete trading pipeline with all features"""
     # Setup
     # ...
-    
+
     # Execute
     decision = advanced_trade_decision(...)
-    
+
     # Assert
     assert decision is not None
     assert 0 < decision['ai_win_probability'] <= 1.0
