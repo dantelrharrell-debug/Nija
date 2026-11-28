@@ -64,6 +64,7 @@ def fake_stripe(*, link=None, price=None, product=None, session_live=False,
     stripe.Charge.retrieve.return_value = {
         "livemode": charge_live, "paid": True, "status": "succeeded",
         "currency": "usd", "amount": 9900, "amount_refunded": 9900 if refunded else 0,
+        "captured": True, "amount_captured": 9900,
         "payment_intent": "pi_test_foundations",
         "refunded": refunded, "disputed": False,
     }

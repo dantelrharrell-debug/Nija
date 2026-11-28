@@ -149,6 +149,8 @@ def reconcile_session(stripe, ledger, session_id):
                 and charge.get("status") == "succeeded"
                 and charge.get("currency") == "usd"
                 and charge.get("amount") == total
+                and charge.get("captured") is True
+                and charge.get("amount_captured") == total
                 and not charge.get("refunded")
                 and charge.get("amount_refunded", 0) == 0
                 and not charge.get("disputed")
