@@ -1,4 +1,4 @@
-"""Opt-in Google Drive revision reader for the isolated Foundations sandbox."""
+"""Opt-in Google Drive verified-head reader for the isolated Foundations sandbox."""
 
 import hashlib
 import hmac
@@ -69,25 +69,13 @@ class DriveSource:
     def _verified(self, entry):
         if not self.valid_entry(entry):
             raise ValueError("drive_revision_configuration_invalid")
-        url = f"{_API}/{entry['file_id']}/revisions/{entry['revision_id']}"
+        url = f"{_API}/{entry['file_id']}"
         settings = dict(allow_redirects=False, timeout=(3, 8), stream=True)
         size = entry["size_bytes"]
-        deadline = monotonic() + 22
+        deadline = monotonic() + 30
         try:
             with self._session() as session:
-                fields = "id,keepForever,mimeType,size"
-                with session.get(url, params={"fields": fields}, **settings) as metadata:
-                    self._check_status(metadata)
-                    raw = bytearray()
-                    for chunk in metadata.iter_content(4096):
-                        if len(raw) + len(chunk) > 4096 or monotonic() >= deadline:
-                            raise ValueError("drive_revision_metadata_invalid")
-                        raw.extend(chunk)
-                    data = json.loads(raw)
-                    if (not isinstance(data, dict) or data.get("id") != entry["revision_id"]
-                            or data.get("keepForever") is not True or data.get("mimeType") != "video/mp4"
-                            or data.get("size") != str(size)):
-                        raise ValueError("drive_revision_metadata_invalid")
+                version = self._checked_head(session, url, settings, entry, deadline)
                 payload = bytearray()
                 digest = hashlib.sha256()
                 with session.get(url, params={"alt": "media"}, headers={"Accept-Encoding": "identity"},
@@ -105,11 +93,36 @@ class DriveSource:
                         payload.extend(chunk)
                 if len(payload) != size or not hmac.compare_digest(digest.hexdigest(), entry["sha256"]):
                     raise ValueError("drive_revision_integrity_mismatch")
+                if self._checked_head(session, url, settings, entry, deadline) != version:
+                    raise ValueError("drive_file_changed_during_fetch")
                 return payload
         except (requests.ConnectionError, requests.Timeout):
             raise DriveTemporaryError("drive_revision_temporarily_unavailable") from None
         except requests.RequestException:
             raise ValueError("drive_revision_unavailable") from None
+
+    def _checked_head(self, session, url, settings, entry, deadline):
+        fields = "id,headRevisionId,version,mimeType,size,trashed,capabilities(canDownload)"
+        with session.get(url, params={"fields": fields}, **settings) as metadata:
+            self._check_status(metadata)
+            raw = bytearray()
+            for chunk in metadata.iter_content(4096):
+                if monotonic() >= deadline:
+                    raise DriveTemporaryError("drive_revision_fetch_timeout")
+                if len(raw) + len(chunk) > 4096:
+                    raise ValueError("drive_revision_metadata_invalid")
+                raw.extend(chunk)
+            data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("drive_revision_metadata_invalid")
+        version, capabilities = data.get("version"), data.get("capabilities")
+        if (data.get("id") != entry["file_id"] or data.get("headRevisionId") != entry["revision_id"]
+                or data.get("mimeType") != "video/mp4" or data.get("size") != str(entry["size_bytes"])
+                or data.get("trashed") is not False or not isinstance(capabilities, dict)
+                or capabilities.get("canDownload") is not True or not isinstance(version, str)
+                or not version.isascii() or not version.isdecimal()):
+            raise ValueError("drive_revision_metadata_invalid")
+        return version
 
     @staticmethod
     def _check_status(reply):

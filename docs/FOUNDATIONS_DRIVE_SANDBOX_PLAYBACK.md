@@ -9,15 +9,22 @@ nor IONOS files should be changed from this rehearsal.
    personal OAuth grant, make a public link, or grant Drive-wide access to unrelated
    files. Use an approved credential stored only as a Render Secret File, never in
    this repository, logs, or chat.
-2. Using the owner identity, retain the exact verified MP4 revisions with Drive's
-   Keep Forever option. The sandbox identity remains read-only and cannot pin or
-   replace revisions. Independently confirm those revisions can be read by the
-   sandbox identity with the Drive read-only scope.
-3. After authorized dependency review, install the Google Auth SDK only in this
-   sandbox. The local adapter smoke test used `google-auth==2.63.1`. The publisher's
-   universal wheel SHA-256 from PyPI is
-   `3c977ca57114a302c2589f3a24be7ca1b6862d30da7619f4230a78809f58a0e9`.
-   Review and pin the complete resolved dependency set before hosted use.
+2. Do not grant Editor or try to read revision history with a Viewer. Test the
+   dedicated identity on a disposable synthetic MP4 before sharing any course
+   files. The identity must be able to read the file metadata, including
+   `headRevisionId`, and download the current blob. Keep the file IDs and
+   approved revision IDs pinned. The adapter denies replacements rather than
+   serving an old revision; Keep Forever is not required by this adapter.
+3. After authorized dependency review, install the read-only SDK only in this
+   sandbox. The separate CPython 3.11 Linux x86_64 lock includes Google Auth and
+   all five new dependencies with reviewed PyPI wheel hashes. Install it after
+   the normal billing requirements, never by adding it to the billing lock:
+
+   ```sh
+   python -m pip install --require-hashes --only-binary=:all: -r requirements-foundations-drive-test.lock
+   python -m pip check
+   ```
+
    Configure the credential at
    `/etc/secrets/.nija-course-drive-reader.json`. Set
    `NIJA_COURSE_DRIVE_TEST_ONLY=true`, `NIJA_COURSE_SANDBOX_MODE=true` and
@@ -32,8 +39,9 @@ nor IONOS files should be changed from this rehearsal.
    repeat the inventory after a sandbox restart. Do not send test events to live
    checkout or treat local fixtures as provider evidence.
 
-The adapter performs a bounded full read (4 MiB maximum) and checks SHA-256 on each
-request before returning bytes or a range. It intentionally has no storage cache,
+The adapter checks file identity, head revision and download permission both
+before and after a bounded full read (4 MiB maximum), and verifies SHA-256
+before returning bytes or a range. It intentionally has no storage cache,
 public redirect, URL override, or fallback to a mutable origin. This is a sandbox
 diagnostic, not a scalable streaming design: measure response latency and resource
 usage with all ten small files before proposing a production adapter. To roll back,
@@ -43,3 +51,5 @@ remove any IONOS asset as part of this procedure.
 Google revision and download contracts:
 https://developers.google.com/workspace/drive/api/guides/manage-revisions
 and https://developers.google.com/workspace/drive/api/guides/manage-downloads.
+File metadata: https://developers.google.com/workspace/drive/api/reference/rest/v3/files.
+Wheel integrity: https://pip.pypa.io/en/stable/topics/secure-installs/.

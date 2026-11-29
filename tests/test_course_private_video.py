@@ -434,7 +434,8 @@ def test_drive_sandbox_checks_binary_revision_and_buyer_on_every_seek(context, m
     assert configured_catalog() == (None, {})
     monkeypatch.delenv("NIJA_COURSE_S3_BUCKET")
     calls = []
-    retain_revision = True
+    head_revision, version, can_download = "fixture-r1", "1", True
+    change_during_media = False
     payload = content
     status = 200
 
@@ -450,13 +451,17 @@ def test_drive_sandbox_checks_binary_revision_and_buyer_on_every_seek(context, m
 
     class Session:
         def get(self, url, params, **kwargs):
-            assert url == "https://www.googleapis.com/drive/v3/files/fixture-file/revisions/fixture-r1"
+            nonlocal version
+            assert url == "https://www.googleapis.com/drive/v3/files/fixture-file"
             assert kwargs["allow_redirects"] is False and kwargs["stream"] is True
             calls.append(params)
             if params == {"alt": "media"}:
+                if change_during_media:
+                    version = "2"
                 return nullcontext(Reply(payload))
             return nullcontext(Reply(json.dumps({
-                "id": "fixture-r1", "keepForever": retain_revision,
+                "id": "fixture-file", "headRevisionId": head_revision, "version": version,
+                "trashed": False, "capabilities": {"canDownload": can_download},
                 "mimeType": "video/mp4", "size": str(len(content)),
             }).encode()))
 
@@ -475,7 +480,16 @@ def test_drive_sandbox_checks_binary_revision_and_buyer_on_every_seek(context, m
     status = 200
     payload = b"z" * len(content)
     assert client.get(LESSON, base_url=BASE).status_code == 404
-    retain_revision = False
+    payload = content
+    change_during_media = True
+    before = len(calls)
+    assert client.get(LESSON, base_url=BASE).status_code == 404 and len(calls) == before + 3
+    change_during_media = False
+    can_download = False
+    before = len(calls)
+    assert client.get(LESSON, base_url=BASE).status_code == 404 and len(calls) == before + 1
+    can_download = True
+    head_revision = "unreviewed-r2"
     before = len(calls)
     assert client.get(LESSON, base_url=BASE).status_code == 404 and len(calls) == before + 1
     paid.clear()
