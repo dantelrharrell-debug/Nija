@@ -52,7 +52,7 @@ jobs:
         # A failed pull still fails this job; scanners remain mandatory.
         docker buildx build --load --no-cache --progress=plain \
           --metadata-file "$RUNNER_TEMP/nija-container-build.json" \
-          --build-arg PYTHON_BASE=python:3.11-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 \
+          --build-arg PYTHON_BASE=python:3.11.18-slim-trixie@sha256:139bddfb66e90ab739a881d4ce70cd49c22f57837463fba3cd59639091313df1 \
           -f ${{ matrix.dockerfile }} \
           -t ${{ steps.image-name.outputs.image }} \
           . 2>&1 | tee "$RUNNER_TEMP/nija-container-build.log"
@@ -237,11 +237,13 @@ jobs:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
     name: Python Package Security Scan
     runs-on: ubuntu-latest
-    # Bound network-backed provenance scans; a timeout remains a hard failure.
+    # GuardDog performs network-backed provenance checks for every pinned
+    # dependency. Bound each matrix job so an unavailable upstream cannot hold
+    # the remaining manifests forever. A timeout remains a hard scan failure.
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # Keep PyPI traffic from runtime and notebook manifests from overlapping.
+      # Keep PyPI traffic from the runtime and notebook manifests from overlapping.
       max-parallel: 1
       matrix:
         requirements: [requirements.txt, requirements-billing.txt, requirements-member-broker.txt, requirements-notebook.txt]

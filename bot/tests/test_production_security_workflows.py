@@ -77,6 +77,24 @@ class TrivyAcquisitionTests(unittest.TestCase):
 class ReleaseWorkflowTests(unittest.TestCase):
     """Keep signing and all production vulnerability gates mandatory."""
 
+    def test_production_images_share_current_immutable_python_base(self) -> None:
+        """Prevent a patched base from drifting between build and scan paths."""
+        digest = "sha256:139bddfb66e90ab739a881d4ce70cd49c22f57837463fba3cd59639091313df1"
+        image = f"python:3.11.18-slim-trixie@{digest}"
+        for dockerfile in ("Dockerfile", "Dockerfile.api", "Dockerfile.dashboard",
+                           "Dockerfile.gateway"):
+            self.assertIn(f"ARG PYTHON_BASE={image}", (ROOT / dockerfile).read_text())
+
+        artifact_scan = (ROOT / ".github/workflows/artifact-scanning.yml").read_text()
+        self.assertIn(f"PYTHON_BASE={image}", artifact_scan)
+
+        build = (ROOT / ".github/workflows/build-image.yml").read_text()
+        self.assertIn(f"PYTHON_BASE={image}", build)
+        self.assertIn(
+            f"PYTHON_BASE=public.ecr.aws/docker/library/python:3.11.18-slim-trixie@{digest}",
+            build,
+        )
+
     def test_scanners_do_not_suppress_failures(self) -> None:
         for name in ("artifact-scanning.yml", "zero-trust-ci.yml", "canary-deployment.yml"):
             workflow = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
@@ -144,6 +162,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         manifests = workflow["jobs"]["python-package-scan"]["strategy"]["matrix"]["requirements"]
         self.assertEqual(set(manifests), {
             "requirements.txt", "requirements-billing.txt", "requirements-member-broker.txt",
+            "requirements-notebook.txt",
         })
         guarddog = next(step for step in workflow["jobs"]["python-package-scan"]["steps"]
                         if 'nija-guarddog/bin/guarddog" pypi verify' in step.get("run", ""))
