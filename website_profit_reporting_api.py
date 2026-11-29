@@ -216,6 +216,7 @@ def create_profit_blueprint() -> Blueprint:
                 "unique_qualified_leads": None,
                 "gross_collected_revenue_usd": None,
                 "refunds_usd": None,
+                "trading_iq_net_revenue_usd": None,
                 "net_verified_revenue_usd": None,
                 "verified_costs_usd": None,
                 "processor_fees_usd": None,
@@ -246,6 +247,7 @@ def create_profit_blueprint() -> Blueprint:
                 "status": "unverified",
                 "verification_status": "UNVERIFIED",
                 "reason": "signed_reporting_scope_unverified",
+                "trading_iq_net_revenue_usd": None,
                 "reporting_period": period,
                 "reporting_window": window,
                 "unique_visitors": None,
@@ -291,6 +293,13 @@ def create_profit_blueprint() -> Blueprint:
             response.headers["Cache-Control"] = "no-store"
             return response, 503
 
+        trading_iq_observed = result.pop("trading_iq_attributed_net_usd")
+        trading_iq_verified = (
+            result["revenue_evidence_complete"]
+            and certifications.get("trading_iq_product_coverage_verified") is True
+        )
+        result["trading_iq_net_revenue_usd"] = trading_iq_observed if trading_iq_verified else None
+
         if not period_closed:
             result["status"] = "reporting_period_open"
         elif verified_visitors and result["unique_visitors"] == 0:
@@ -332,6 +341,7 @@ def create_profit_blueprint() -> Blueprint:
                 certifications.get("analytics_consent_verified") is True
             ),
             "provider_revenue_verified": verified_revenue,
+            "trading_iq_product_coverage_verified": trading_iq_verified,
             "all_costs_verified": verified_expenses,
             "qualified_leads_verified": verified_leads,
             "revenue_evidence_complete": result["revenue_evidence_complete"],

@@ -37,6 +37,7 @@ Visitors are not charged $1 for viewing the site; the target is not a guarantee.
 <div class="metric"><span>Unique visitors</span><strong id="visitors">Unverified</strong></div>
 <div class="metric"><span>Qualified leads</span><strong id="leads">Unverified</strong></div>
 <div class="metric"><span>Collected gross revenue</span><strong id="gross">Unverified</strong></div>
+<div class="metric"><span>Trading IQ net revenue (included in totals)</span><strong id="tradingiq">Unverified</strong></div>
 <div class="metric"><span>Refunds</span><strong id="refunds">Unverified</strong></div>
 <div class="metric"><span>Attributable costs (includes fees)</span><strong id="costs">Unverified</strong></div>
 <div class="metric"><span>Payment processing fees (cost subset)</span><strong id="fees">Unverified</strong></div>
@@ -50,7 +51,7 @@ Visitors are not charged $1 for viewing the site; the target is not a guarantee.
 "use strict";
 (()=>{
 const specs={visitors:["unique_visitors","count"],leads:["unique_qualified_leads","count"],
-gross:["gross_collected_revenue_usd","usd"],refunds:["refunds_usd","usd"],
+gross:["gross_collected_revenue_usd","usd"],tradingiq:["trading_iq_net_revenue_usd","usd"],refunds:["refunds_usd","usd"],
 costs:["verified_costs_usd","usd"],fees:["processor_fees_usd","usd"],
 profit:["net_profit_usd","usd"],pervisitor:["net_profit_per_visitor_usd","usd"],target:["visitor_target_met","bool"]};
 const month=document.getElementById("period"),password=document.getElementById("secret"),btn=document.getElementById("load"),state=document.getElementById("state");
@@ -82,6 +83,7 @@ status.revenue_evidence_complete===true&&status.cost_evidence_complete===true;
 if(!verified){put("UNVERIFIED — Missing or incomplete independently certified evidence.");return;}
 for(const [id,entry] of Object.entries(specs)){
 if(id==="leads"&&status.qualified_leads_verified!==true)continue;
+if(id==="tradingiq"&&status.trading_iq_product_coverage_verified!==true)continue;
 document.getElementById(id).textContent=view(data[entry[0]],entry[1]);}
 put("VERIFIED — Signed revenue, costs, and visitors reconciled for a closed month.");
 document.getElementById("coverage").textContent="Visitor counts, provider revenue, costs and reporting month certified. Qualified leads: "+(status.qualified_leads_verified===true?"certified.":"not yet certified.");

@@ -80,3 +80,21 @@ controls change in this implementation. Deployment still requires review under A
 - Stripe balance transactions: https://docs.stripe.com/api/balance_transactions/list
 - Stripe reconciliation: https://docs.stripe.com/reports/balance
 - Shopify costs: https://help.shopify.com/en/manual/products/details/product-pricing/cost-per-item
+
+## Trading IQ product revenue
+
+Trading IQ is a product dimension of existing Stripe revenue, not another
+payment provider. A trusted finance importer should verify the live Stripe
+Checkout line item against the approved Trading IQ price and product, then
+join the captured USD 1.00 charge and any refunds to the same payment. Do not
+classify purchases by amount alone. Attach `product_stream: trading_iq` and
+`livemode: true` to the existing verified Stripe revenue/refund event, with
+the actual `provider_transaction_id` (Charge ID for revenue, Refund ID for a
+refund). Keep existing canonical IDs where a second feed reports the same
+transaction. Do not add a second event only to populate the product line.
+
+The importer may sign `certification.trading_iq_product_coverage_verified`
+only after reconciling all matching live payments and refunds for the reporting
+window, including an explicitly verified empty result. Missing product coverage
+displays as Unverified, never $0.00. The product line is net of refunds but
+before processing fees; fees remain a cost and must not be deducted twice.
