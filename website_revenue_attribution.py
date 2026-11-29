@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
+import re
 from typing import Iterable, Mapping
 
 REVENUE_SOURCES = frozenset({
@@ -34,8 +35,8 @@ def summarize(events: Iterable[Mapping[str, object]]) -> dict:
     - qualified_lead: event_id, visitor_id, lead_id
     - revenue/refund: event_id, amount_usd, source, verified=True
       Revenue events MUST originate from a reconciled provider-side feed.
-    A lead's visitor_id lets reports attribute conversion without counting it
-    as another visit. Missing identity is not counted as a unique visitor/lead.
+    Only measured visit events count toward the visitor denominator. A CRM
+    lead with a visitor reference does not establish a measured visit.
     """
     identity_map: dict[tuple[str, ...], int | None] = {}
     records: list[dict[str, object]] = []
@@ -44,6 +45,7 @@ def summarize(events: Iterable[Mapping[str, object]]) -> dict:
     source_cents: dict[str, int] = defaultdict(int)
     gross_cents = 0
     refund_cents = 0
+    trading_iq_cents = 0
     rejected = 0
     duplicate_events = 0
     conflicting_events = 0
@@ -62,6 +64,8 @@ def summarize(events: Iterable[Mapping[str, object]]) -> dict:
             str(event.get("period") or ""),
             event.get("verified"),
             amount,
+            event.get("product_stream"),
+            event.get("livemode") if event.get("product_stream") is not None else None,
             str(event.get("visitor_id") or "").strip(),
             str(event.get("lead_id") or "").strip(),
         )
@@ -79,6 +83,29 @@ def summarize(events: Iterable[Mapping[str, object]]) -> dict:
 
         source = str(e.get("source") or "")
         scope = source if kind in {"revenue", "refund"} else ""
+        if kind in {"revenue", "refund"} and e.get("livemode") is False:
+            rejected += 1
+            continue
+        product_stream = e.get("product_stream")
+        if product_stream is not None:
+            prefix = "ch_" if kind == "revenue" else "re_"
+            transaction = e.get("provider_transaction_id")
+            try:
+                cents = _money_cents(e.get("amount_usd"))
+            except ValueError:
+                cents = -1
+            if (
+                kind not in {"revenue", "refund"}
+                or product_stream != "trading_iq"
+                or source != "stripe"
+                or e.get("verified") is not True
+                or e.get("livemode") is not True
+                or not isinstance(transaction, str)
+                or not re.fullmatch(prefix + r"[A-Za-z0-9]+", transaction)
+                or not (cents == 100 if kind == "revenue" else 0 < cents <= 100)
+            ):
+                rejected += 1
+                continue
         identities = [("event", kind, scope, event_id)]
         if kind in {"revenue", "refund"}:
             transaction_id = str(
@@ -188,8 +215,6 @@ def summarize(events: Iterable[Mapping[str, object]]) -> dict:
                 rejected += 1
             else:
                 leads.add(lead_id)
-                if visitor_id:
-                    visitors.add(visitor_id)
         else:
             source = str(e.get("source") or "")
             if e.get("verified") is not True or source not in REVENUE_SOURCES:
@@ -201,6 +226,8 @@ def summarize(events: Iterable[Mapping[str, object]]) -> dict:
                 rejected += 1
                 continue
             source_cents[source] += cents if kind == "revenue" else -cents
+            if e.get("product_stream") == "trading_iq":
+                trading_iq_cents += cents if kind == "revenue" else -cents
             if kind == "revenue":
                 gross_cents += cents
             else:
@@ -220,6 +247,7 @@ def summarize(events: Iterable[Mapping[str, object]]) -> dict:
             key: str((Decimal(value) / 100).quantize(Decimal("0.01")))
             for key, value in sorted(source_cents.items())
         },
+        "trading_iq_attributed_net_usd": str((Decimal(trading_iq_cents) / 100).quantize(Decimal("0.01"))),
         "rejected_events": rejected,
         "duplicate_events": duplicate_events,
         "conflicting_events": conflicting_events,
