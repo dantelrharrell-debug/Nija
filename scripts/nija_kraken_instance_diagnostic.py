@@ -11,15 +11,14 @@ from collections import Counter
 from datetime import datetime, timezone
 import fcntl
 import hashlib
+from http.client import HTTPSConnection
 import json
 import os
 from pathlib import Path
 import re
 import stat
 import time
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 SERVICE = "srv-d98dsr5aeets73fpbaqg"
 BASELINE = os.environ.get("NIJA_APPROVED_RENDER_COMMIT", "")
@@ -88,6 +87,38 @@ SIGNALS = {
     "PLATFORM_AUTHENTICATED_BALANCE_SUCCEEDED": ("platform kraken connected",),
 }
 STAMP = re.compile(r"(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)")
+
+
+class _RenderAPIHTTPError(RuntimeError):
+    """Bounded Render API rejection without exposing response contents."""
+
+    def __init__(self, status: int, detail: bytes) -> None:
+        super().__init__("render_api_http_status_unverified")
+        self.status = status
+        self.detail = detail
+
+
+def _render_api_get_bytes(path: str, token: str) -> bytes:
+    """Read one bounded response from the fixed Render HTTPS authority."""
+    if (not path or path.startswith(("/", ".")) or "\\" in path
+            or any(ord(character) < 0x20 for character in path)):
+        raise ValueError("render_api_path_invalid")
+    connection = HTTPSConnection("api.render.com", timeout=20)
+    try:
+        connection.request(
+            "GET",
+            "/v1/" + path,
+            headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+        )
+        response = connection.getresponse()
+        if response.status < 200 or response.status >= 300:
+            raise _RenderAPIHTTPError(response.status, response.read(4096))
+        data = response.read(MAX_BYTES + 1)
+    finally:
+        connection.close()
+    if len(data) > MAX_BYTES:
+        raise ValueError("render_response_budget_exceeded")
+    return data
 
 
 def classify_log(text: str, *, since: float) -> dict[str, int]:
@@ -242,6 +273,8 @@ def inspect_instance() -> dict:
     except (OSError, ValueError):
         result["failures"].append("process_inventory_unavailable")
     if result["processes"]:
+        if len(result["processes"]) != 1:
+            result["failures"].append("canonical_runtime_process_count_unverified")
         since = min(row["started_at_epoch"] for row in result["processes"]) - 1
         counts: Counter[str] = Counter()
         for relative in ("nija.log", "nija.log.1", "data/nija.log", "logs/nija.log"):
@@ -285,14 +318,7 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
         result["failures"].append("render_api_credential_unavailable")
         return result
     def get(path: str) -> object:
-        request = Request("https://api.render.com/v1/" + path, headers={
-            "Authorization": "Bearer " + token, "Accept": "application/json",
-        })
-        with urlopen(request, timeout=20) as response:
-            data = response.read(MAX_BYTES + 1)
-            if len(data) > MAX_BYTES:
-                raise ValueError("render_response_budget_exceeded")
-            return json.loads(data)
+        return json.loads(_render_api_get_bytes(path, token))
 
     try:
         service = get("services/" + SERVICE)
@@ -401,14 +427,14 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
         result["status"] = "DIAGNOSTIC_ONLY"
         if not counts:
             result["failures"].append("current_instance_api_log_evidence_unavailable")
-    except HTTPError as exc:
-        result["failures"].append("render_api_http_" + str(exc.code))
-        if exc.code == 400:
-            detail = exc.read(4096).decode("utf-8", errors="replace").lower()
+    except _RenderAPIHTTPError as exc:
+        result["failures"].append("render_api_http_" + str(exc.status))
+        if exc.status == 400:
+            detail = exc.detail.decode("utf-8", errors="replace").lower()
             for parameter in ("ownerid", "resource", "instance", "text", "starttime", "limit", "direction"):
                 if parameter in detail:
                     result["failures"].append("render_api_rejected_parameter_" + parameter)
-    except (OSError, URLError):
+    except OSError:
         result["failures"].append("render_api_transport_failed")
     except (KeyError, TypeError, ValueError):
         result["failures"].append("render_api_response_unverified")
