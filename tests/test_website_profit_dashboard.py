@@ -4,11 +4,12 @@ from __future__ import annotations
 import os
 import re
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from flask import Flask
 
-from website_profit_dashboard import create_dashboard_blueprint
+from website_profit_dashboard import _month_defaults, create_dashboard_blueprint
 from website_profit_reporting_api import create_profit_blueprint
 
 
@@ -109,6 +110,30 @@ class WebsiteProfitDashboardTests(unittest.TestCase):
             self.assertNotIn(forbidden, html)
         self.assertIn('password.value=""', html)
         self.assertIn('document.getElementById("coverage")', html)
+
+
+    def test_previous_month_respects_pacific_boundary(self):
+        instant = datetime(2026, 12, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(_month_defaults(instant, "UTC"), ("UTC", "2026-11"))
+        self.assertEqual(_month_defaults(instant, "America/Los_Angeles"),
+                         ("America/Los_Angeles", "2026-10"))
+        instant = datetime(2026, 12, 1, 8, tzinfo=timezone.utc)
+        self.assertEqual(_month_defaults(instant, "America/Los_Angeles"),
+                         ("America/Los_Angeles", "2026-11"))
+
+    def test_dashboard_renders_allowlisted_timezone(self):
+        with patch.dict(os.environ, {"NIJA_PROFIT_REPORTING_TIMEZONE": "America/Los_Angeles"}):
+            html = self.client.get("/admin/revenue-per-visitor").get_data(as_text=True)
+        self.assertIn("Month (America/Los_Angeles)", html)
+        self.assertRegex(html, r'value="[0-9]{4}-[0-9]{2}" required')
+        self.assertNotIn("__REPORTING_ZONE__", html)
+
+    def test_invalid_timezone_is_not_echoed_and_month_is_blank(self):
+        with patch.dict(os.environ, {"NIJA_PROFIT_REPORTING_TIMEZONE": "invalid-zone-marker"}):
+            html = self.client.get("/admin/revenue-per-visitor").get_data(as_text=True)
+        self.assertIn("Month (configuration unavailable)", html)
+        self.assertIn('type="month" value=""', html)
+        self.assertNotIn("invalid-zone-marker", html)
 
 
 if __name__ == "__main__":
