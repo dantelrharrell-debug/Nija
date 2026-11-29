@@ -22,5 +22,12 @@ Disallow: /academy/educators
 Disallow: /gunit
 Disallow: /enroll
 Disallow: /game
+Disallow: /funnel-dashboard
+Disallow: /ab-dashboard
+Disallow: /email-sequence
+Disallow: /member-dashboard
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
 
 Sitemap: https://nijaaitrading.com/sitemap.xml
