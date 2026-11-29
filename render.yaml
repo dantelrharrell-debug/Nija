@@ -244,8 +244,8 @@ services:
     plan: free
     repo: https://github.com/dantelrharrell-debug/Nija
     branch: main
-    buildCommand: pip install -r requirements-billing.txt
-    startCommand: gunicorn --workers 2 --threads 4 --timeout 60 billing_service:app
+    buildCommand: bash scripts/install_native_wsgi_requirements.sh billing
+    startCommand: python -m gunicorn.app.wsgiapp --workers 2 --threads 4 --timeout 60 billing_service:app
     autoDeployTrigger: checksPass
     healthCheckPath: /healthz
     envVars:
