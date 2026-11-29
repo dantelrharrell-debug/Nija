@@ -129,3 +129,31 @@ def test_existing_valid_table_never_rewrites_counters(fake, apply):
     assert not any("CREATE TABLE" in call.args[0] for call in cursor.execute.call_args_list)
     db.commit.assert_not_called()
     db.rollback.assert_called_once()
+
+
+@pytest.mark.parametrize("limiter_present", [False, True])
+def test_reviewed_companion_recognized_but_not_modified(fake, limiter_present):
+    db, cursor, _ = fake
+    inventory = [("public", name) for name in runner.TABLES | {runner.REVIEW_TABLE}]
+    installed = inventory + [("public", runner.LIMITER_TABLE)]
+    cursor.fetchall.side_effect = (
+        [installed, COLUMNS, CONSTRAINTS] if limiter_present else [inventory, installed, COLUMNS, CONSTRAINTS]
+    )
+    with patch.object(runner, "verify_review_companion") as verify:
+        result = runner.migrate(settings(), apply=True, connect=lambda *_a, **_k: db)
+    verify.assert_called_once_with(cursor)
+    assert result == ("isolated_preview_rate_limit_already_verified" if limiter_present else
+                      "isolated_preview_rate_limit_installed")
+    assert not any("CREATE TABLE" in c.args[0] and runner.REVIEW_TABLE in c.args[0]
+                   for c in cursor.execute.call_args_list)
+
+
+def test_review_companion_requires_exact_schema_before_writing(fake):
+    db, cursor, _ = fake
+    inventory = [("public", name) for name in runner.TABLES | {runner.REVIEW_TABLE}]
+    cursor.fetchall.side_effect = [inventory, []]
+    with pytest.raises(runner.MigrationDenied, match="review_companion_columns_mismatch"):
+        runner.migrate(settings(), apply=True, connect=lambda *_a, **_k: db)
+    assert not any("CREATE TABLE" in c.args[0] for c in cursor.execute.call_args_list)
+    db.commit.assert_not_called()
+    db.rollback.assert_called_once()
