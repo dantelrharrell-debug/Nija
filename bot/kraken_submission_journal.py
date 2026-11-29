@@ -16,6 +16,9 @@ import sqlite3
 import time
 import uuid
 
+from scripts.nija_kraken_submission_validation import has_invalid_terminal_metadata
+from bot.kraken_retry_cutoff import Boundary, check_in_transaction
+
 
 class SubmissionDenied(RuntimeError):
     """The caller must skip dispatch when it cannot claim a durable reservation."""
@@ -62,9 +65,10 @@ def initialize_journal(path: Path, account_scope: str) -> None:
 class KrakenSubmissionJournal:
     """Atomically reserve an intent and retain unresolved attempts across restarts."""
 
-    def __init__(self, path: Path, account_scope: str):
+    def __init__(self, path: Path, account_scope: str, *, recovery_boundary: Boundary | None = None):
         self.path = path
         self.account_scope = account_scope
+        self.recovery_boundary = recovery_boundary
 
     def _connect(self, *, readonly: bool = False) -> sqlite3.Connection:
         if self.path.is_symlink() or not self.path.is_file():
@@ -75,6 +79,21 @@ class KrakenSubmissionJournal:
     def _check_scope(self, db: sqlite3.Connection) -> None:
         if db.execute("SELECT scope FROM account").fetchall() != [(self.account_scope,)]:
             raise SubmissionDenied("submission journal account scope mismatch")
+
+    def _check_resolutions(self, db: sqlite3.Connection) -> None:
+        invalid = db.execute(
+            """SELECT s.intent_id FROM submission_resolution AS r
+               LEFT JOIN submission AS s ON s.intent_id=r.intent_id
+               WHERE s.intent_id IS NULL OR typeof(s.broker_order_id) != 'text'
+                  OR trim(s.broker_order_id, char(9,10,11,12,13,32)) = ''
+               LIMIT 1"""
+        ).fetchone()
+        if invalid == (None,):
+            raise SubmissionDenied("submission journal contains terminal evidence without a reservation")
+        if invalid is not None:
+            raise SubmissionDenied("submission journal contains terminal evidence without a broker order reference")
+        if has_invalid_terminal_metadata(db, now=time.time()):
+            raise SubmissionDenied("submission journal contains invalid terminal evidence metadata")
 
     def _client_order_id(self, intent_id: str) -> str:
         namespace = uuid.uuid5(uuid.NAMESPACE_URL, f"nija:kraken:{self.account_scope}")
@@ -89,6 +108,8 @@ class KrakenSubmissionJournal:
                 db.execute("PRAGMA synchronous=FULL")
                 db.execute("BEGIN IMMEDIATE")
                 self._check_scope(db)
+                self._check_resolutions(db)
+                self._check_retry_cutoff(db, intent_id)
                 if db.execute("SELECT 1 FROM submission WHERE intent_id=?", (intent_id,)).fetchone():
                     raise SubmissionDenied("intent already reserved")
                 if db.execute(
@@ -100,6 +121,20 @@ class KrakenSubmissionJournal:
         except sqlite3.Error as exc:
             raise SubmissionDenied("could not commit durable submission reservation") from exc
         return self._client_order_id(intent_id)
+
+    def _check_retry_cutoff(self, db: sqlite3.Connection, intent_id: str) -> None:
+        expected = self.recovery_boundary
+        if expected is None:
+            if db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name IN ('boundary', 'intake', 'source') LIMIT 1"
+            ).fetchone():
+                raise SubmissionDenied("cutoff journal requires a verified boundary")
+            return
+        if expected.scope != self.account_scope:
+            raise SubmissionDenied("cutoff account mismatch")
+        result = check_in_transaction(db, expected, intent_id)
+        if not result.eligible_for_further_review:
+            raise SubmissionDenied(f"retry cutoff denied: {result.reason}")
 
     def record_ack(self, intent_id: str, broker_order_id: str) -> None:
         """Record the transport's order ID without granting permission to retry."""
@@ -199,6 +234,7 @@ class KrakenSubmissionJournal:
         with closing(self._connect(readonly=True)) as db, db:
             db.execute("BEGIN")
             self._check_scope(db)
+            self._check_resolutions(db)
             return db.execute(
                 """SELECT COUNT(*) FROM submission AS s WHERE NOT EXISTS
                    (SELECT 1 FROM submission_resolution WHERE intent_id=s.intent_id)"""
@@ -210,7 +246,7 @@ def configured_journal_path() -> str:
     return os.environ.get("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", "").strip()
 
 
-def query_direct_order(broker, method, params, *, assert_deadline):
+def query_direct_order(broker, method, params, *, assert_deadline, recovery_boundary=None):
     """Route an opted-in direct order through a durable reservation.
 
     Transport failures and replies without a unique acknowledgment leave
@@ -234,7 +270,7 @@ def query_direct_order(broker, method, params, *, assert_deadline):
     from scripts.nija_kraken_readonly_history_collector_v441 import _broker_account_scope
 
     scope = _broker_account_scope(broker)
-    journal = KrakenSubmissionJournal(Path(path), scope)
+    journal = KrakenSubmissionJournal(Path(path), scope, recovery_boundary=recovery_boundary)
     intent_id = get_runtime_correlation().get("intent_id")
     if "userref" in params or "cl_ord_id" in params:
         raise SubmissionDenied("order already contains a client reference")
