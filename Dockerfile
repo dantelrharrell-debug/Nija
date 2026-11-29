@@ -1,5 +1,5 @@
 # CI may override this registry without changing the production base image.
-ARG PYTHON_BASE=python:3.11-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
+ARG PYTHON_BASE=python:3.11.18-slim-trixie@sha256:139bddfb66e90ab739a881d4ce70cd49c22f57837463fba3cd59639091313df1
 
 # Git is needed only for the source-checkout fallback when baking release metadata.
 FROM ${PYTHON_BASE} AS release-metadata

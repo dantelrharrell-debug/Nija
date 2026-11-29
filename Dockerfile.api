@@ -1,6 +1,6 @@
 # Dockerfile for NIJA FastAPI Backend
 # Security review candidate: OCI base digest resolved by all four 2026-11-15 CI builds; NOT release approved.
-ARG PYTHON_BASE=python:3.11-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
+ARG PYTHON_BASE=python:3.11.18-slim-trixie@sha256:139bddfb66e90ab739a881d4ce70cd49c22f57837463fba3cd59639091313df1
 FROM ${PYTHON_BASE} AS deps-builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ libpq-dev && rm -rf /var/lib/apt/lists/*
