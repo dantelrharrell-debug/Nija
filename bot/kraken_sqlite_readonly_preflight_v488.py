@@ -27,11 +27,11 @@ _TABLE_COLUMNS = {
 }
 # Fixed SQL statements: table names are never interpolated into a query.
 _TABLE_COUNT_SQL = {
-    "trade_ledger": "SELECT COUNT(*) FROM trade_ledger",
-    "open_positions": "SELECT COUNT(*) FROM open_positions",
-    "completed_trades": "SELECT COUNT(*) FROM completed_trades",
-    "strategy_order_intents": "SELECT COUNT(*) FROM strategy_order_intents",
-    "pending_kraken_closes": "SELECT COUNT(*) FROM pending_kraken_closes",
+    "trade_ledger": 'SELECT COUNT(*) FROM "trade_ledger"',
+    "open_positions": 'SELECT COUNT(*) FROM "open_positions"',
+    "completed_trades": 'SELECT COUNT(*) FROM "completed_trades"',
+    "strategy_order_intents": 'SELECT COUNT(*) FROM "strategy_order_intents"',
+    "pending_kraken_closes": 'SELECT COUNT(*) FROM "pending_kraken_closes"',
 }
 _MAX_ROWS = 10000
 
