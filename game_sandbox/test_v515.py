@@ -14,6 +14,10 @@ from game_sandbox.ionos import PublishedGame
 from game_sandbox.service import Config, Denied, Manifest, Sandbox
 from game_sandbox.v515 import MODULE_DIGESTS, SOURCE_SHA256, V515Game, build_v515_report
 
+# Public placeholder values; all test transport is mocked.
+STRIPE_TEST_MARKER = "sk_test_fixture"
+WEBHOOK_TEST_MARKER = "whsec_fixture"
+
 
 def completed_run() -> dict:
     """The all-hold regression previously scored 50 in the older backend."""
@@ -85,8 +89,8 @@ class V515Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             values = {"NIJA_IQ_SANDBOX_DATABASE": str(Path(directory) / "trading_iq_sandbox.sqlite3"),
                       "NIJA_IQ_SANDBOX_ORIGIN": "https://fixture.example",
-                      "NIJA_IQ_SANDBOX_STRIPE_KEY": "sk_test_" + "fixture",
-                      "NIJA_IQ_SANDBOX_WEBHOOK_SECRET": "whsec_" + "fixture",
+                      "NIJA_IQ_SANDBOX_STRIPE_KEY": STRIPE_TEST_MARKER,
+                      "NIJA_IQ_SANDBOX_WEBHOOK_SECRET": WEBHOOK_TEST_MARKER,
                       "NIJA_IQ_SANDBOX_PRICE_ID": "price_v515_fixture",
                       "NIJA_IQ_SANDBOX_PRODUCT_ID": "prod_v515_fixture",
                       "NIJA_IQ_SANDBOX_ENABLED": "true", "NIJA_IQ_SANDBOX_GAME": "v515",
@@ -118,8 +122,8 @@ class V515Tests(unittest.TestCase):
         self.assertNotEqual(original.digest, V515Game().digest)
         with tempfile.TemporaryDirectory() as directory:
             config = Config(database=str(Path(directory) / "trading_iq_sandbox.sqlite3"),
-                            origin="https://fixture.example", key="sk_test_" + "fixture",
-                            webhook_secret="whsec_" + "fixture", price="price_v515_fixture",
+                            origin="https://fixture.example", key=STRIPE_TEST_MARKER,
+                            webhook_secret=WEBHOOK_TEST_MARKER, price="price_v515_fixture",
                             product="prod_v515_fixture", enabled=True)
             provider = ProviderFixture()
             old = Sandbox(config, original, provider, lambda payload: {})
@@ -154,8 +158,8 @@ class V515Tests(unittest.TestCase):
     def test_entitlement_retry_refund_and_dispute_with_canonical_report(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config = Config(database=str(Path(directory) / "trading_iq_sandbox.sqlite3"),
-                            origin="https://fixture.example", key="sk_test_" + "fixture",
-                            webhook_secret="whsec_" + "fixture", price="price_v515_fixture",
+                            origin="https://fixture.example", key=STRIPE_TEST_MARKER,
+                            webhook_secret=WEBHOOK_TEST_MARKER, price="price_v515_fixture",
                             product="prod_v515_fixture", enabled=True)
             provider = ProviderFixture()
             service = Sandbox(config, V515Game(), provider, build_v515_report)
@@ -183,8 +187,8 @@ class V515Tests(unittest.TestCase):
     def test_v515_storage_cannot_reopen_old_manifest_run(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config = Config(database=str(Path(directory) / "trading_iq_sandbox.sqlite3"),
-                            origin="https://fixture.example", key="sk_test_" + "fixture",
-                            webhook_secret="whsec_" + "fixture", price="price_v515_fixture",
+                            origin="https://fixture.example", key=STRIPE_TEST_MARKER,
+                            webhook_secret=WEBHOOK_TEST_MARKER, price="price_v515_fixture",
                             product="prod_v515_fixture", enabled=True)
             provider = ProviderFixture()
             old = Sandbox(config, PublishedGame(), provider, lambda payload: {})
