@@ -592,3 +592,41 @@ def test_uninitialized_portal_store_can_inspect_without_creating_tables(tmp_path
     engine = create_engine(f"sqlite:///{tmp_path / 'readonly_inventory.db'}")
     PortalStore(engine, initialize=False)
     assert not inspect(engine).get_table_names()
+
+
+def test_rehashed_archive_cannot_supply_unreviewed_private_bytes(tmp_path, monkeypatch):
+    """A stored archive digest alone cannot replace the independent member hashes."""
+    import course_portal as course
+    from sqlalchemy import update
+
+    monkeypatch.delenv("NIJA_COURSE_ASSET_CHUNKS", raising=False)
+    _, archive = _synthetic_private_course_bundle(monkeypatch)
+    store = PortalStore(create_engine(f"sqlite:///{tmp_path / 'legacy_member_integrity.db'}"))
+    store.import_bundle(archive, course.validate_bundle(archive))
+    changed = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive)) as original, zipfile.ZipFile(changed, "w") as replacement:
+        for name in original.namelist():
+            replacement.writestr(name, b"%PDF-1.6\nDifferent fixture bytes" if name == "unit.pdf"
+                                  else original.read(name))
+    payload = changed.getvalue()
+    with store.engine.begin() as conn:
+        conn.execute(update(store.assets).where(store.assets.c.bundle_id == course.BUNDLE)
+                     .values(data=payload, sha256=hashlib.sha256(payload).hexdigest()))
+    assert store.asset_bytes("unit.pdf") is None
+    assert store.asset_bytes("NIJA_Foundations_Customer_Package.zip") is None
+
+
+def test_preserved_package_rejects_duplicate_declarations(monkeypatch):
+    import course_portal as course
+
+    _, archive = _synthetic_private_course_bundle(monkeypatch)
+    changed = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive)) as original, zipfile.ZipFile(changed, "w") as replacement:
+        for name in original.namelist():
+            data = original.read(name)
+            if name == "file_manifest.json":
+                declarations = json.loads(data)
+                data = json.dumps([*declarations, declarations[0]])
+            replacement.writestr(name, data)
+    with pytest.raises(ValueError, match="manifest_mismatch"):
+        course.validate_bundle(changed.getvalue())
