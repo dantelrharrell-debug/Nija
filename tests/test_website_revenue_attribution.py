@@ -18,6 +18,45 @@ class RevenueAttributionTests(unittest.TestCase):
         self.assertEqual(data["revenue_per_visitor_usd"], "40.00")
         self.assertEqual(data["rejected_events"], 1)
 
+    def test_lead_reference_does_not_create_a_measured_visitor(self):
+        data = summarize([
+            {"type": "qualified_lead", "event_id": "l1", "lead_id": "lead-1",
+             "visitor_id": "crm-only"},
+        ])
+        self.assertEqual(data["unique_qualified_leads"], 1)
+        self.assertEqual(data["unique_visitors"], 0)
+        self.assertIsNone(data["revenue_per_visitor_usd"])
+
+    def test_trading_iq_is_a_live_stripe_subset_and_not_extra_revenue(self):
+        capture = {"type": "revenue", "event_id": "sale-iq", "verified": True,
+                   "source": "stripe", "amount_usd": "1.00", "livemode": True,
+                   "product_stream": "trading_iq", "provider_transaction_id": "ch_Iq1"}
+        refund = dict(capture, type="refund", event_id="refund-iq",
+                      amount_usd="0.25", provider_transaction_id="re_Iq1")
+        other = dict(capture, event_id="other-sale", product_stream=None,
+                     provider_transaction_id="ch_Ordinary")
+        sandbox = dict(capture, event_id="test-sale", livemode=False,
+                       provider_transaction_id="ch_Sandbox")
+        unlabelled_test = dict(sandbox, event_id="other-test-sale", product_stream=None)
+        data = summarize([capture, dict(capture, event_id="retry"), refund, other, sandbox, unlabelled_test])
+        self.assertEqual(data["net_verified_revenue_usd"], "1.75")
+        self.assertEqual(data["revenue_by_source_usd"], {"stripe": "1.75"})
+        self.assertEqual(data["trading_iq_attributed_net_usd"], "0.75")
+        self.assertEqual(data["duplicate_events"], 1)
+        self.assertEqual(data["rejected_events"], 2)
+
+    def test_inconsistent_trading_iq_label_on_same_charge_fails_closed(self):
+        capture = {"type": "revenue", "event_id": "sale-iq", "verified": True,
+                   "source": "stripe", "amount_usd": "1.00", "livemode": True,
+                   "product_stream": "trading_iq", "provider_transaction_id": "ch_Iq1"}
+        unlabelled = dict(capture, event_id="unlabelled", product_stream=None)
+        for rows in ([capture, unlabelled], [unlabelled, capture]):
+            with self.subTest(rows=rows):
+                data = summarize(rows)
+                self.assertEqual(data["net_verified_revenue_usd"], "0.00")
+                self.assertEqual(data["trading_iq_attributed_net_usd"], "0.00")
+                self.assertEqual(data["conflicting_events"], 2)
+
     def test_no_synthetic_zero_denominator(self):
         data = summarize([{"type":"revenue","event_id":"a","verified":True,"source":"clickbank","amount_usd":"99.00"}])
         self.assertIsNone(data["revenue_per_visitor_usd"])
