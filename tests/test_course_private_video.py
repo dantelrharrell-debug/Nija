@@ -412,3 +412,72 @@ def test_temporary_s3_failure_does_not_report_missing_lesson(context, monkeypatc
     paid.clear()
     assert client.get(LESSON, base_url=BASE).status_code == 403
     assert len(calls) == 3
+
+
+def test_drive_sandbox_checks_binary_revision_and_buyer_on_every_seek(context, monkeypatch):
+    from contextlib import nullcontext
+    from course_private_video import configured_catalog, verify_video_inventory
+    from course_video_drive import DriveSource
+
+    client, sign, paid, _, item, _, content = context
+    item.update(file_id="fixture-file", revision_id="fixture-r1")
+    raw = json.dumps([item]).encode()
+    monkeypatch.delenv("NIJA_COURSE_VIDEO_ROOT")
+    monkeypatch.setenv("NIJA_COURSE_DRIVE_TEST_ONLY", "true")
+    monkeypatch.setenv("NIJA_COURSE_DRIVE_MANIFEST", raw.decode())
+    monkeypatch.setenv("NIJA_COURSE_VIDEO_MANIFEST_SHA256", hashlib.sha256(raw).hexdigest())
+    monkeypatch.setenv("NIJA_COURSE_SANDBOX_MODE", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "wrong-service")
+    assert configured_catalog() == (None, {})
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbc4oe5g1s2s73925fb0")
+    monkeypatch.setenv("NIJA_COURSE_S3_BUCKET", "fixture")
+    assert configured_catalog() == (None, {})
+    monkeypatch.delenv("NIJA_COURSE_S3_BUCKET")
+    calls = []
+    retain_revision = True
+    payload = content
+    status = 200
+
+    class Reply:
+        headers = {}
+
+        def __init__(self, data):
+            self.data = data
+            self.status_code = status
+
+        def iter_content(self, _size):
+            yield self.data
+
+    class Session:
+        def get(self, url, params, **kwargs):
+            assert url == "https://www.googleapis.com/drive/v3/files/fixture-file/revisions/fixture-r1"
+            assert kwargs["allow_redirects"] is False and kwargs["stream"] is True
+            calls.append(params)
+            if params == {"alt": "media"}:
+                return nullcontext(Reply(payload))
+            return nullcontext(Reply(json.dumps({
+                "id": "fixture-r1", "keepForever": retain_revision,
+                "mimeType": "video/mp4", "size": str(len(content)),
+            }).encode()))
+
+    monkeypatch.setattr(DriveSource, "_session", lambda self: nullcontext(Session()))
+    assert client.head(LESSON, base_url=BASE).status_code == 403 and not calls
+    assert verify_video_inventory(*configured_catalog()) == 1
+    sign()
+    with client.get(LESSON, base_url=BASE, headers={"Range": "bytes=2-6"}) as seek:
+        assert seek.status_code == 206 and seek.data == content[2:7]
+        assert seek.headers["Cache-Control"] == "private, no-store"
+    with client.head(LESSON, base_url=BASE, headers={"Range": "bytes=2-6"}) as head:
+        assert head.status_code == 200 and head.content_length == len(content) and not head.data
+    status = 503
+    retry = client.get(LESSON, base_url=BASE)
+    assert retry.status_code == 503 and retry.headers["Retry-After"] == "1"
+    status = 200
+    payload = b"z" * len(content)
+    assert client.get(LESSON, base_url=BASE).status_code == 404
+    retain_revision = False
+    before = len(calls)
+    assert client.get(LESSON, base_url=BASE).status_code == 404 and len(calls) == before + 1
+    paid.clear()
+    before = len(calls)
+    assert client.get(LESSON, base_url=BASE).status_code == 403 and len(calls) == before
