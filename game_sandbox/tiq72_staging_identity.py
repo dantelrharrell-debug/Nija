@@ -98,8 +98,8 @@ def from_environment():
     """Guard the isolated persistent file; never fall back to relative users.db."""
     if (
         os.environ.get("NIJA_TIQ72_ISSUER_SCOPE") != SCOPE
-        or os.environ.get("STRIPE_LIVE_MODE", "").lower() == "true"
-        or os.environ.get("TIQ72_LIVE_PAYMENTS_ENABLED", "").lower() == "true"
+        or os.environ.get("STRIPE_LIVE_MODE") != "false"
+        or os.environ.get("TIQ72_LIVE_PAYMENTS_ENABLED") != "false"
     ):
         raise ValueError("synthetic_staging_identity_configuration_required")
     signing = os.environ.get("NIJA_TIQ72_ISSUER_JWT_KEY")

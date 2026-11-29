@@ -2,10 +2,11 @@
 import secrets
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from auth.user_database import UserDatabase
-from game_sandbox.tiq72_staging_identity import SCOPE, create_issuer
+from game_sandbox.tiq72_staging_identity import SCOPE, create_issuer, from_environment
 
 
 class TestTiq72Issuer(unittest.TestCase):
@@ -55,6 +56,28 @@ class TestTiq72Issuer(unittest.TestCase):
         self.assertEqual(self.profile(self.client(), token + "extra").status_code, 401)
         self.assertTrue(self.db.update_user(self.subject, {"enabled": False}))
         self.assertEqual(self.profile(self.client(), token).status_code, 401)
+
+    def test_environment_requires_explicit_test_flags_before_opening_account_storage(self):
+        flags = {
+            "NIJA_TIQ72_ISSUER_SCOPE": SCOPE,
+            "STRIPE_LIVE_MODE": "false",
+            "TIQ72_LIVE_PAYMENTS_ENABLED": "false",
+        }
+        for name in ("STRIPE_LIVE_MODE", "TIQ72_LIVE_PAYMENTS_ENABLED"):
+            for value in (None, "true", "1", "FALSE", "invalid"):
+                env = dict(flags)
+                if value is None:
+                    env.pop(name)
+                else:
+                    env[name] = value
+                with self.subTest(name=name, value=value), patch.dict("os.environ", env, clear=True):
+                    with patch("game_sandbox.tiq72_staging_identity.UserDatabase") as storage:
+                        with self.assertRaisesRegex(ValueError, "synthetic_staging_identity_configuration_required"):
+                            from_environment()
+                        storage.assert_not_called()
+        with patch.dict("os.environ", flags, clear=True):
+            with self.assertRaisesRegex(ValueError, "synthetic_staging_keys_required"):
+                from_environment()
 
     def test_login_advertises_the_bearer_scheme_used_by_the_profile(self):
         client = self.client()
