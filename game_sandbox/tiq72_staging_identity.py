@@ -11,6 +11,8 @@ from flask import Flask, jsonify, request
 from auth.user_database import UserDatabase
 
 AUDIENCE = "nija-tiq72-customer-test"
+AUTHORIZATION_SCHEME = "Bearer"
+AUTHORIZATION_PREFIX = AUTHORIZATION_SCHEME + " "
 SCOPE = "APPROVED_TIQ72_SYNTHETIC_ONLY"
 SUBJECT = re.compile(r"tiq-stage-[a-z0-9-]{1,64}\Z")
 EMAIL = re.compile(r"tiq-stage-[a-z0-9-]{1,64}@example\.invalid\Z")
@@ -70,16 +72,17 @@ def create_issuer(*, scope, accounts, jwt_key, bridge_key):
             {"iss": AUDIENCE, "aud": AUDIENCE, "sub": subject, "iat": now, "exp": now + timedelta(minutes=15)},
             jwt_key, algorithm="HS256"
         )
-        return jsonify(access_token=token, token_type="Bearer")
+        return jsonify(access_token=token, token_type=AUTHORIZATION_SCHEME)
 
     @app.get("/api/user/profile")
     def profile():
         authorization = request.headers.get("Authorization", "")
-        if not authorization.startswith("Bearer ") or len(authorization) > 4096:
+        if not authorization.startswith(AUTHORIZATION_PREFIX) or len(authorization) > 4096:
             return jsonify(error="invalid_session"), 401
         try:
             claims = jwt.decode(
-                authorization[7:], jwt_key, algorithms=["HS256"], issuer=AUDIENCE, audience=AUDIENCE,
+                authorization[len(AUTHORIZATION_PREFIX):], jwt_key, algorithms=["HS256"],
+                issuer=AUDIENCE, audience=AUDIENCE,
                 options={"require": ["iss", "aud", "sub", "iat", "exp"]},
             )
         except jwt.InvalidTokenError:

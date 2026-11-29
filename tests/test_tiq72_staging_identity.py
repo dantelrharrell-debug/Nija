@@ -56,6 +56,18 @@ class TestTiq72Issuer(unittest.TestCase):
         self.assertTrue(self.db.update_user(self.subject, {"enabled": False}))
         self.assertEqual(self.profile(self.client(), token).status_code, 401)
 
+    def test_login_advertises_the_bearer_scheme_used_by_the_profile(self):
+        client = self.client()
+        login = self.login(client)
+        self.assertEqual(login.status_code, 200)
+        payload = login.json
+        self.assertEqual(payload["token_type"], "Bearer")
+        headers = {"X-NIJA-Staging-Bridge": self.bridge}
+        headers["Authorization"] = payload["token_type"] + " " + payload["access_token"]
+        self.assertEqual(client.get("/api/user/profile", headers=headers).status_code, 200)
+        headers["Authorization"] = "Basic " + payload["access_token"]
+        self.assertEqual(client.get("/api/user/profile", headers=headers).status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()
