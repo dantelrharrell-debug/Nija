@@ -146,18 +146,22 @@ class BillingStore:
         if not normalized:
             return []
 
-        placeholders = ",".join("?" for _ in normalized)
-        query = f"""
+        query = """
             SELECT user_id, provider, customer_id, subscription_id,
                    checkout_session_id, status, offer_code,
                    current_period_end, updated_at
             FROM billing_subscriptions
-            WHERE lower(status) IN ({placeholders})
-            ORDER BY user_id ASC
+            WHERE lower(status) = ?
         """
         with closing(self._connect()) as conn:
-            rows = conn.execute(query, tuple(normalized)).fetchall()
-        return [self._row(row) for row in rows]
+            # Use the same snapshot for all statuses without assembling SQL.
+            conn.execute("BEGIN")
+            records = [
+                self._row(row)
+                for status in normalized
+                for row in conn.execute(query, (status,))
+            ]
+        return sorted(records, key=lambda record: record.user_id)
 
     def find_user_by_subscription(self, subscription_id: str) -> Optional[str]:
         with closing(self._connect()) as conn:
