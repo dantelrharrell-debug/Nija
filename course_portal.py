@@ -20,10 +20,13 @@ from urllib.parse import quote
 
 import requests
 from flask import Blueprint, current_app, jsonify, make_response, redirect, request, send_file
-from sqlalchemy import Boolean, Column, DateTime, Integer, LargeBinary, MetaData, String, Table, Text, insert, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Boolean, Column, DateTime, Integer, LargeBinary, MetaData, String, Table, Text, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from course_fulfillment import expected_course_link, CourseLedger, reconcile_session
+from course_fulfillment import expected_course_identity, expected_course_link, CourseLedger, reconcile_session
+from course_private_video import configured_catalog, video_response
 
 log = logging.getLogger("nija.billing.course_portal")
 COOKIE = "nija_foundations_session"
@@ -40,10 +43,32 @@ ALLOWED = {
 }
 AUDIO = "NIJA_AI_Trading_Foundations_Final_Audiobook_Under_50MB.mp3"
 MAX_ZIP = 58 * 1024 * 1024
+# Limit individual database parameters on constrained isolated Postgres.
+CHUNK_BYTES = 256 * 1024
 
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+def _check_bundle_entries(archive):
+    items = archive.infolist()
+    names = {item.filename for item in items}
+    if len(items) != len(ALLOWED) + 1 or names != set(ALLOWED) | {"file_manifest.json"}:
+        raise ValueError("package_file_list_mismatch")
+    if sum(item.file_size for item in items) > 52 * 1024 * 1024:
+        raise ValueError("uncompressed_size_limit")
+
+
+def _verified_member_bytes(archive, name):
+    data = archive.read(name)
+    if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), ALLOWED[name]):
+        raise ValueError("asset_digest_mismatch")
+    if name.endswith(".pdf") and not data.startswith(b"%PDF-"):
+        raise ValueError("invalid_pdf")
+    if name.endswith(".mp3") and not (data.startswith(b"ID3") or data[:1] == b"\xff"):
+        raise ValueError("invalid_audio")
+    return data
 
 
 def validate_bundle(payload):
@@ -51,31 +76,23 @@ def validate_bundle(payload):
     if not payload or len(payload) > MAX_ZIP:
         raise ValueError("package_size_invalid")
     try:
-        with zipfile.ZipFile(io.BytesIO(payload)) as z:
-            names = z.namelist()
-            if len(names) != len(ALLOWED) + 1 or set(names) != set(ALLOWED) | {"file_manifest.json"}:
-                raise ValueError("package_file_list_mismatch")
-            if sum(i.file_size for i in z.infolist()) > 52 * 1024 * 1024:
-                raise ValueError("uncompressed_size_limit")
-            manifest = json.loads(z.read("file_manifest.json"))
-            declared = {i["filename"]: i["sha256"] for i in manifest}
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            _check_bundle_entries(archive)
+            manifest = json.loads(archive.read("file_manifest.json"))
+            if not isinstance(manifest, list) or len(manifest) != len(ALLOWED):
+                raise ValueError("manifest_mismatch")
+            declared = {item["filename"]: item["sha256"] for item in manifest}
             if declared != ALLOWED:
                 raise ValueError("manifest_mismatch")
-            for name, digest in ALLOWED.items():
-                data = z.read(name)
-                if hashlib.sha256(data).hexdigest() != digest:
-                    raise ValueError("asset_digest_mismatch")
-                if name.endswith(".pdf") and not data.startswith(b"%PDF-"):
-                    raise ValueError("invalid_pdf")
-                if name.endswith(".mp3") and not (data.startswith(b"ID3") or data[:1] == b"\xff"):
-                    raise ValueError("invalid_audio")
+            for name in ALLOWED:
+                _verified_member_bytes(archive, name)
     except (zipfile.BadZipFile, KeyError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError("invalid_package") from exc
     return hashlib.sha256(payload).hexdigest()
 
 
 class PortalStore:
-    def __init__(self, engine):
+    def __init__(self, engine, *, initialize=True):
         self.engine = engine
         m = MetaData()
         self.assets = Table(
@@ -83,6 +100,23 @@ class PortalStore:
             Column("bundle_id", String(80), primary_key=True),
             Column("data", LargeBinary, nullable=False),
             Column("sha256", String(64), nullable=False),
+            Column("updated_at", DateTime(timezone=True), nullable=False),
+        )
+        # Staged chunks are invisible to customers until the manifest is committed.
+        # Each chunk is independently hashed; no database write contains the full ZIP.
+        self.asset_chunks = Table(
+            "billing_course_private_asset_chunks", m,
+            Column("bundle_sha256", String(64), primary_key=True),
+            Column("part_index", Integer, primary_key=True),
+            Column("data", LargeBinary, nullable=False),
+            Column("part_sha256", String(64), nullable=False),
+        )
+        self.asset_manifests = Table(
+            "billing_course_private_asset_manifests", m,
+            Column("bundle_id", String(80), primary_key=True),
+            Column("bundle_sha256", String(64), nullable=False),
+            Column("part_count", Integer, nullable=False),
+            Column("byte_length", Integer, nullable=False),
             Column("updated_at", DateTime(timezone=True), nullable=False),
         )
         self.outbox = Table(
@@ -108,31 +142,145 @@ class PortalStore:
             Column("attempts", Integer, nullable=False),
             Column("updated_at", DateTime(timezone=True), nullable=False),
         )
-        m.create_all(engine)
+        if initialize:
+            m.create_all(engine)
+
+    @staticmethod
+    def _chunked_mode():
+        # Never silently switch production storage or customer delivery.
+        return (os.getenv("NIJA_COURSE_SANDBOX_MODE", "").strip().lower() == "true"
+                and os.getenv("NIJA_COURSE_ASSET_CHUNKS", "").strip().lower() == "true")
+
+    def _chunk_manifest(self, conn):
+        row = conn.execute(select(self.asset_manifests).where(
+            self.asset_manifests.c.bundle_id == BUNDLE)).first()
+        return dict(row._mapping) if row else None
 
     def has_bundle(self):
         with self.engine.connect() as conn:
-            return conn.execute(select(self.assets.c.bundle_id).where(self.assets.c.bundle_id == BUNDLE)).first() is not None
+            if self._chunked_mode():
+                info = self._chunk_manifest(conn)
+                if info is not None:
+                    count = conn.execute(select(func.count()).select_from(self.asset_chunks).where(
+                        self.asset_chunks.c.bundle_sha256 == info["bundle_sha256"])).scalar_one()
+                    return count == info["part_count"] and info["part_count"] > 0
+            # Existing private bundles remain readable without data migration.
+            return conn.execute(select(self.assets.c.bundle_id).where(
+                self.assets.c.bundle_id == BUNDLE)).first() is not None
+
+    def _import_chunked(self, payload, digest):
+        if not payload or len(payload) > MAX_ZIP or hashlib.sha256(payload).hexdigest() != digest:
+            raise ValueError("asset_digest_mismatch")
+        count = (len(payload) + CHUNK_BYTES - 1) // CHUNK_BYTES
+        # Each small, independently committed write bounds Postgres worker RAM.
+        # A process crash may leave uncommitted-by-manifest pieces, never visible.
+        for index in range(count):
+            part = payload[index * CHUNK_BYTES:(index + 1) * CHUNK_BYTES]
+            part_hash = hashlib.sha256(part).hexdigest()
+            condition = ((self.asset_chunks.c.bundle_sha256 == digest)
+                         & (self.asset_chunks.c.part_index == index))
+            with self.engine.begin() as conn:
+                previous = conn.execute(select(self.asset_chunks.c.part_sha256).where(
+                    condition)).scalar_one_or_none()
+                if previous == part_hash:
+                    continue
+                values = {"data": part, "part_sha256": part_hash}
+                if previous is None:
+                    conn.execute(insert(self.asset_chunks).values(
+                        bundle_sha256=digest, part_index=index, **values))
+                else:
+                    conn.execute(update(self.asset_chunks).where(condition).values(**values))
+
+        # Independently reconstruct and hash the stored data before publication.
+        restored = self._read_chunks_for_digest(digest, count, len(payload))
+        if restored is None:
+            raise RuntimeError("chunk_storage_verification_failed")
+        with self.engine.begin() as conn:
+            values = {"bundle_sha256": digest, "part_count": count,
+                      "byte_length": len(payload), "updated_at": utcnow()}
+            if self._chunk_manifest(conn) is None:
+                conn.execute(insert(self.asset_manifests).values(bundle_id=BUNDLE, **values))
+            else:
+                conn.execute(update(self.asset_manifests).where(
+                    self.asset_manifests.c.bundle_id == BUNDLE).values(**values))
+
+    def _read_chunks_for_digest(self, digest, expected_count, expected_length):
+        total = 0
+        sequence = 0
+        h = hashlib.sha256()
+        parts = []
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(
+                self.asset_chunks.c.part_index, self.asset_chunks.c.data,
+                self.asset_chunks.c.part_sha256).where(
+                self.asset_chunks.c.bundle_sha256 == digest).order_by(
+                self.asset_chunks.c.part_index))
+            for index, value, part_sha in rows:
+                part = bytes(value)
+                if (index != sequence or not part or len(part) > CHUNK_BYTES
+                        or hashlib.sha256(part).hexdigest() != part_sha):
+                    return None
+                sequence += 1
+                total += len(part)
+                h.update(part)
+                parts.append(part)
+        if sequence != expected_count or total != expected_length or h.hexdigest() != digest:
+            return None
+        return b"".join(parts)
 
     def import_bundle(self, payload, digest):
+        if self._chunked_mode():
+            return self._import_chunked(payload, digest)
+        # Legacy format unchanged when explicit isolated chunk mode is disabled.
         with self.engine.begin() as conn:
             values = {"data": payload, "sha256": digest, "updated_at": utcnow()}
-            if conn.execute(select(self.assets.c.bundle_id).where(self.assets.c.bundle_id == BUNDLE)).first():
-                conn.execute(update(self.assets).where(self.assets.c.bundle_id == BUNDLE).values(**values))
+            if conn.execute(select(self.assets.c.bundle_id).where(
+                    self.assets.c.bundle_id == BUNDLE)).first():
+                conn.execute(update(self.assets).where(
+                    self.assets.c.bundle_id == BUNDLE).values(**values))
             else:
                 conn.execute(insert(self.assets).values(bundle_id=BUNDLE, **values))
 
+    def _verified_archive(self):
+        """Read the active format and verify stored checksums before returning bytes."""
+        with self.engine.connect() as conn:
+            info = self._chunk_manifest(conn) if self._chunked_mode() else None
+            if info is None:
+                row = conn.execute(select(self.assets.c.data, self.assets.c.sha256).where(
+                    self.assets.c.bundle_id == BUNDLE)).first()
+                if row is None:
+                    return None
+                payload, digest = row
+                if (not payload or len(payload) > MAX_ZIP
+                        or not hmac.compare_digest(hashlib.sha256(payload).hexdigest(), digest)):
+                    return None
+                return payload
+        return self._read_chunks_for_digest(info["bundle_sha256"], info["part_count"], info["byte_length"])
+
+    def verify_bundle_inventory(self):
+        """Check all canonical package assets; print or export no course bytes."""
+        payload = self._verified_archive()
+        if payload is None:
+            raise ValueError("course_bundle_missing_or_corrupt")
+        return {"bundle_sha256": validate_bundle(payload), "package_assets_verified": len(ALLOWED)}
+
     def asset_bytes(self, name):
+        from zlib import error as CompressionError
         if name not in ALLOWED and name != "NIJA_Foundations_Customer_Package.zip":
             return None
-        with self.engine.connect() as conn:
-            payload = conn.execute(select(self.assets.c.data).where(self.assets.c.bundle_id == BUNDLE)).scalar_one_or_none()
+        payload = self._verified_archive()
         if payload is None:
             return None
-        if name == "NIJA_Foundations_Customer_Package.zip":
-            return payload
-        with zipfile.ZipFile(io.BytesIO(payload)) as z:
-            return z.read(name)
+        try:
+            if name == "NIJA_Foundations_Customer_Package.zip":
+                validate_bundle(payload)
+                return payload
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                _check_bundle_entries(archive)
+                return _verified_member_bytes(archive, name)
+        except (zipfile.BadZipFile, KeyError, ValueError, RuntimeError, OSError, CompressionError):
+            # Treat corrupt or unreviewed private storage as unavailable to the buyer.
+            return None
 
     def enqueue(self, sid, email):
         try:
@@ -215,35 +363,28 @@ class PortalStore:
     def consume(self, token):
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         with self.engine.begin() as conn:
-            row = conn.execute(select(self.tokens).where(self.tokens.c.token_hash == token_hash)).first()
-            if not row:
-                return None
-            data = dict(row._mapping)
-            expires = data["expires_at"]
-            if expires.tzinfo is None:
-                expires = expires.replace(tzinfo=timezone.utc)
-            if data["consumed_at"] or expires <= utcnow():
-                return None
-            updated = conn.execute(update(self.tokens).where(
-                (self.tokens.c.token_hash == token_hash) &
-                self.tokens.c.consumed_at.is_(None)
-            ).values(consumed_at=utcnow()))
-            return data["session_id"] if updated.rowcount == 1 else None
+            now = utcnow()
+            claimed = conn.execute(update(self.tokens).where(
+                self.tokens.c.token_hash == token_hash,
+                self.tokens.c.consumed_at.is_(None),
+                self.tokens.c.expires_at > now,
+            ).values(consumed_at=now).returning(self.tokens.c.session_id))
+            return claimed.scalar_one_or_none()
 
     def allow_recovery(self, email, ip):
         window = int(time.time() // 3600)
         key = hashlib.sha256((email + "|" + ip + "|" + str(window)).encode()).hexdigest()
         with self.engine.begin() as conn:
-            row = conn.execute(select(self.ratelimits).where(self.ratelimits.c.key == key)).first()
-            if row is None:
-                conn.execute(insert(self.ratelimits).values(key=key, attempts=1, updated_at=utcnow()))
-                return True
-            attempts = row._mapping["attempts"]
-            if attempts >= 3:
-                return False
-            conn.execute(update(self.ratelimits).where(self.ratelimits.c.key == key).values(
-                attempts=attempts+1, updated_at=utcnow()))
-            return True
+            # Both supported billing databases serialize competing inserts on the key.
+            upsert = {"postgresql": pg_insert, "sqlite": sqlite_insert}[conn.dialect.name]
+            now = utcnow()
+            statement = upsert(self.ratelimits).values(key=key, attempts=1, updated_at=now)
+            result = conn.execute(statement.on_conflict_do_update(
+                index_elements=[self.ratelimits.c.key],
+                set_={"attempts": self.ratelimits.c.attempts + 1, "updated_at": now},
+                where=self.ratelimits.c.attempts < 3,
+            ).returning(self.ratelimits.c.key))
+            return result.scalar_one_or_none() is not None
 
 
 def _enabled(app):
@@ -320,6 +461,11 @@ def _layout(title, body):
 
 
 def _email_access(email, sid, token, *, delivery=False):
+    # This test-only service can NEVER deliver to an actual customer, even if
+    # an old paid test record is retried or a test webhook is replayed.
+    if (os.getenv("NIJA_COURSE_SANDBOX_MODE", "").strip().lower() == "true"
+            and email.strip().lower() != "delivered@resend.dev"):
+        raise RuntimeError("sandbox_simulator_recipient_required")
     key = os.getenv("RESEND_API_KEY", "")
     link = os.getenv("NIJA_COURSE_PUBLIC_URL", "https://nija-billing-api.onrender.com").rstrip("/") + \
         "/course-portal/claim?token=" + quote(token)
@@ -390,7 +536,8 @@ def register_course_portal(app, billing_store):
         return _layout("Course Access", '<div class="card"><p>Already purchased? '
             'Enter the email used at checkout to receive a secure access link.</p>'
             '<form method="post" action="/course-portal/recover">'
-            '<input type="email" name="email" autocomplete="email" required maxlength="320">'
+            '<label for="recovery-email">Checkout email</label> '
+            '<input id="recovery-email" type="email" name="email" autocomplete="email" required maxlength="320">'
             '<button type="submit">Email My Access Link</button></form></div>')
 
     @portal.post("/recover")
@@ -418,6 +565,9 @@ def register_course_portal(app, billing_store):
 
     @portal.get("/claim")
     def claim():
+        # Mail clients can inspect link metadata before the purchaser opens it.
+        if request.method == "HEAD":
+            return "", 204
         token = request.args.get("token", "")
         if not token or len(token) > 128:
             return _layout("Access Link Invalid", "<p>Request a new access link from the course portal.</p>"), 403
@@ -471,7 +621,30 @@ def register_course_portal(app, billing_store):
         body += '<div class="card"><ul>' + "".join(entries) + '</ul>' + player + '</div>'
         body += '<p><a href="/course-portal/file/NIJA_Foundations_Customer_Package.zip">Download complete package</a></p>'
         body += '<p>Scripts are not finished lesson videos. The certificate is a template.</p>'
+        _, videos = configured_catalog()
+        if videos:
+            body += '<section><h2>Lesson videos</h2>'
+            for key, item in videos.items():
+                body += ('<h3>' + html.escape(item["title"]) + '</h3>'
+                         '<video controls playsinline preload="none" style="width:100%" '
+                         'src="/course-portal/video/' + key + '"></video>')
+            body += '</section>'
         return _layout("Your Course Library", body)
+
+    @portal.get("/video/<lesson_id>")
+    def lesson_video(lesson_id):
+        # Revalidate the existing paid entitlement on every request, including seeks.
+        rec = _session_record() if _enabled(current_app) else None
+        if not rec:
+            return jsonify({"error": "verified_course_access_required"}), 403
+        root, videos = configured_catalog()
+        entry = videos.get(lesson_id)
+        if not entry or root is None:
+            return jsonify({"error": "asset_not_available"}), 404
+        try:
+            return video_response(root, entry)
+        except (OSError, ValueError):
+            return jsonify({"error": "asset_not_available"}), 404
 
     @portal.get("/file/<filename>")
     def file_download(filename):
@@ -505,8 +678,78 @@ def register_course_portal(app, billing_store):
         <p><input id="operator-token" type="password" autocomplete="off"
         placeholder="Private upload token"></p>
         <button type="button" id="import-button">Upload Protected Package</button>
+        <button type="button" id="preview-button">Review Paid Test Orders (Read Only)</button>
+        <button type="button" id="simulated-email-button">Verify Sandbox Email Sender (Simulator Only)</button>
+        <button type="button" id="reconcile-test-button" disabled>Reconcile Two Missing TEST Grants (No Emails)</button>
         <pre id="import-result" role="status"></pre></div>
         <script>
+        let missingTestSessions=[];
+        document.getElementById("simulated-email-button").addEventListener("click",async()=>{
+          const input=document.getElementById("operator-token");
+          const output=document.getElementById("import-result");
+          const button=document.getElementById("simulated-email-button");
+          if(!input.value){output.textContent="Enter the private upload token.";return;}
+          button.disabled=true;output.textContent="Contacting the Resend simulator; no customer is contacted…";
+          try {
+            const res=await fetch("/course-portal/admin/test-simulator-email",{
+              method:"POST",headers:{"Authorization":"Bearer "+input.value,
+                "Content-Type":"application/json"},
+              credentials:"same-origin",cache:"no-store",
+              body:JSON.stringify({confirmation:"SIMULATOR_ONLY"})
+            });
+            const result=await res.json();
+            output.textContent=res.ok && result.simulated === true && result.provider_accepted === true
+              ? "Resend accepted a SIMULATED delivery to delivered@resend.dev. No purchase or course link was created."
+              : "Sandbox email test unavailable: "+(result.error||res.status);
+          } catch(e) {output.textContent="Sender test unavailable; no customer email sent.";}
+          finally {input.value="";button.disabled=false;}
+        });
+        document.getElementById("preview-button").addEventListener("click",async()=>{
+          const input=document.getElementById("operator-token");
+          const output=document.getElementById("import-result");
+          if(!input.value){output.textContent="Enter the private upload token.";return;}
+          const button=document.getElementById("preview-button");
+          button.disabled=true;output.textContent="Checking test order evidence…";
+          try {
+            const res=await fetch("/course-portal/admin/preview",{
+              method:"GET",headers:{"Authorization":"Bearer "+input.value},
+              credentials:"same-origin",cache:"no-store"
+            });
+            const result=await res.json();
+            if(!res.ok||!result.dry_run){output.textContent="Review unavailable: "+(result.error||res.status);return;}
+            const ids=Array.isArray(result.missing_test_session_ids) ? result.missing_test_session_ids : [];
+            missingTestSessions=(ids.length===2 && ids.every(s=>typeof s==="string" && s.startsWith("cs_test_"))) ? ids : [];
+            document.getElementById("reconcile-test-button").disabled=missingTestSessions.length!==2;
+            const counts=result.counts||{};
+            const keys=["paid","pending_or_unpaid","already_reconciled","paid_without_entitlement"];
+            output.textContent="DRY RUN — NO ORDERS CHANGED\\n"+
+              keys.map(key=>key+": "+Number(counts[key]||0)).join("\\n")+
+              (result.has_more?"\\nAdditional Stripe pages exist; totals incomplete.":"");
+          } catch(e) {output.textContent="Order preview unavailable; no orders changed.";}
+          finally {input.value="";button.disabled=false;}
+        });
+        document.getElementById("reconcile-test-button").addEventListener("click",async()=>{
+          const input=document.getElementById("operator-token");
+          const output=document.getElementById("import-result");
+          if(missingTestSessions.length!==2){output.textContent="Review missing test orders again first.";return;}
+          if(!input.value){output.textContent="Enter the private upload token again.";return;}
+          const button=document.getElementById("reconcile-test-button");
+          button.disabled=true;output.textContent="Verifying two Stripe TEST payments; no emails sent…";
+          try {
+            const res=await fetch("/course-portal/admin/reconcile-test-missing",{
+              method:"POST",
+              headers:{"Authorization":"Bearer "+input.value,"Content-Type":"application/json"},
+              credentials:"same-origin",cache:"no-store",
+              body:JSON.stringify({expected_session_ids:missingTestSessions})
+            });
+            const result=await res.json();
+            output.textContent=res.ok
+              ? "Verified TEST entitlements reconciled: "+Number(result.reconciled||0)+
+                ". Email delivery stayed OFF. Review orders again."
+              : "Reconciliation blocked: "+(result.error||res.status);
+          } catch(e) {output.textContent="Reconciliation unavailable; recheck before retrying.";}
+          finally {input.value="";missingTestSessions=[];button.disabled=true;}
+        });
         document.getElementById("import-button").addEventListener("click",async()=>{
           const f=document.getElementById("archive").files[0];
           const input=document.getElementById("operator-token");
@@ -529,6 +772,51 @@ def register_course_portal(app, billing_store):
         </script>
         ''')
 
+    @portal.post("/admin/test-simulator-email")
+    def test_simulator_email():
+        """One strictly simulated sending diagnostic; no Stripe, access or customer data.
+
+        This cannot run in production or while any course email fulfillment is on.
+        Resend's delivered@resend.dev simulator never delivers to a real inbox.
+        """
+        if not _admin_allowed():
+            return jsonify({"error": "unauthorized"}), 403
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or body.get("confirmation") != "SIMULATOR_ONLY":
+            return jsonify({"error": "simulator_confirmation_required"}), 400
+        identity = expected_course_identity()
+        if (os.getenv("NIJA_COURSE_SANDBOX_MODE", "").lower() != "true"
+                or not identity or identity[3] is not False
+                or os.getenv("NIJA_COURSE_DELIVERY_ENABLED", "false").lower() != "false"
+                or not os.getenv("RESEND_API_KEY")
+                or not store.has_bundle()):
+            return jsonify({"error": "isolated_simulator_unavailable"}), 503
+        # Daily idempotency prevents an admin page double-click sending twice.
+        today = utcnow().strftime("%Y-%m-%d")
+        message = {
+            "from": os.getenv("NIJA_COURSE_SENDER",
+                              "NIJA AI Trading <support@nijaaitrading.com>"),
+            "to": ["delivered@resend.dev"],
+            "subject": "NIJA isolated course sender check (SIMULATED)",
+            "text": ("NIJA sandbox-only email transport check. No payment, customer, "
+                     "purchase entitlement or course access link was created.")
+        }
+        try:
+            response = requests.post("https://api.resend.com/emails",
+                json=message, headers={
+                    "Authorization": "Bearer " + os.environ["RESEND_API_KEY"],
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": "nija-course-simulator-v1-" + today
+                }, timeout=8)
+            if response.status_code not in (200, 201) or not response.json().get("id"):
+                return jsonify({"error": "simulated_provider_not_accepted"}), 503
+        except (requests.RequestException, ValueError):
+            log.warning("Simulated course sender check failed without customer data")
+            return jsonify({"error": "simulated_sender_unavailable"}), 503
+        return jsonify({"provider_accepted": True, "simulated": True,
+                        "email_sent_to_real_customer": False,
+                        "course_access_granted": False, "test_mode": True})
+
     @portal.post("/admin/import")
     def admin_import():
         if not _admin_allowed():
@@ -543,7 +831,12 @@ def register_course_portal(app, billing_store):
             digest = validate_bundle(payload)
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 422
-        store.import_bundle(payload, digest)
+        try:
+            store.import_bundle(payload, digest)
+        except (SQLAlchemyError, RuntimeError, ValueError) as exc:
+            # Never echo database connection strings, ZIP content or auth tokens.
+            log.error("Protected package storage unavailable: %s", type(exc).__name__)
+            return jsonify({"error": "course_storage_unavailable"}), 503
         # Flush pre-existing paid orders after the private package is available.
         # Failed emails remain durable for subsequent admin retry or buyer recovery.
         attempted = 0
@@ -579,6 +872,7 @@ def register_course_portal(app, billing_store):
             return jsonify({"error": "stripe_history_unavailable"}), 503
         history = {"paid": 0, "pending_or_unpaid": 0, "already_reconciled": 0,
                    "paid_without_entitlement": 0}
+        missing_ids = []
         ledger = current_app.config["COURSE_LEDGER"]
         for session in data:
             sid = session.get("id")
@@ -590,10 +884,81 @@ def register_course_portal(app, billing_store):
                     history["already_reconciled"] += 1
                 else:
                     history["paid_without_entitlement"] += 1
+                    if (os.getenv("NIJA_COURSE_SANDBOX_MODE", "").lower() == "true"
+                            and os.getenv("NIJA_COURSE_DELIVERY_ENABLED", "false").lower() != "true"
+                            and session.get("livemode") is False
+                            and session.get("payment_link") == link
+                            and isinstance(sid, str) and sid.startswith("cs_test_")):
+                        missing_ids.append(sid)
             else:
                 history["pending_or_unpaid"] += 1
         return jsonify({"counts": history, "has_more": bool(sessions.get("has_more")),
+                        "missing_test_session_ids": missing_ids
+                        if not bool(sessions.get("has_more")) else [],
                         "dry_run": True})
+
+    @portal.post("/admin/reconcile-test-missing")
+    def reconcile_test_missing():
+        """Only the two browser-previewed, independently paid TEST sessions may be repaired.
+
+        This route cannot send email, enqueue access links, or operate in production.
+        Existing Stripe server reconciliation validates checkout price/product, paid
+        amount, charge status, refunds, disputes, and sandbox identity.
+        """
+        if not _admin_allowed():
+            return jsonify({"error": "unauthorized"}), 403
+        identity = expected_course_identity()
+        if (os.getenv("NIJA_COURSE_SANDBOX_MODE", "").lower() != "true"
+                or not identity or identity[3] is not False
+                or os.getenv("NIJA_COURSE_DELIVERY_ENABLED", "false").lower() != "false"
+                or not store.has_bundle()):
+            return jsonify({"error": "isolated_test_reconciliation_not_ready"}), 503
+
+        body = request.get_json(silent=True)
+        wanted = body.get("expected_session_ids") if isinstance(body, dict) else None
+        if (not isinstance(wanted, list) or len(wanted) != 2
+                or len(set(x for x in wanted if isinstance(x, str))) != 2
+                or any(not isinstance(x, str) or not x.startswith("cs_test_")
+                       or len(x) > 128 for x in wanted)):
+            return jsonify({"error": "exactly_two_test_sessions_required"}), 400
+        try:
+            stripe = _stripe()
+            listing = stripe.checkout.Session.list(payment_link=identity[0], limit=100)
+            if listing.get("has_more"):
+                return jsonify({"error": "test_history_incomplete"}), 409
+            ledger = current_app.config["COURSE_LEDGER"]
+            missing = []
+            for session in listing.get("data", []):
+                sid = session.get("id")
+                if (session.get("payment_link") != identity[0]
+                        or session.get("livemode") is not False
+                        or not isinstance(sid, str) or not sid.startswith("cs_test_")
+                        or session.get("status") != "complete"
+                        or session.get("payment_status") != "paid"):
+                    continue
+                row = ledger.get(sid)
+                if not row or not row["granted"] or row["status"] != "paid":
+                    missing.append(sid)
+            if len(missing) != 2 or set(missing) != set(wanted):
+                return jsonify({"error": "test_order_preview_changed"}), 409
+            repaired = 0
+            for sid in sorted(missing):
+                outcome = reconcile_session(stripe, ledger, sid)
+                if not outcome or outcome.get("paid") is not True:
+                    return jsonify({"error": "stripe_payment_not_verified",
+                                    "reconciled": repaired}), 409
+                row = ledger.get(sid)
+                if not row or row["status"] != "paid" or not row["granted"]:
+                    return jsonify({"error": "test_entitlement_not_persisted",
+                                    "reconciled": repaired}), 503
+                repaired += 1
+            # No call to on_course_payment: no outbox queue, email, or access links.
+            return jsonify({"reconciled": repaired, "email_sent": False,
+                            "delivery_enabled": False, "test_mode": True})
+        except Exception as exc:
+            # Keep credentials, buyer addresses and provider failure detail private.
+            log.error("Test reconciliation unavailable: %s", type(exc).__name__)
+            return jsonify({"error": "test_reconciliation_unavailable"}), 503
 
     @portal.post("/admin/reconcile")
     def admin_reconcile():
@@ -626,7 +991,9 @@ def register_course_portal(app, billing_store):
         return jsonify({"service": "nija-course", "ready": bool(_email_ready(current_app)),
             "access_ready": bool(_enabled(current_app)),
             "assets_present": store.has_bundle(), "email_configured": bool(os.getenv("RESEND_API_KEY")),
-            "access_key_configured": bool(_signer()), "checkout_access_enabled": False}), 200
+            "access_key_configured": bool(_signer()), "checkout_access_enabled": False,
+            "simulator_recipient_only":
+                os.getenv("NIJA_COURSE_SANDBOX_MODE", "").strip().lower() == "true"}), 200
 
     app.register_blueprint(portal)
     return store
