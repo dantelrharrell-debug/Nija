@@ -237,6 +237,8 @@ jobs:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
     name: Python Package Security Scan
     runs-on: ubuntu-latest
+    # Bound network-backed provenance scans; a timeout remains a hard failure.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       # Keep PyPI traffic from the three manifests from overlapping.
@@ -286,7 +288,8 @@ jobs:
         set -euo pipefail
         python -m venv "$RUNNER_TEMP/nija-guarddog"
         "$RUNNER_TEMP/nija-guarddog/bin/python" -m pip install 'guarddog==3.2.0'
-        if "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
+        if timeout --signal=TERM --kill-after=30s 45m \
+          "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
           guarddog_status=0
         else
           guarddog_status=$?
