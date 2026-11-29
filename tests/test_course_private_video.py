@@ -364,3 +364,51 @@ def test_file_range_metadata_and_validators(context):
         assert suffix.headers["Content-Range"] == f"bytes 0-{len(payload) - 1}/{len(payload)}"
     with client.get(LESSON, base_url=BASE, headers={"Range": "bytes=2-6", "If-Range": '"old"'}) as old:
         assert old.status_code == 200 and old.data == payload
+
+
+def test_temporary_s3_failure_does_not_report_missing_lesson(context, monkeypatch):
+    from base64 import b64encode
+    from contextlib import nullcontext
+    from io import BytesIO
+    from botocore.exceptions import ClientError
+    from botocore.response import StreamingBody
+    from course_video_object import ObjectSource
+
+    client, sign, paid, _, item, _, payload = context
+    item["version"] = "immutable-fixture-v1"
+    raw = json.dumps([item])
+    monkeypatch.setenv("NIJA_COURSE_S3_BUCKET", "course-fixture")
+    monkeypatch.setenv("NIJA_COURSE_OBJECT_MANIFEST", raw)
+    monkeypatch.setenv("NIJA_COURSE_VIDEO_MANIFEST_SHA256", hashlib.sha256(raw.encode()).hexdigest())
+    out = [503, 403, 200]
+    calls = []
+
+    class Origin:
+        def head_object(self, **params):
+            calls.append(params["VersionId"])
+            status = out.pop(0)
+            if status != 200:
+                raise ClientError({"Error": {"Code": str(status)},
+                                   "ResponseMetadata": {"HTTPStatusCode": status}}, "HeadObject")
+            return {"VersionId": item["version"], "ContentLength": len(payload),
+                    "ChecksumSHA256": b64encode(hashlib.sha256(payload).digest()).decode()}
+
+        def get_object(self, **params):
+            return {"VersionId": item["version"], "ContentLength": len(payload),
+                    "Body": StreamingBody(BytesIO(payload), len(payload))}
+
+    monkeypatch.setattr(ObjectSource, "_client", lambda self: nullcontext(Origin()))
+    assert client.get(LESSON, base_url=BASE).status_code == 403
+    assert not calls
+    sign()
+    unavailable = client.get(LESSON, base_url=BASE)
+    assert unavailable.status_code == 503
+    assert unavailable.headers["Retry-After"] == "1"
+    assert unavailable.headers["Cache-Control"] == "private, no-store"
+    assert unavailable.get_json() == {"error": "asset_temporarily_unavailable"}
+    assert client.get(LESSON, base_url=BASE).status_code == 404
+    with client.get(LESSON, base_url=BASE) as recovered:
+        assert recovered.status_code == 200 and recovered.data == payload
+    paid.clear()
+    assert client.get(LESSON, base_url=BASE).status_code == 403
+    assert len(calls) == 3
