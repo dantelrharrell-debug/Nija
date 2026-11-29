@@ -17,7 +17,15 @@ def test_course_claim_query_is_not_logged():
     )
     from datetime import timedelta
     response = SimpleNamespace(status="303 See Other", sent=0, headers=[])
-    environ = {"REMOTE_ADDR": "127.0.0.1", "HTTP_REFERER": request.uri}
+    environ = {
+        "REMOTE_ADDR": "127.0.0.1",
+        "REQUEST_METHOD": request.method,
+        "RAW_URI": request.uri,
+        "PATH_INFO": request.path,
+        "QUERY_STRING": request.query,
+        "SERVER_PROTOCOL": "HTTP/1.1",
+        "HTTP_REFERER": request.uri,
+    }
     atoms = logger.atoms(response, request, environ, timedelta(milliseconds=1))
     message = fmt % atoms
     assert "synthetic-claim-canary" not in message
