@@ -73,3 +73,66 @@ before serving bytes. A busy video stream returns 503 with Retry-After for
 another stream in the same worker. The portal never redirects buyers to S3.
 
 To roll back, restore the prior verified deployment and media settings together.
+
+### Sandbox checksum and restart evidence
+
+After the exact reviewed candidate is running, use this in the Shell of the
+existing isolated course sandbox only. Confirm its database connection points
+to the approved sandbox database before running it. The check uses PostgreSQL
+read-only transactions, skips table creation, and prints counts and the
+service revision, not asset bytes or credentials. Do not run it as a public
+endpoint, against production billing, or against a writable media origin.
+
+```sh
+python -B - <<'PY'
+from datetime import datetime, timezone
+import json
+import os
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from course_portal import PortalStore
+from course_private_video import configured_catalog, verify_video_inventory
+
+if (os.getenv("RENDER_SERVICE_ID") != "srv-dbc4oe5g1s2s73925fb0"
+        or os.getenv("NIJA_COURSE_SANDBOX_MODE", "").lower() != "true"):
+    raise SystemExit("intended_course_sandbox_required")
+engine = None
+try:
+    url = make_url(os.environ["BILLING_DATABASE_URL"].strip())
+    if url.drivername not in {"postgresql", "postgresql+psycopg2"}:
+        raise ValueError("sandbox_postgresql_required")
+    engine = create_engine(url, connect_args={
+        "options": "-c default_transaction_read_only=on -c statement_timeout=30000",
+    })
+    with engine.connect() as connection:
+        if connection.execute(text("SHOW transaction_read_only")).scalar_one() != "on":
+            raise ValueError("database_read_only_required")
+    bundle = PortalStore(engine, initialize=False).verify_bundle_inventory()
+    root, catalog = configured_catalog()
+    if bundle["package_assets_verified"] != 8 or len(catalog) != 10:
+        raise ValueError("course_inventory_incomplete")
+    videos = verify_video_inventory(root, catalog)
+    if videos != 10:
+        raise ValueError("course_inventory_incomplete")
+    print(json.dumps({
+        "checked_at_utc": datetime.now(timezone.utc).isoformat(),
+        "render_commit": os.getenv("RENDER_GIT_COMMIT"),
+        "render_instance": os.getenv("RENDER_INSTANCE_ID"),
+        "video_manifest_sha256": os.getenv("NIJA_COURSE_VIDEO_MANIFEST_SHA256"),
+        "video_assets_verified": videos,
+        **bundle,
+    }))
+except Exception:
+    raise SystemExit("course_inventory_not_verified") from None
+finally:
+    if engine is not None:
+        engine.dispose()
+PY
+```
+
+Compare both digests to the separately reviewed private manifests, not just the
+18/18 count. Repeat in a new process after an approved sandbox restart, retaining
+the before/after observations and deployment evidence. A ready response or an
+attached disk alone does not verify asset hashes or persistence.
