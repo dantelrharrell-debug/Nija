@@ -25,7 +25,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from course_fulfillment import expected_course_identity, expected_course_link, CourseLedger, reconcile_session
+from course_fulfillment import (
+    CourseLedger, expected_course_identity, expected_course_link,
+    reconcile_session, sandbox_course_origin,
+)
 from course_private_video import configured_catalog, video_response
 
 log = logging.getLogger("nija.billing.course_portal")
@@ -394,7 +397,12 @@ def _enabled(app):
 
 
 def _email_ready(app):
-    return _enabled(app) and bool(os.getenv("RESEND_API_KEY"))
+    return (not _sandbox_courses() or sandbox_course_origin() is not None) and \
+        _enabled(app) and bool(os.getenv("RESEND_API_KEY"))
+
+
+def _sandbox_courses():
+    return os.getenv("NIJA_COURSE_SANDBOX_MODE", "").strip().lower() == "true"
 
 
 def _stripe():
@@ -463,12 +471,16 @@ def _layout(title, body):
 def _email_access(email, sid, token, *, delivery=False):
     # This test-only service can NEVER deliver to an actual customer, even if
     # an old paid test record is retried or a test webhook is replayed.
-    if (os.getenv("NIJA_COURSE_SANDBOX_MODE", "").strip().lower() == "true"
-            and email.strip().lower() != "delivered@resend.dev"):
-        raise RuntimeError("sandbox_simulator_recipient_required")
+    if _sandbox_courses():
+        if email.strip().lower() != "delivered@resend.dev":
+            raise RuntimeError("sandbox_simulator_recipient_required")
+        origin = sandbox_course_origin()
+        if origin is None:
+            raise RuntimeError("sandbox_course_origin_required")
+    else:
+        origin = os.getenv("NIJA_COURSE_PUBLIC_URL", "https://nija-billing-api.onrender.com").rstrip("/")
     key = os.getenv("RESEND_API_KEY", "")
-    link = os.getenv("NIJA_COURSE_PUBLIC_URL", "https://nija-billing-api.onrender.com").rstrip("/") + \
-        "/course-portal/claim?token=" + quote(token)
+    link = origin + "/course-portal/claim?token=" + quote(token)
     if not key:
         raise RuntimeError("resend_not_configured")
     message = {
