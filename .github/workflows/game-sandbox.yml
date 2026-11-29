@@ -18,6 +18,8 @@ on:
       - 'scripts/migrate_tiq72_upgrade6_isolated.py'
       - 'scripts/tiq72_isolated_db_readonly_preflight.py'
       - 'tests/test_tiq72_preview_rate_limit_migration.py'
+      - 'scripts/start_tiq72_isolated_test.sh'
+      - 'tests/test_tiq72_isolated_start_guard.py'
       - 'web/trading-challenge/v515/server/sql/tiq72-v515-preview-rate-limit-test.sql'
       - 'tests/fixtures/test_stripe_iq72_sandbox.py'
       - 'tests/test_game_sandbox_client.mjs'
@@ -72,6 +74,11 @@ jobs:
           python -m pytest tests/test_tiq72_preview_rate_limit_migration.py -q
           python -m bandit -q scripts/migrate_tiq72_preview_rate_limit_test.py
           detect-secrets-hook scripts/migrate_tiq72_preview_rate_limit_test.py tests/test_tiq72_preview_rate_limit_migration.py
+      - name: Verify exact-commit Render TEST launch guard
+        run: |
+          sh -n scripts/start_tiq72_isolated_test.sh
+          python -m pytest tests/test_tiq72_isolated_start_guard.py -q
+          detect-secrets-hook scripts/start_tiq72_isolated_test.sh tests/test_tiq72_isolated_start_guard.py
       - run: pip-audit -r game_sandbox/requirements.txt
 
   sandbox-image:
