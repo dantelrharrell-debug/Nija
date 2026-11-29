@@ -202,12 +202,16 @@ def audit(archive: Path, crosswalk: Path, expected_archive_sha256: str)->dict[st
     if not isinstance(tracked,dict) or set(tracked)!=set(inner)-{'manifest.json'}:
         raise ValueError('inner manifest file inventory mismatch')
     for name,meta in tracked.items():
-        if not isinstance(meta,dict) or meta.get('bytes')!=len(inner[name]) or meta.get('sha256')!=hash_bytes(inner[name]):
+        if (not isinstance(meta,dict) or type(meta.get('bytes')) is not int
+                or meta['bytes']!=len(inner[name]) or meta.get('sha256')!=hash_bytes(inner[name])):
             raise ValueError('nested file digest/size mismatch')
     counts,pending=database_inventory(inner['trade_ledger.db'])
-    for table,value in counts.items():
-        if manifest.get('sqlite_tables',{}).get(table)!=value:
-            raise ValueError('manifest database counts mismatch')
+    declared_counts = manifest.get('sqlite_tables')
+    if not isinstance(declared_counts, dict) or any(
+        type(declared_counts.get(table)) is not int or declared_counts[table] != value
+        for table, value in counts.items()
+    ):
+        raise ValueError('manifest database counts mismatch')
     if len(pending)!=counts['pending_kraken_closes']:
         raise ValueError('pending count mismatch')
     if any(not x['order_id'].strip() for x in pending) or len({x['order_id'] for x in pending})!=len(pending):
@@ -221,13 +225,16 @@ def audit(archive: Path, crosswalk: Path, expected_archive_sha256: str)->dict[st
             raise ValueError('account JSON not object')
     csv_raw=_pinned_read_file(crosswalk,MAX_CSV_BYTES)
     text=csv_raw.decode('utf-8-sig')
-    rdr=csv.DictReader(io.StringIO(text))
+    rdr=csv.DictReader(io.StringIO(text), strict=True)
     if rdr.fieldnames is None or len(rdr.fieldnames)!=len(set(rdr.fieldnames)) or not set(REQUIRED_CSV).issubset(rdr.fieldnames):
         raise ValueError('crosswalk header invalid')
     records=list(rdr)
-    if any(None in row for row in records):
+    if any(None in row or any(value is None for value in row.values())
+           for row in records):
         raise ValueError('malformed crosswalk CSV')
-    evidence_ids=[str(row['nija_order_id']).strip() for row in records]
+    evidence_ids=[row['nija_order_id'] for row in records]
+    if any(order_id != order_id.strip() for order_id in evidence_ids):
+        raise ValueError('crosswalk order ids must be exact')
     if any(not x for x in evidence_ids) or len(set(evidence_ids))!=len(evidence_ids):
         raise ValueError('crosswalk order ids missing or duplicate')
     by_id={x['order_id']:x for x in pending}
@@ -295,7 +302,8 @@ def main()->int:
     args=p.parse_args()
     try:
         outcome=audit(args.archive,args.crosswalk,args.expected_archive_sha256)
-    except (ValueError,KeyError,TypeError,tarfile.TarError,sqlite3.Error,OSError,UnicodeError,json.JSONDecodeError) as exc:
+    except (ValueError, KeyError, TypeError, tarfile.TarError, sqlite3.Error,
+            OSError, UnicodeError, EOFError, csv.Error, RecursionError) as exc:
         print(json.dumps({'status':'FAILED_CLOSED','reason':type(exc).__name__,
              'live_trading_authorized':False,'source_data_changed':False}))
         return 2
