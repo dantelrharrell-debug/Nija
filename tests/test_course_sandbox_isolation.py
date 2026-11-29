@@ -117,6 +117,59 @@ def test_live_identity_does_not_accept_sandbox_link(isolated_sandbox, monkeypatc
     assert ledger.get("cs_test_foundations_sandbox") is None
 
 
+@pytest.mark.parametrize("origin", [
+    None, "",
+    "https://nija-billing-api.onrender.com",
+    "http://nija-course-sandbox.onrender.com",
+    "https://not-the-sandbox.example.invalid",
+    "https://nija-course-sandbox.onrender.com.example.invalid",
+    "https://nija-course-sandbox.onrender.com@other.example.invalid",
+    "https://nija-course-sandbox.onrender.com:443",
+    "https://nija-course-sandbox.onrender.com/extra",
+    "https://nija-course-sandbox.onrender.com/",
+    "https://nija-course-sandbox.onrender.com?next=/library",
+    "https://nija-course-sandbox.onrender.com#library",
+])
+def test_sandbox_checkout_and_mail_use_only_the_existing_origin(
+        isolated_sandbox, monkeypatch, origin):
+    monkeypatch.setenv("RESEND_API_KEY", "unused-local-mail-fixture")
+    monkeypatch.setattr(portal, "_enabled", lambda app: True)
+    transport = Mock(return_value=SimpleNamespace(
+        status_code=201, json=lambda: {"id": "simulator-fixture"}))
+    monkeypatch.setattr(portal.requests, "post", transport)
+    if origin is None:
+        monkeypatch.delenv("NIJA_COURSE_PUBLIC_URL", raising=False)
+    else:
+        monkeypatch.setenv("NIJA_COURSE_PUBLIC_URL", origin)
+    def send():
+        return portal._email_access("delivered@resend.dev", "cs_test_fixture", "offline-fixture")
+
+    if origin == course.SANDBOX_COURSE_ORIGIN + "/":
+        assert course.expected_course_identity()[-1] is False
+        assert portal._email_ready(None)
+        assert send() == "simulator-fixture"
+        assert (course.SANDBOX_COURSE_ORIGIN + "/course-portal/claim?token=offline-fixture"
+                in transport.call_args.kwargs["json"]["html"])
+    else:
+        assert course.expected_course_identity() is None
+        assert not portal._email_ready(None)
+        with pytest.raises(RuntimeError, match="sandbox_course_origin_required"):
+            send()
+        transport.assert_not_called()
+
+
+def test_live_course_mail_existing_default_origin_is_unchanged(monkeypatch):
+    monkeypatch.setenv("NIJA_COURSE_SANDBOX_MODE", "false")
+    monkeypatch.delenv("NIJA_COURSE_PUBLIC_URL", raising=False)
+    monkeypatch.setenv("RESEND_API_KEY", "unused-local-mail-fixture")
+    transport = Mock(return_value=SimpleNamespace(
+        status_code=201, json=lambda: {"id": "offline-fixture"}))
+    monkeypatch.setattr(portal.requests, "post", transport)
+    assert portal._email_access("buyer@example.invalid", "cs_fixture", "offline-fixture") == "offline-fixture"
+    claim = "https://nija-billing-api.onrender.com/course-portal/claim?token=offline-fixture"
+    assert claim in transport.call_args.kwargs["json"]["html"]
+
+
 def test_sandbox_signed_webhook_entitlement_claim_and_refund(
         isolated_sandbox, monkeypatch):
     monkeypatch.setenv("NIJA_COURSE_DELIVERY_ENABLED", "true")

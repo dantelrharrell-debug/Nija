@@ -253,3 +253,21 @@ def test_charge_requires_full_capture(tmp_path, captured, amount):
     charge.update(captured=captured, amount_captured=amount)
     assert reconcile_session(stripe, ledger, "cs_capture")["paid"] is False
     assert ledger.get("cs_capture")["granted"] is False
+
+
+@pytest.mark.parametrize(("total", "breakdown"), [
+    (10900, {}),
+    (10900, {"amount_tax": None}),
+    (9900, {"amount_tax": False}),
+    (9900, {"amount_tax": 0.0}),
+    (9900, {"amount_tax": "0"}),
+    (9900, {"amount_tax": 0, "amount_discount": False}),
+    (9900, {"amount_tax": 0, "amount_discount": 0.0}),
+])
+def test_course_denies_unexplained_or_malformed_total(tmp_path, total, breakdown):
+    ledger = CourseLedger(create_engine("sqlite:///" + str(tmp_path / "total.db")))
+    stripe = _live_course_provider()
+    stripe.checkout.Session.retrieve.return_value.update(amount_total=total, total_details=breakdown)
+    assert reconcile_session(stripe, ledger, "cs_bad_total") is None
+    assert ledger.get("cs_bad_total") is None
+    stripe.PaymentIntent.retrieve.assert_not_called()
