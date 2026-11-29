@@ -185,3 +185,76 @@ class SourceCollectionTests(unittest.TestCase):
 
     def test_credentials_never_follow_redirects(self):
         self.assertIsNone(_NoRedirect().redirect_request(None, None, 302, "redirect", {}, "https://example.com"))
+
+
+class TradingIQStripeAttributionTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.ledger = {"pagination_complete": True, "transactions": [
+            {"id": "txn_Sale", "source": "ch_Sale", "type": "charge", "amount": 100, "currency": "usd"},
+            {"id": "txn_Refund", "source": "re_Refund", "type": "refund", "amount": -25, "currency": "usd"},
+        ]}
+        self.price = {"id": "price_IQ", "product": "prod_IQ", "currency": "usd",
+                      "unit_amount": 100, "livemode": True}
+
+    def get(self, path, query):
+        self.calls.append((path, query))
+        if path == "/v1/charges/ch_Sale":
+            return {"object": "charge", "id": "ch_Sale", "balance_transaction": "txn_Sale",
+                    "currency": "usd", "livemode": True, "paid": True, "captured": True,
+                    "amount_captured": 100, "payment_intent": "pi_Sale", "billing_details": {"email": "omit"}}
+        if path == "/v1/refunds/re_Refund":
+            return {"object": "refund", "id": "re_Refund", "balance_transaction": "txn_Refund",
+                    "charge": "ch_Sale", "currency": "usd", "livemode": True,
+                    "status": "succeeded", "amount": 25}
+        if path == "/v1/checkout/sessions":
+            self.assertEqual(query["payment_intent"], "pi_Sale")
+            rows = [{"object": "checkout.session", "id": "cs_live_Sale", "livemode": True,
+                     "payment_intent": "pi_Sale", "payment_status": "paid", "status": "complete",
+                     "mode": "payment", "currency": "usd", "amount_total": 100}]
+        elif path == "/v1/checkout/sessions/cs_live_Sale/line_items":
+            rows = [{"quantity": 1, "amount_total": 100, "price": self.price}]
+        else:
+            raise AssertionError("Unexpected Stripe read")
+        return {"object": "list", "has_more": False, "data": rows}
+
+    def collect(self, get=None, **kwargs):
+        from website_profit_sources import collect_trading_iq_candidates
+        return collect_trading_iq_candidates(get or self.get, self.ledger, price_id="price_IQ",
+                                             product_id="prod_IQ", **kwargs)
+
+    def test_charge_and_refund_match_existing_balance_rows_without_personal_data(self):
+        evidence = self.collect()
+        self.assertEqual([(row["provider_transaction_id"], row["type"])
+                          for row in evidence["checkout_matches"]],
+                         [("ch_Sale", "revenue"), ("re_Refund", "refund")])
+        self.assertNotIn("omit", str(evidence))
+        self.assertFalse(evidence["trading_iq_product_coverage_verified"])
+
+    def test_one_dollar_alone_cannot_classify_the_sale(self):
+        self.price["id"] = "price_Different"
+        self.assertEqual(self.collect()["checkout_matches"], [])
+
+    def test_budget_and_ambiguous_results_do_not_return_partial_evidence(self):
+        with self.assertRaisesRegex(ValueError, "budget"):
+            self.collect(max_reads=1)
+        def incomplete(path, query):
+            page = self.get(path, query)
+            if path.endswith("/line_items"):
+                page["has_more"] = True
+            return page
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.collect(incomplete)
+
+    def test_test_charge_and_wrong_refund_balance_reference_are_rejected(self):
+        for target, overrides in (
+            ("/v1/charges/ch_Sale", {"livemode": False}),
+            ("/v1/refunds/re_Refund", {"balance_transaction": "txn_Wrong"}),
+        ):
+            def changed(path, query):
+                obj = self.get(path, query)
+                if path == target:
+                    obj.update(overrides)
+                return obj
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "live balance"):
+                self.collect(changed)

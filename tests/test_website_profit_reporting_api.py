@@ -109,6 +109,31 @@ class WebsiteProfitApiTests(unittest.TestCase):
         self.assertNotIn("visitor-1", response.get_data(as_text=True))
         self.assertEqual(response.headers["Cache-Control"], "no-store, private")
 
+    def test_trading_iq_distinguishes_missing_coverage_verified_zero_and_revenue(self):
+        evidence = self.evidence()
+        self.assertIsNone(self.request().json["trading_iq_net_revenue_usd"])
+
+        evidence["certification"]["trading_iq_product_coverage_verified"] = True
+        self.save_evidence(evidence)
+        self.assertEqual(self.request().json["trading_iq_net_revenue_usd"], "0.00")
+
+        evidence["revenue_events"].append({
+            "type": "revenue", "event_id": "iq-payment", "source": "stripe",
+            "verified": True, "amount_usd": "1.00", "period": self.period,
+            "product_stream": "trading_iq", "livemode": True, "provider_transaction_id": "ch_Iq1",
+        })
+        self.save_evidence(evidence)
+        data = self.request().json
+        self.assertEqual(data["trading_iq_net_revenue_usd"], "1.00")
+        self.assertEqual(data["net_profit_usd"], "7.00")
+        self.assertTrue(data["source_status"]["trading_iq_product_coverage_verified"])
+        self.assertNotIn("trading_iq_attributed_net_usd", data)
+
+        evidence["revenue_events"][-1]["livemode"] = False
+        self.save_evidence(evidence)
+        self.assertIsNone(self.request().json["trading_iq_net_revenue_usd"])
+        self.assertIsNone(self.request().json["net_profit_usd"])
+
     def scoped_evidence(self, period, *, start, end, reconciled_at):
         record = self.evidence(period)
         scope = {

@@ -11,12 +11,13 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from website_profit_sources import collect_ga4, collect_stripe
+from website_profit_sources import collect_ga4, collect_stripe, collect_trading_iq_candidates
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -62,7 +63,10 @@ def main(argv: list[str] | None = None) -> int:
         return _request("https://analyticsdata.googleapis.com/v1beta/" + resource + ":runReport", google_token, body)
 
     def get(path: str, query: dict) -> dict:
-        if path not in {"/v1/account", "/v1/balance_transactions"}:
+        if path not in {"/v1/account", "/v1/balance_transactions", "/v1/checkout/sessions"} and not re.fullmatch(
+            r"/v1/(?:(?:charges/ch_|refunds/re_)[A-Za-z0-9]{1,200}|checkout/sessions/cs_live_[A-Za-z0-9]{1,200}/line_items)",
+            path,
+        ):
             raise ValueError("Unsupported read path")
         suffix = "?" + urllib.parse.urlencode(query) if query else ""
         return _request("https://api.stripe.com" + path + suffix, stripe_key)
@@ -71,10 +75,16 @@ def main(argv: list[str] | None = None) -> int:
         window = dict(start=args.start, end=args.end, reporting_timezone=args.timezone)
         visitors = collect_ga4(report, property_id=args.property_id, **window)
         ledger = collect_stripe(get, expected_account_id=args.account_id, **window)
+        price_id = os.environ.get("NIJA_PROFIT_TIQ_STRIPE_PRICE_ID", "").strip()
+        product_id = os.environ.get("NIJA_PROFIT_TIQ_STRIPE_PRODUCT_ID", "").strip()
+        trading_iq = (
+            collect_trading_iq_candidates(get, ledger, price_id=price_id, product_id=product_id)
+            if price_id or product_id else None
+        )
         candidate = {
             "schema": "nija-profit-source-observations-v1",
             "collected_at": datetime.now(timezone.utc).isoformat(),
-            "verification_status": "PROVISIONAL", "ga4": visitors, "stripe": ledger,
+            "verification_status": "PROVISIONAL", "ga4": visitors, "stripe": ledger, "trading_iq": trading_iq,
             "costs_complete": False, "revenue_complete": False,
             "net_profit_usd": None, "net_profit_per_visitor_usd": None,
             "remaining": ["property/hostname coverage and consent review", "payment mode and product attribution",
