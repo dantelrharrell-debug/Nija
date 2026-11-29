@@ -129,9 +129,12 @@ def reconcile_session(stripe, ledger, session_id):
     breakdown = session.get("total_details") or {}
     tax = breakdown.get("amount_tax")
     discount = breakdown.get("amount_discount", 0)
-    if (subtotal != 9900 or not isinstance(total, int) or total < 9900
-            or discount not in (None, 0)
-            or (tax is not None and total != subtotal + tax)):
+    if (type(subtotal) is not int or subtotal != 9900
+            or type(total) is not int or total < subtotal
+            or (discount is not None and (type(discount) is not int or discount != 0))
+            or (tax is None and total != subtotal)
+            or (tax is not None and (type(tax) is not int or tax < 0
+                                     or total != subtotal + tax))):
         return None
     email = ((session.get("customer_details") or {}).get("email") or "").strip().lower()
     if not email or "@" not in email:
