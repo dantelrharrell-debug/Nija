@@ -80,7 +80,7 @@ def validate_bundle(payload):
 
 
 class PortalStore:
-    def __init__(self, engine):
+    def __init__(self, engine, *, initialize=True):
         self.engine = engine
         m = MetaData()
         self.assets = Table(
@@ -130,7 +130,8 @@ class PortalStore:
             Column("attempts", Integer, nullable=False),
             Column("updated_at", DateTime(timezone=True), nullable=False),
         )
-        m.create_all(engine)
+        if initialize:
+            m.create_all(engine)
 
     @staticmethod
     def _chunked_mode():
@@ -228,18 +229,33 @@ class PortalStore:
             else:
                 conn.execute(insert(self.assets).values(bundle_id=BUNDLE, **values))
 
-    def asset_bytes(self, name):
-        if name not in ALLOWED and name != "NIJA_Foundations_Customer_Package.zip":
-            return None
-        payload = None
+    def _verified_archive(self):
+        """Read the active format and verify stored checksums before returning bytes."""
         with self.engine.connect() as conn:
             info = self._chunk_manifest(conn) if self._chunked_mode() else None
             if info is None:
-                payload = conn.execute(select(self.assets.c.data).where(
-                    self.assets.c.bundle_id == BUNDLE)).scalar_one_or_none()
-        if info is not None:
-            payload = self._read_chunks_for_digest(
-                info["bundle_sha256"], info["part_count"], info["byte_length"])
+                row = conn.execute(select(self.assets.c.data, self.assets.c.sha256).where(
+                    self.assets.c.bundle_id == BUNDLE)).first()
+                if row is None:
+                    return None
+                payload, digest = row
+                if (not payload or len(payload) > MAX_ZIP
+                        or not hmac.compare_digest(hashlib.sha256(payload).hexdigest(), digest)):
+                    return None
+                return payload
+        return self._read_chunks_for_digest(info["bundle_sha256"], info["part_count"], info["byte_length"])
+
+    def verify_bundle_inventory(self):
+        """Check all canonical package assets; print or export no course bytes."""
+        payload = self._verified_archive()
+        if payload is None:
+            raise ValueError("course_bundle_missing_or_corrupt")
+        return {"bundle_sha256": validate_bundle(payload), "package_assets_verified": len(ALLOWED)}
+
+    def asset_bytes(self, name):
+        if name not in ALLOWED and name != "NIJA_Foundations_Customer_Package.zip":
+            return None
+        payload = self._verified_archive()
         if payload is None:
             return None
         if name == "NIJA_Foundations_Customer_Package.zip":

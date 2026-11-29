@@ -561,3 +561,34 @@ def test_expired_course_token_cannot_be_consumed(tmp_path):
     store = PortalStore(create_engine(f"sqlite:///{tmp_path / 'expired.db'}"))
     token = store.mint("cs_expired", expiry_hours=-1)
     assert store.consume(token) is None
+
+
+def test_private_legacy_package_rejects_replaced_bytes_even_for_entitled_reader(tmp_path, monkeypatch):
+    """The fallback must not return bytes that differ from the stored checksum."""
+    import course_portal as course
+    from sqlalchemy import update
+
+    monkeypatch.delenv("NIJA_COURSE_ASSET_CHUNKS", raising=False)
+    _, archive = _synthetic_private_course_bundle(monkeypatch)
+    store = PortalStore(create_engine(f"sqlite:///{tmp_path / 'legacy_integrity.db'}"))
+    store.import_bundle(archive, course.validate_bundle(archive))
+    assert store.asset_bytes("unit.pdf") is not None
+    assert store.verify_bundle_inventory() == {
+        "bundle_sha256": hashlib.sha256(archive).hexdigest(), "package_assets_verified": 2,
+    }
+    with store.engine.begin() as conn:
+        conn.execute(update(store.assets).where(store.assets.c.bundle_id == course.BUNDLE)
+                     .values(data=b"not-a-verified-archive"))
+    assert store.asset_bytes("NIJA_Foundations_Customer_Package.zip") is None
+    assert store.asset_bytes("unit.pdf") is None
+    with pytest.raises(ValueError, match="course_bundle_missing_or_corrupt"):
+        store.verify_bundle_inventory()
+
+
+def test_uninitialized_portal_store_can_inspect_without_creating_tables(tmp_path):
+    """An operator inventory must not create or migrate schema."""
+    from sqlalchemy import inspect
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'readonly_inventory.db'}")
+    PortalStore(engine, initialize=False)
+    assert not inspect(engine).get_table_names()
