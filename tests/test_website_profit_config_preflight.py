@@ -2,8 +2,10 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfoNotFoundError
 
 from scripts.website_profit_config_preflight import preflight
 
@@ -51,3 +53,30 @@ class ProfitConfigPreflightTests(unittest.TestCase):
             self.assertEqual(result["period_file"], "not_regular_file")
         with self.assertRaises(ValueError):
             preflight({}, "../2026-10")
+
+    def test_reporting_period_uses_configured_timezone(self):
+        instant = datetime(2026, 12, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(preflight({}, "2026-11", now=instant)["period_closure"], "closed")
+        env = {"NIJA_PROFIT_REPORTING_TIMEZONE": "America/Los_Angeles"}
+        result = preflight(env, "2026-11", now=instant)
+        self.assertEqual(result["reporting_timezone"], "supported")
+        self.assertEqual(result["period_closure"], "open")
+        instant = datetime(2026, 12, 1, 8, tzinfo=timezone.utc)
+        self.assertEqual(preflight(env, "2026-11", now=instant)["period_closure"], "closed")
+        self.assertFalse(result["financial_certification"])
+
+    def test_timezone_failure_does_not_echo_configuration(self):
+        result = preflight({"NIJA_PROFIT_REPORTING_TIMEZONE": "invalid-zone-sentinel"}, "2026-11")
+        self.assertEqual(result["reporting_timezone"], "unsupported")
+        self.assertEqual(result["period_closure"], "not_checked")
+        self.assertNotIn("invalid-zone-sentinel", json.dumps(result))
+        with patch("scripts.website_profit_config_preflight.ZoneInfo", side_effect=ZoneInfoNotFoundError):
+            result = preflight({}, "2026-11")
+        self.assertEqual(result["reporting_timezone"], "zone_data_unavailable")
+        self.assertEqual(result["period_closure"], "not_checked")
+        self.assertFalse(result["financial_certification"])
+
+    def test_unrepresentable_months_rejected(self):
+        for period in ("0000-01", "9999-12", "2026-13"):
+            with self.subTest(period=period), self.assertRaises(ValueError):
+                preflight({}, period)
