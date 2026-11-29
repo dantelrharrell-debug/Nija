@@ -112,6 +112,9 @@ on:
       - 'tests/test_kraken_retry_cutoff_binding.py'
       - 'tests/test_kraken_retry_cutoff_status.py'
       - 'tests/test_kraken_submission_journal.py'
+      - 'scripts/nija_offline_archive_reconciliation_audit_v460.py'
+      - 'tests/test_nija_offline_archive_reconciliation_audit_v460.py'
+      - 'tests/test_nija_archive_malformed_input_regressions.py'
       - '.github/workflows/kraken-collector-v487.yml'
   workflow_dispatch:
 permissions:
@@ -156,6 +159,11 @@ jobs:
           tests/test_kraken_retry_cutoff_binding.py
           tests/test_kraken_retry_cutoff_status.py
           tests/test_kraken_submission_journal.py
+      - name: Verify historical recovery input integrity offline
+        run: >-
+          python -m pytest -q
+          tests/test_nija_offline_archive_reconciliation_audit_v460.py
+          tests/test_nija_archive_malformed_input_regressions.py
       - name: Require isolated Redis tooling for native source regression
         run: |
           if ! command -v redis-server >/dev/null || ! command -v redis-cli >/dev/null; then
