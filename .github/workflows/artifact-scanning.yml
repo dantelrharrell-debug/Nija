@@ -58,7 +58,7 @@ jobs:
         # A failed pull still fails this job; scanners remain mandatory.
         docker buildx build --load --no-cache --progress=plain \
           --metadata-file "$RUNNER_TEMP/nija-container-build.json" \
-          --build-arg PYTHON_BASE=python:3.11-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 \
+          --build-arg PYTHON_BASE=python:3.11.18-slim-trixie@sha256:139bddfb66e90ab739a881d4ce70cd49c22f57837463fba3cd59639091313df1 \
           -f ${{ matrix.dockerfile }} \
           -t ${{ steps.image-name.outputs.image }} \
           . 2>&1 | tee "$RUNNER_TEMP/nija-container-build.log"
@@ -243,12 +243,16 @@ jobs:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
     name: Python Package Security Scan
     runs-on: ubuntu-latest
+    # GuardDog performs network-backed provenance checks for every pinned
+    # dependency. Bound each matrix job so an unavailable upstream cannot hold
+    # the remaining manifests forever. A timeout remains a hard scan failure.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      # Keep PyPI traffic from the three manifests from overlapping.
+      # Keep PyPI traffic from the runtime and notebook manifests from overlapping.
       max-parallel: 1
       matrix:
-        requirements: [requirements.txt, requirements-billing.txt, requirements-member-broker.txt]
+        requirements: [requirements.txt, requirements-billing.txt, requirements-member-broker.txt, requirements-notebook.txt]
 
     steps:
     - name: Checkout repository
@@ -267,13 +271,14 @@ jobs:
         python -m venv "$RUNNER_TEMP/nija-production-deps"
         "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip install --upgrade pip
         "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip install -r "${{ matrix.requirements }}"
+        "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip check
 
     - name: Run pip-audit for vulnerability scanning
       run: |
         set -euo pipefail
         python -m venv "$RUNNER_TEMP/nija-pip-audit"
         "$RUNNER_TEMP/nija-pip-audit/bin/python" -m pip install pip-audit==2.10.1
-        # Audit the exact production manifest, not the mutable runner environment.
+        # Audit the exact selected manifest, not the mutable runner environment.
         # The latter includes scanner tooling and may miss declared pins.
         "$RUNNER_TEMP/nija-pip-audit/bin/pip-audit" -r "${{ matrix.requirements }}" --desc --output pip-audit-report.json --format json
 
@@ -292,7 +297,8 @@ jobs:
         set -euo pipefail
         python -m venv "$RUNNER_TEMP/nija-guarddog"
         "$RUNNER_TEMP/nija-guarddog/bin/python" -m pip install 'guarddog==3.2.0'
-        if "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
+        if timeout --signal=TERM --kill-after=30s 45m \
+          "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
           guarddog_status=0
         else
           guarddog_status=$?

@@ -102,6 +102,19 @@ on:
       - 'tests/test_kraken_collector_composition_v487.py'
       - 'tests/test_kraken_sqlite_readonly_preflight_v488.py'
       - 'tests/test_kraken_authenticated_ledger_gap_audit_v489.py'
+      - 'bot/kraken_retry_cutoff.py'
+      - 'bot/kraken_retry_cutoff_binding.py'
+      - 'bot/kraken_retry_cutoff_status.py'
+      - 'bot/kraken_submission_journal.py'
+      - 'scripts/nija_kraken_submission_validation.py'
+      - 'tests/test_kraken_atomic_cutoff.py'
+      - 'tests/test_kraken_retry_cutoff.py'
+      - 'tests/test_kraken_retry_cutoff_binding.py'
+      - 'tests/test_kraken_retry_cutoff_status.py'
+      - 'tests/test_kraken_submission_journal.py'
+      - 'scripts/nija_offline_archive_reconciliation_audit_v460.py'
+      - 'tests/test_nija_offline_archive_reconciliation_audit_v460.py'
+      - 'tests/test_nija_archive_malformed_input_regressions.py'
       - '.github/workflows/kraken-collector-v487.yml'
   workflow_dispatch:
 permissions:
@@ -138,6 +151,19 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install pytest==8.2.2 requests==2.32.5 cryptography==50.0.0 redis==5.0.1
+      - name: Verify read-only cutoff diagnostics and restart-safe journal offline
+        run: >-
+          python -m pytest -q
+          tests/test_kraken_atomic_cutoff.py
+          tests/test_kraken_retry_cutoff.py
+          tests/test_kraken_retry_cutoff_binding.py
+          tests/test_kraken_retry_cutoff_status.py
+          tests/test_kraken_submission_journal.py
+      - name: Verify historical recovery input integrity offline
+        run: >-
+          python -m pytest -q
+          tests/test_nija_offline_archive_reconciliation_audit_v460.py
+          tests/test_nija_archive_malformed_input_regressions.py
       - name: Require isolated Redis tooling for native source regression
         run: |
           if ! command -v redis-server >/dev/null || ! command -v redis-cli >/dev/null; then
@@ -228,7 +254,8 @@ jobs:
           NIJA_DEFER_RUNTIME_SITE_HOOKS=1 python -S -B -m unittest discover -s tests -p test_kraken_sqlite_readonly_preflight_v488.py -v
           NIJA_DEFER_RUNTIME_SITE_HOOKS=1 python -S -B -m unittest discover -s tests -p test_kraken_authenticated_ledger_gap_audit_v489.py -v
   native-runtime-regression:
-    runs-on: ubuntu-latest
+    # Pin the runner used by the previously verified Redis integration.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
