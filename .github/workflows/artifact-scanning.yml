@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, develop ]
   pull_request:
-    branches: [ main ]
+    branches: [ main , release/billing-profit-isolated-20261129 ]
   schedule:
     # Run weekly on Mondays at 3am UTC
     - cron: '0 3 * * 1'
@@ -45,14 +45,11 @@ jobs:
 
     - name: Build Docker image
       id: build-image
-      env:
-        GH_TOKEN: ${{ secrets.GH_TOKEN }}
       run: |
         # Use Docker Hub to avoid ECR Public rate limits. 
         # A failed pull still fails this job; scanners remain mandatory. 
         docker build --no-cache \
           --build-arg PYTHON_BASE=python:3.11-slim \
-          --build-arg GH_TOKEN="${GH_TOKEN}" \
           -f ${{ matrix.dockerfile }} \
           -t ${{ steps.image-name.outputs.image }} \
           .
