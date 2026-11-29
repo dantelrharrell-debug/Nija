@@ -13,6 +13,15 @@ from werkzeug.http import parse_range_header
 _stream_slot = BoundedSemaphore(1)
 
 
+def _temporarily_unavailable() -> Response:
+    return Response(
+        '{"error":"asset_temporarily_unavailable"}',
+        status=503,
+        mimetype="application/json",
+        headers={"Retry-After": "1", "Cache-Control": "private, no-store"},
+    )
+
+
 def video_range_header(size: int) -> str | None:
     """Return the applicable GET range for media served without a validator."""
     if request.method != "GET" or "If-Range" in request.headers:
@@ -85,7 +94,12 @@ class ObjectSource:
 
     def response(self, entry: dict) -> Response:
         """Stream one authenticated request while reserving capacity for billing."""
-        from botocore.exceptions import BotoCoreError, ClientError
+        from botocore.exceptions import (
+            BotoCoreError,
+            ClientError,
+            ConnectionError as OriginConnectionError,
+            ReadTimeoutError,
+        )
 
         size = entry["size_bytes"]
         headers = {"Cache-Control": "private, no-store", "Accept-Ranges": "bytes", "Content-Disposition": "inline"}
@@ -103,7 +117,7 @@ class ObjectSource:
         length = span[1] - span[0] if span else size
         headers["Content-Length"] = str(length)
         if not _stream_slot.acquire(blocking=False):
-            return Response(status=503, headers={"Retry-After": "1", "Cache-Control": "private, no-store"})
+            return _temporarily_unavailable()
 
         with ExitStack() as stack:
             stack.callback(_stream_slot.release)
@@ -123,7 +137,14 @@ class ObjectSource:
                     response.call_on_close(stack.pop_all().close)
                 response.content_length = length
                 return response
-            except (BotoCoreError, ClientError) as exc:
+            except (OriginConnectionError, ReadTimeoutError):
+                return _temporarily_unavailable()
+            except ClientError as exc:
+                status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                if status in (429, 500, 502, 503, 504):
+                    return _temporarily_unavailable()
+                raise ValueError("private_object_unavailable") from exc
+            except BotoCoreError as exc:
                 raise ValueError("private_object_unavailable") from exc
 
 
