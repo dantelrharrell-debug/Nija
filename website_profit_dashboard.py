@@ -1,6 +1,10 @@
 """Read-only NIJA private-profit review page. No private evidence or credentials in HTML."""
 from __future__ import annotations
+import os
 import secrets
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from flask import Blueprint, Response
 
 HTML = """<!doctype html>
@@ -28,7 +32,7 @@ Visitors are not charged $1 for viewing the site; the target is not a guarantee.
 <section class="panel"><h2>Review a completed calendar month</h2>
 <p>Verified figures appear only with independently signed, reconciled revenue, cost and visitor evidence.</p>
 <form id="f" autocomplete="off">
-<div><label for="period">Month (UTC)</label><input id="period" type="month" required autocomplete="off"></div>
+<div><label for="period">Month (__REPORTING_ZONE__)</label><input id="period" type="month" value="__PREVIOUS_MONTH__" required autocomplete="off"></div>
 <div><label for="secret">Private reporting token</label><input id="secret" type="password" required autocomplete="off" spellcheck="false"></div>
 <button type="submit" id="load">Load report</button></form>
 <p><small>Use only NIJA's verified billing hostname. The token is submitted in a same-origin authorization header, not saved in the browser, URL, or analytics.</small></p>
@@ -37,6 +41,7 @@ Visitors are not charged $1 for viewing the site; the target is not a guarantee.
 <div class="metric"><span>Unique visitors</span><strong id="visitors">Unverified</strong></div>
 <div class="metric"><span>Qualified leads</span><strong id="leads">Unverified</strong></div>
 <div class="metric"><span>Collected gross revenue</span><strong id="gross">Unverified</strong></div>
+<div class="metric"><span>Trading IQ net revenue (included in totals)</span><strong id="tradingiq">Unverified</strong></div>
 <div class="metric"><span>Refunds</span><strong id="refunds">Unverified</strong></div>
 <div class="metric"><span>Attributable costs (includes fees)</span><strong id="costs">Unverified</strong></div>
 <div class="metric"><span>Payment processing fees (cost subset)</span><strong id="fees">Unverified</strong></div>
@@ -50,11 +55,10 @@ Visitors are not charged $1 for viewing the site; the target is not a guarantee.
 "use strict";
 (()=>{
 const specs={visitors:["unique_visitors","count"],leads:["unique_qualified_leads","count"],
-gross:["gross_collected_revenue_usd","usd"],refunds:["refunds_usd","usd"],
+gross:["gross_collected_revenue_usd","usd"],tradingiq:["trading_iq_net_revenue_usd","usd"],refunds:["refunds_usd","usd"],
 costs:["verified_costs_usd","usd"],fees:["processor_fees_usd","usd"],
 profit:["net_profit_usd","usd"],pervisitor:["net_profit_per_visitor_usd","usd"],target:["visitor_target_met","bool"]};
 const month=document.getElementById("period"),password=document.getElementById("secret"),btn=document.getElementById("load"),state=document.getElementById("state");
-const now=new Date();month.value=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString().slice(0,7);
 const usd=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"});
 const count=new Intl.NumberFormat("en-US",{maximumFractionDigits:0});
 function clear(){Object.keys(specs).forEach(k=>document.getElementById(k).textContent="Unverified")}
@@ -82,6 +86,7 @@ status.revenue_evidence_complete===true&&status.cost_evidence_complete===true;
 if(!verified){put("UNVERIFIED — Missing or incomplete independently certified evidence.");return;}
 for(const [id,entry] of Object.entries(specs)){
 if(id==="leads"&&status.qualified_leads_verified!==true)continue;
+if(id==="tradingiq"&&status.trading_iq_product_coverage_verified!==true)continue;
 document.getElementById(id).textContent=view(data[entry[0]],entry[1]);}
 put("VERIFIED — Signed revenue, costs, and visitors reconciled for a closed month.");
 document.getElementById("coverage").textContent="Visitor counts, provider revenue, costs and reporting month certified. Qualified leads: "+(status.qualified_leads_verified===true?"certified.":"not yet certified.");
@@ -91,6 +96,19 @@ document.getElementById("coverage").textContent="Visitor counts, provider revenu
 </script></body></html>"""
 
 
+def _month_defaults(now: datetime, zone_name: str) -> tuple[str, str]:
+    """Return only allowlisted labels and the previous complete local month."""
+    if zone_name not in {"UTC", "America/Los_Angeles"}:
+        return "configuration unavailable", ""
+    try:
+        local = now.astimezone(ZoneInfo(zone_name))
+    except ZoneInfoNotFoundError:
+        return "configuration unavailable", ""
+    year = local.year - (local.month == 1)
+    month = 12 if local.month == 1 else local.month - 1
+    return zone_name, f"{year:04d}-{month:02d}"
+
+
 def create_dashboard_blueprint() -> Blueprint:
     """Static shell is public; all financial data stays behind existing bearer API."""
     bp = Blueprint("website_profit_dashboard", __name__)
@@ -98,7 +116,12 @@ def create_dashboard_blueprint() -> Blueprint:
     @bp.get("/admin/revenue-per-visitor")
     def dashboard() -> Response:
         nonce = secrets.token_urlsafe(24)
-        page = HTML.replace("__NONCE__", nonce)
+        zone, period = _month_defaults(
+            datetime.now(timezone.utc), os.getenv("NIJA_PROFIT_REPORTING_TIMEZONE", "UTC").strip()
+        )
+        page = (HTML.replace("__NONCE__", nonce)
+                .replace("__REPORTING_ZONE__", zone)
+                .replace("__PREVIOUS_MONTH__", period))
         result = Response(page, mimetype="text/html")
         result.headers["Cache-Control"] = "no-store, private"
         result.headers["Pragma"] = "no-cache"

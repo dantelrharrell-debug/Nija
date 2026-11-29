@@ -21,9 +21,12 @@ from urllib.parse import quote
 import requests
 from flask import Blueprint, current_app, jsonify, make_response, redirect, request, send_file
 from sqlalchemy import Boolean, Column, DateTime, Integer, LargeBinary, MetaData, String, Table, Text, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from course_fulfillment import expected_course_identity, expected_course_link, CourseLedger, reconcile_session
+from course_private_video import configured_catalog, video_response
 
 log = logging.getLogger("nija.billing.course_portal")
 COOKIE = "nija_foundations_session"
@@ -48,36 +51,48 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+def _check_bundle_entries(archive):
+    items = archive.infolist()
+    names = {item.filename for item in items}
+    if len(items) != len(ALLOWED) + 1 or names != set(ALLOWED) | {"file_manifest.json"}:
+        raise ValueError("package_file_list_mismatch")
+    if sum(item.file_size for item in items) > 52 * 1024 * 1024:
+        raise ValueError("uncompressed_size_limit")
+
+
+def _verified_member_bytes(archive, name):
+    data = archive.read(name)
+    if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), ALLOWED[name]):
+        raise ValueError("asset_digest_mismatch")
+    if name.endswith(".pdf") and not data.startswith(b"%PDF-"):
+        raise ValueError("invalid_pdf")
+    if name.endswith(".mp3") and not (data.startswith(b"ID3") or data[:1] == b"\xff"):
+        raise ValueError("invalid_audio")
+    return data
+
+
 def validate_bundle(payload):
     """Validate *both* the manifest and all original bytes before private storage."""
     if not payload or len(payload) > MAX_ZIP:
         raise ValueError("package_size_invalid")
     try:
-        with zipfile.ZipFile(io.BytesIO(payload)) as z:
-            names = z.namelist()
-            if len(names) != len(ALLOWED) + 1 or set(names) != set(ALLOWED) | {"file_manifest.json"}:
-                raise ValueError("package_file_list_mismatch")
-            if sum(i.file_size for i in z.infolist()) > 52 * 1024 * 1024:
-                raise ValueError("uncompressed_size_limit")
-            manifest = json.loads(z.read("file_manifest.json"))
-            declared = {i["filename"]: i["sha256"] for i in manifest}
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            _check_bundle_entries(archive)
+            manifest = json.loads(archive.read("file_manifest.json"))
+            if not isinstance(manifest, list) or len(manifest) != len(ALLOWED):
+                raise ValueError("manifest_mismatch")
+            declared = {item["filename"]: item["sha256"] for item in manifest}
             if declared != ALLOWED:
                 raise ValueError("manifest_mismatch")
-            for name, digest in ALLOWED.items():
-                data = z.read(name)
-                if hashlib.sha256(data).hexdigest() != digest:
-                    raise ValueError("asset_digest_mismatch")
-                if name.endswith(".pdf") and not data.startswith(b"%PDF-"):
-                    raise ValueError("invalid_pdf")
-                if name.endswith(".mp3") and not (data.startswith(b"ID3") or data[:1] == b"\xff"):
-                    raise ValueError("invalid_audio")
+            for name in ALLOWED:
+                _verified_member_bytes(archive, name)
     except (zipfile.BadZipFile, KeyError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError("invalid_package") from exc
     return hashlib.sha256(payload).hexdigest()
 
 
 class PortalStore:
-    def __init__(self, engine):
+    def __init__(self, engine, *, initialize=True):
         self.engine = engine
         m = MetaData()
         self.assets = Table(
@@ -127,7 +142,8 @@ class PortalStore:
             Column("attempts", Integer, nullable=False),
             Column("updated_at", DateTime(timezone=True), nullable=False),
         )
-        m.create_all(engine)
+        if initialize:
+            m.create_all(engine)
 
     @staticmethod
     def _chunked_mode():
@@ -225,24 +241,46 @@ class PortalStore:
             else:
                 conn.execute(insert(self.assets).values(bundle_id=BUNDLE, **values))
 
-    def asset_bytes(self, name):
-        if name not in ALLOWED and name != "NIJA_Foundations_Customer_Package.zip":
-            return None
-        payload = None
+    def _verified_archive(self):
+        """Read the active format and verify stored checksums before returning bytes."""
         with self.engine.connect() as conn:
             info = self._chunk_manifest(conn) if self._chunked_mode() else None
             if info is None:
-                payload = conn.execute(select(self.assets.c.data).where(
-                    self.assets.c.bundle_id == BUNDLE)).scalar_one_or_none()
-        if info is not None:
-            payload = self._read_chunks_for_digest(
-                info["bundle_sha256"], info["part_count"], info["byte_length"])
+                row = conn.execute(select(self.assets.c.data, self.assets.c.sha256).where(
+                    self.assets.c.bundle_id == BUNDLE)).first()
+                if row is None:
+                    return None
+                payload, digest = row
+                if (not payload or len(payload) > MAX_ZIP
+                        or not hmac.compare_digest(hashlib.sha256(payload).hexdigest(), digest)):
+                    return None
+                return payload
+        return self._read_chunks_for_digest(info["bundle_sha256"], info["part_count"], info["byte_length"])
+
+    def verify_bundle_inventory(self):
+        """Check all canonical package assets; print or export no course bytes."""
+        payload = self._verified_archive()
+        if payload is None:
+            raise ValueError("course_bundle_missing_or_corrupt")
+        return {"bundle_sha256": validate_bundle(payload), "package_assets_verified": len(ALLOWED)}
+
+    def asset_bytes(self, name):
+        from zlib import error as CompressionError
+        if name not in ALLOWED and name != "NIJA_Foundations_Customer_Package.zip":
+            return None
+        payload = self._verified_archive()
         if payload is None:
             return None
-        if name == "NIJA_Foundations_Customer_Package.zip":
-            return payload
-        with zipfile.ZipFile(io.BytesIO(payload)) as z:
-            return z.read(name)
+        try:
+            if name == "NIJA_Foundations_Customer_Package.zip":
+                validate_bundle(payload)
+                return payload
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                _check_bundle_entries(archive)
+                return _verified_member_bytes(archive, name)
+        except (zipfile.BadZipFile, KeyError, ValueError, RuntimeError, OSError, CompressionError):
+            # Treat corrupt or unreviewed private storage as unavailable to the buyer.
+            return None
 
     def enqueue(self, sid, email):
         try:
@@ -325,35 +363,28 @@ class PortalStore:
     def consume(self, token):
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         with self.engine.begin() as conn:
-            row = conn.execute(select(self.tokens).where(self.tokens.c.token_hash == token_hash)).first()
-            if not row:
-                return None
-            data = dict(row._mapping)
-            expires = data["expires_at"]
-            if expires.tzinfo is None:
-                expires = expires.replace(tzinfo=timezone.utc)
-            if data["consumed_at"] or expires <= utcnow():
-                return None
-            updated = conn.execute(update(self.tokens).where(
-                (self.tokens.c.token_hash == token_hash) &
-                self.tokens.c.consumed_at.is_(None)
-            ).values(consumed_at=utcnow()))
-            return data["session_id"] if updated.rowcount == 1 else None
+            now = utcnow()
+            claimed = conn.execute(update(self.tokens).where(
+                self.tokens.c.token_hash == token_hash,
+                self.tokens.c.consumed_at.is_(None),
+                self.tokens.c.expires_at > now,
+            ).values(consumed_at=now).returning(self.tokens.c.session_id))
+            return claimed.scalar_one_or_none()
 
     def allow_recovery(self, email, ip):
         window = int(time.time() // 3600)
         key = hashlib.sha256((email + "|" + ip + "|" + str(window)).encode()).hexdigest()
         with self.engine.begin() as conn:
-            row = conn.execute(select(self.ratelimits).where(self.ratelimits.c.key == key)).first()
-            if row is None:
-                conn.execute(insert(self.ratelimits).values(key=key, attempts=1, updated_at=utcnow()))
-                return True
-            attempts = row._mapping["attempts"]
-            if attempts >= 3:
-                return False
-            conn.execute(update(self.ratelimits).where(self.ratelimits.c.key == key).values(
-                attempts=attempts+1, updated_at=utcnow()))
-            return True
+            # Both supported billing databases serialize competing inserts on the key.
+            upsert = {"postgresql": pg_insert, "sqlite": sqlite_insert}[conn.dialect.name]
+            now = utcnow()
+            statement = upsert(self.ratelimits).values(key=key, attempts=1, updated_at=now)
+            result = conn.execute(statement.on_conflict_do_update(
+                index_elements=[self.ratelimits.c.key],
+                set_={"attempts": self.ratelimits.c.attempts + 1, "updated_at": now},
+                where=self.ratelimits.c.attempts < 3,
+            ).returning(self.ratelimits.c.key))
+            return result.scalar_one_or_none() is not None
 
 
 def _enabled(app):
@@ -505,7 +536,8 @@ def register_course_portal(app, billing_store):
         return _layout("Course Access", '<div class="card"><p>Already purchased? '
             'Enter the email used at checkout to receive a secure access link.</p>'
             '<form method="post" action="/course-portal/recover">'
-            '<input type="email" name="email" autocomplete="email" required maxlength="320">'
+            '<label for="recovery-email">Checkout email</label> '
+            '<input id="recovery-email" type="email" name="email" autocomplete="email" required maxlength="320">'
             '<button type="submit">Email My Access Link</button></form></div>')
 
     @portal.post("/recover")
@@ -533,6 +565,9 @@ def register_course_portal(app, billing_store):
 
     @portal.get("/claim")
     def claim():
+        # Mail clients can inspect link metadata before the purchaser opens it.
+        if request.method == "HEAD":
+            return "", 204
         token = request.args.get("token", "")
         if not token or len(token) > 128:
             return _layout("Access Link Invalid", "<p>Request a new access link from the course portal.</p>"), 403
@@ -586,7 +621,30 @@ def register_course_portal(app, billing_store):
         body += '<div class="card"><ul>' + "".join(entries) + '</ul>' + player + '</div>'
         body += '<p><a href="/course-portal/file/NIJA_Foundations_Customer_Package.zip">Download complete package</a></p>'
         body += '<p>Scripts are not finished lesson videos. The certificate is a template.</p>'
+        _, videos = configured_catalog()
+        if videos:
+            body += '<section><h2>Lesson videos</h2>'
+            for key, item in videos.items():
+                body += ('<h3>' + html.escape(item["title"]) + '</h3>'
+                         '<video controls playsinline preload="none" style="width:100%" '
+                         'src="/course-portal/video/' + key + '"></video>')
+            body += '</section>'
         return _layout("Your Course Library", body)
+
+    @portal.get("/video/<lesson_id>")
+    def lesson_video(lesson_id):
+        # Revalidate the existing paid entitlement on every request, including seeks.
+        rec = _session_record() if _enabled(current_app) else None
+        if not rec:
+            return jsonify({"error": "verified_course_access_required"}), 403
+        root, videos = configured_catalog()
+        entry = videos.get(lesson_id)
+        if not entry or root is None:
+            return jsonify({"error": "asset_not_available"}), 404
+        try:
+            return video_response(root, entry)
+        except (OSError, ValueError):
+            return jsonify({"error": "asset_not_available"}), 404
 
     @portal.get("/file/<filename>")
     def file_download(filename):

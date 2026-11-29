@@ -17,17 +17,19 @@ This document is the authoritative public pricing policy for NIJA. Older Basic/P
 
 ## 2. NIJA Beta - First 100 Users
 
-**14 days free, then $50/month**
+**Planned: 14-day trial, then $50/month**
+
+Paid Founding 100 enrollment is not currently available. The trial is intended to begin only after NIJA verifies the member's first qualifying live trade. Joining the waitlist does not create a subscription, require a payment card, or authorize a charge. Brokerage connectivity and automated trading remain in development.
 
 - The founding beta offer is limited to the first 100 eligible beta users.
-- Each eligible founding beta user receives a 14-day free trial.
+- Each eligible founding beta user is intended to receive a 14-day free trial after the verified qualifying live trade, subject to billing certification and approved terms.
 - After the trial, the recurring price is $50/month.
 - A founding beta user's $50/month offer is price-locked to that cohort unless NIJA later changes that user's agreement through an appropriate customer-facing process.
 - Filling the first 100 spots must not automatically reprice existing founding beta users.
 
 ## 3. NIJA Beta - After the First 100 Users
 
-**$99/month**
+**Planned: $99/month**
 
 - Once 100 eligible founding beta spots have been claimed, the public beta offer for new users becomes $99/month.
 - Existing founding beta users remain associated with their $50/month offer.
@@ -50,8 +52,8 @@ Commercial pricing must be derived from the NIJA offer/cohort policy:
 | Offer | Price | Billing |
 |---|---:|---|
 | NIJA Lessons | $99 | One-time |
-| Founding Beta - first 100 | $50/month after 14-day trial | Recurring |
-| Standard Beta - after first 100 | $99/month | Recurring |
+| Founding Beta - first 100 (planned) | $50/month after 14-day first-verified-trade trial | Recurring |
+| Standard Beta - after first 100 (planned) | $99/month | Recurring |
 | Full mobile paid release | $99/month | Recurring |
 
 ## 6. Sales and Marketing Rules
@@ -61,6 +63,8 @@ NIJA representatives and marketing pages must describe trading as involving unce
 Trading and investing involve risk, including possible loss of capital.
 
 ## 7. Implementation Requirements
+
+New paid enrollment must remain disabled until first-trade verification, explicit payment authorization, single-member quantity, atomic cohort eligibility, webhook idempotency, renewal, cancellation and refund behavior are certified. Existing customer agreements must not be altered by this policy clarification.
 
 Every customer-facing implementation should use the same policy values:
 

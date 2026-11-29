@@ -157,3 +157,167 @@ def collect_stripe(
             }
         query["starting_after"] = data[-1]["id"]
     raise ValueError("Stripe pagination limit reached; collection is incomplete")
+
+
+def collect_trading_iq_candidates(get, ledger, *, price_id, product_id, max_reads=40):
+    """Join Stripe balance rows to live Checkout evidence; never certify coverage."""
+    def is_id(value, prefix):
+        return isinstance(value, str) and re.fullmatch(prefix + r"[A-Za-z0-9]{1,200}", value)
+
+    if not is_id(price_id, "price_") or not is_id(product_id, "prod_"):
+        raise ValueError("Invalid Trading IQ catalog IDs")
+    if type(max_reads) is not int or not 1 <= max_reads <= 100:
+        raise ValueError("Invalid Trading IQ read budget")
+    if ledger.get("pagination_complete") is not True:
+        raise ValueError("Trading IQ attribution needs a complete balance window")
+
+    reads = 0
+
+    def read(path, query):
+        nonlocal reads
+        if reads >= max_reads:
+            raise ValueError("Trading IQ attribution read budget exhausted")
+        reads += 1
+        result = get(path, query)
+        if not isinstance(result, dict):
+            raise ValueError("Invalid Stripe attribution response")
+        return result
+
+    def single(page):
+        rows = page.get("data")
+        if (page.get("object") != "list" or page.get("has_more") is not False
+                or not isinstance(rows, list) or len(rows) > 1
+                or (rows and not isinstance(rows[0], dict))):
+            raise ValueError("Ambiguous or incomplete Stripe attribution list")
+        return rows[0] if rows else {}
+
+    matches = []
+    candidate_count = 0
+    for row in ledger["transactions"]:
+        source = row["source"]
+        is_refund = row["type"] in {"refund", "payment_refund"}
+        if row["currency"] != "usd":
+            continue
+        if is_refund and -100 <= row["amount"] < 0 and is_id(source, "re_"):
+            candidate_count += 1
+            refund = read("/v1/refunds/" + source, {})
+            if (refund.get("object") != "refund" or refund.get("id") != source
+                    or refund.get("livemode") is not True or refund.get("status") != "succeeded"
+                    or refund.get("balance_transaction") != row["id"]
+                    or refund.get("currency") != "usd" or refund.get("amount") != -row["amount"]
+                    or not is_id(refund.get("charge"), "ch_")):
+                raise ValueError("Stripe refund did not match the live balance record")
+            charge_id = refund["charge"]
+        elif row["type"] in {"charge", "payment"} and row["amount"] == 100 and is_id(source, "ch_"):
+            candidate_count += 1
+            charge_id = source
+        else:
+            continue
+
+        charge = read("/v1/charges/" + charge_id, {})
+        if (charge.get("object") != "charge" or charge.get("id") != charge_id
+                or charge.get("livemode") is not True or charge.get("paid") is not True
+                or charge.get("captured") is not True or charge.get("currency") != "usd"
+                or (not is_refund and charge.get("balance_transaction") != row["id"])):
+            raise ValueError("Stripe charge did not match the live balance record")
+        intent = charge.get("payment_intent")
+        if charge.get("amount_captured") != 100 or not is_id(intent, "pi_"):
+            continue
+        session = single(read("/v1/checkout/sessions", {"payment_intent": intent, "limit": 2}))
+        if not session:
+            continue
+        session_id = session.get("id")
+        if (session.get("object") != "checkout.session" or not is_id(session_id, "cs_live_")
+                or session.get("livemode") is not True or session.get("payment_intent") != intent
+                or session.get("payment_status") != "paid" or session.get("status") != "complete"
+                or session.get("mode") != "payment" or session.get("currency") != "usd"
+                or session.get("amount_total") != 100):
+            raise ValueError("Stripe Checkout Session did not match the live capture")
+        line = single(read("/v1/checkout/sessions/" + session_id + "/line_items", {"limit": 2}))
+        price = line.get("price")
+        if not isinstance(price, dict) or price.get("id") != price_id:
+            continue
+        if (price.get("product") != product_id or price.get("livemode") is not True
+                or price.get("currency") != "usd" or price.get("unit_amount") != 100
+                or line.get("quantity") != 1 or line.get("amount_total") != 100):
+            raise ValueError("Trading IQ line item did not match the approved catalog item")
+        matches.append({"balance_transaction_id": row["id"], "provider_transaction_id": source,
+                        "charge_id": charge_id, "product_stream": "trading_iq",
+                        "type": "refund" if is_refund else "revenue", "livemode": True})
+
+    return {"checkout_matches": matches, "candidate_count": candidate_count,
+            "provider_reads": reads, "trading_iq_product_coverage_verified": False}
+
+
+def _invoice_date(value):
+    if not isinstance(value, str):
+        raise ValueError("Expense dates must be ISO calendar dates")
+    parsed = date.fromisoformat(value)
+    if parsed.isoformat() != value:
+        raise ValueError("Expense dates must be ISO calendar dates")
+    return parsed
+
+
+def reconcile_invoice_observations(records, *, start, end):
+    """Deduplicate invoices and separate cash dates from service periods.
+
+    Inputs are reviewed invoice metadata, not PDFs or signatures. Accept no
+    receipt-only rows, credit notes, partial-payment assumptions, or currency
+    conversions. Cross-window amounts are listed, never allocated implicitly.
+    """
+    first, last = _invoice_date(start), _invoice_date(end)
+    if first > last or not isinstance(records, list) or len(records) > 10000:
+        raise ValueError("Invalid expense window or invoice inventory")
+    allowed = {"vendor", "invoice_id", "currency", "amount_minor", "service_start",
+               "service_end", "issued_on", "paid_on"}
+    canonical = {}
+    for row in records:
+        if not isinstance(row, dict) or set(row) - allowed:
+            raise ValueError("Invalid invoice fields")
+        vendor, invoice_id = row.get("vendor"), row.get("invoice_id")
+        if not isinstance(vendor, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", vendor):
+            raise ValueError("Invalid invoice vendor")
+        if not isinstance(invoice_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", invoice_id):
+            raise ValueError("Invalid invoice identity")
+        currency, amount = row.get("currency"), row.get("amount_minor")
+        if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+            raise ValueError("Invalid invoice currency")
+        if type(amount) is not int or not 0 <= amount <= 10**14:
+            raise ValueError("Invalid invoice amount")
+        service_start, service_end = _invoice_date(row.get("service_start")), _invoice_date(row.get("service_end"))
+        issued = _invoice_date(row["issued_on"]) if row.get("issued_on") is not None else None
+        paid = _invoice_date(row["paid_on"]) if row.get("paid_on") is not None else None
+        if service_start > service_end:
+            raise ValueError("Contradictory invoice dates")
+        key = vendor, invoice_id.casefold()
+        normalized = (currency, amount, service_start, service_end)
+        previous = canonical.get(key)
+        if previous:
+            prior, prior_issued, prior_paid = previous
+            if (prior != normalized or (paid and prior_paid and paid != prior_paid)
+                    or (issued and prior_issued and issued != prior_issued)):
+                raise ValueError("Conflicting invoice evidence")
+            issued, paid = issued or prior_issued, paid or prior_paid
+        if paid is not None and issued is not None and paid < issued:
+            raise ValueError("Contradictory invoice dates")
+        canonical[key] = (normalized, issued, paid)
+
+    service, cash, unallocated, rows = {}, {}, [], []
+    for (vendor, invoice_id), ((currency, amount, since, until), issued, paid) in sorted(canonical.items()):
+        if first <= since <= until <= last:
+            service[currency] = service.get(currency, 0) + amount
+            status = "within_window"
+        elif since <= last and until >= first:
+            unallocated.append({"vendor": vendor, "invoice_id": invoice_id})
+            status = "overlaps_unallocated"
+        else:
+            status = "outside_window"
+        if paid and first <= paid <= last:
+            cash[currency] = cash.get(currency, 0) + amount
+        rows.append({"vendor": vendor, "invoice_id": invoice_id, "currency": currency,
+                     "amount_minor": amount, "service_start": since.isoformat(), "service_end": until.isoformat(),
+                     "issued_on": issued.isoformat() if issued else None, "paid_on": paid.isoformat() if paid else None,
+                     "service_window_status": status})
+    return {"verification_status": "PROVISIONAL", "costs_complete": False,
+            "in_window_service_observed_minor": service, "in_window_cash_observed_minor": cash,
+            "unallocated_overlap": unallocated, "invoices": rows}

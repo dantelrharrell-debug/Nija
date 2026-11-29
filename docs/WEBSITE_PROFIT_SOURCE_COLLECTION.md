@@ -80,3 +80,56 @@ controls change in this implementation. Deployment still requires review under A
 - Stripe balance transactions: https://docs.stripe.com/api/balance_transactions/list
 - Stripe reconciliation: https://docs.stripe.com/reports/balance
 - Shopify costs: https://help.shopify.com/en/manual/products/details/product-pricing/cost-per-item
+
+## Trading IQ product revenue
+
+Trading IQ is a product dimension of existing Stripe revenue, not another
+payment provider. A trusted finance importer should verify the live Stripe
+Checkout line item against the approved Trading IQ price and product, then
+join the captured USD 1.00 charge and any refunds to the same payment. Do not
+classify purchases by amount alone. Attach `product_stream: trading_iq` and
+`livemode: true` to the existing verified Stripe revenue/refund event, with
+the actual `provider_transaction_id` (Charge ID for revenue, Refund ID for a
+refund). Keep existing canonical IDs where a second feed reports the same
+transaction. Do not add a second event only to populate the product line.
+
+The importer may sign `certification.trading_iq_product_coverage_verified`
+only after reconciling all matching live payments and refunds for the reporting
+window, including an explicitly verified empty result. Missing product coverage
+displays as Unverified, never $0.00. The product line is net of refunds but
+before processing fees; fees remain a cost and must not be deducted twice.
+
+To collect provisional Checkout matches alongside the balance ledger, set
+`NIJA_PROFIT_TIQ_STRIPE_PRICE_ID` and `NIJA_PROFIT_TIQ_STRIPE_PRODUCT_ID` to
+the approved live catalog IDs. Grant only read access to the additional
+Stripe Charge, Refund, and Checkout Session resources. With neither ID set,
+the collector skips product attribution. The collector matches a paid,
+captured live charge and its exact paid Checkout line item, then links each
+completed refund to that charge and its original balance row. It stops
+without returning a candidate on contradictory evidence or exhausted read
+budget. Matches do not by themselves certify product coverage, provider
+revenue, or a verified zero. Keep output private.
+
+## Private expense reconciliation
+
+Prepare a JSON array of reviewed supplier invoices outside the repository. Each
+row uses `vendor`, `invoice_id`, `currency`, `amount_minor`, `service_start`,
+`service_end`, with optional `issued_on` and `paid_on`. Enter a payment date
+only when a matching receipt proves full payment. Use lower-case vendor identifiers and ISO dates.
+Do not include names, account details, public receipt links, or invoice PDFs.
+Do not enter credit notes, partial payments or wallet top-ups as fully paid invoices.
+
+`--expense-invoices /private/path/invoices.json` includes the observations in an
+existing provider run. To reconcile those invoices without calling any provider:
+
+```sh
+python -m scripts.collect_website_profit_sources --expenses-only \
+  --expense-invoices /private/path/invoices.json \
+  --start 2026-10-01 --end 2026-10-31 --timezone UTC
+```
+
+Duplicates by vendor and invoice ID coalesce, while conflicting amounts, dates
+or currencies fail closed. Invoices spanning report boundaries remain explicitly
+unallocated; paid receipts are summarized separately and must not be added to the
+service-period amount. Empty observed totals are not evidence of zero expenses.
+This input cannot certify costs, sign a report, or publish to the dashboard.
