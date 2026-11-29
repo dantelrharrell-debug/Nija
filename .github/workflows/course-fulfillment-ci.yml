@@ -3,6 +3,7 @@ name: Foundations course delivery tests
 on:
   pull_request:
     paths:
+      - 'scripts/install_native_wsgi_requirements.sh'
       - 'billing_service.py'
       - 'billing_service_store.py'
       - 'course_fulfillment.py'
@@ -22,6 +23,7 @@ on:
   push:
     branches: [main, sandbox/foundations-video-storage-a28c00d]
     paths:
+      - 'scripts/install_native_wsgi_requirements.sh'
       - 'billing_service.py'
       - 'billing_service_store.py'
       - 'course_fulfillment.py'
@@ -51,7 +53,8 @@ jobs:
           python-version: '3.11'
       - name: Install billing dependencies
         run: |
-          python -m pip install -r requirements-billing.txt pytest
+          bash scripts/install_native_wsgi_requirements.sh billing
+          python -m pip install pytest
       - name: Verify payment, private access and delivery contracts
         env:
           NIJA_COURSE_DELIVERY_ENABLED: 'false'

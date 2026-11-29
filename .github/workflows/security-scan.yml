@@ -4,8 +4,7 @@ on:
   push:
     branches: [ main, develop, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d ]
   pull_request:
-    branches: [ main, release/justcall-handoff-only-20261017 , release/billing-profit-isolated-20261129 ]
-    branches: [ main, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d ]
+    branches: [ main, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d, release/billing-profit-isolated-20261129 ]
   schedule:
     # Run security scan weekly on Sundays at 2am UTC
     - cron: '0 2 * * 0'

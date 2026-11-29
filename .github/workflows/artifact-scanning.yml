@@ -4,8 +4,7 @@ on:
   push:
     branches: [ main, develop, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d ]
   pull_request:
-    branches: [ main , release/billing-profit-isolated-20261129 ]
-    branches: [ main, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d ]
+    branches: [ main, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d, release/billing-profit-isolated-20261129 ]
   schedule:
     # Run weekly on Mondays at 3am UTC
     - cron: '0 3 * * 1'
@@ -47,10 +46,6 @@ jobs:
     - name: Build Docker image
       id: build-image
       run: |
-        # Use Docker Hub to avoid ECR Public rate limits. 
-        # A failed pull still fails this job; scanners remain mandatory. 
-        docker build --no-cache \
-          --build-arg PYTHON_BASE=python:3.11-slim \
         set -euo pipefail
         # Dockerfiles do not accept GH_TOKEN; never pass GitHub secrets as build args.
         # Use Docker Hub to avoid ECR Public rate limits.
