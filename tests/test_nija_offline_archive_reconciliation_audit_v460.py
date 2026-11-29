@@ -242,3 +242,39 @@ def test_operator_csv_case_and_status_never_echo_sensitive_values(tmp_path):
         {'case': '1', 'symbol_class': 'SPOT_OR_OTHER', 'csv_status': 'OTHER_NON_MATCH'}]
     assert result['live_trading_authorized'] is False
     assert secret not in json.dumps(result)
+
+
+@pytest.mark.parametrize("row", [
+    "1,EXIT-1,XXBTZUSD,sell,MATCH,MATCH,MATCH",
+    '1,"EXIT-1,XXBTZUSD,sell,MATCH,MATCH,MATCH,NOT_VERIFIED,NOT_VERIFIED,NOT_VERIFIED',
+    "1, EXIT-1,XXBTZUSD,sell,MATCH,MATCH,MATCH,NOT_VERIFIED,NOT_VERIFIED,NOT_VERIFIED",
+])
+def test_malformed_or_nonexact_crosswalk_fails_closed(tmp_path, row):
+    archive, crosswalk, digest = _fixture(tmp_path)
+    crosswalk.write_text(",".join(audit.REQUIRED_CSV) + "\n" + row + "\n")
+    with pytest.raises((ValueError, csv.Error)):
+        audit.audit(archive, crosswalk, digest)
+    run = subprocess.run(
+        [sys.executable, "-S", str(Path(audit.__file__).resolve()),
+         "--archive", str(archive), "--crosswalk", str(crosswalk),
+         "--expected-archive-sha256", digest],
+        capture_output=True, text=True,
+    )
+    assert run.returncode == 2
+    assert not run.stderr
+    assert json.loads(run.stdout)["live_trading_authorized"] is False
+
+
+def test_truncated_gzip_fails_with_redacted_report(tmp_path):
+    archive, crosswalk, _ = _fixture(tmp_path)
+    archive.write_bytes(archive.read_bytes()[:-8])
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    run = subprocess.run(
+        [sys.executable, "-S", str(Path(audit.__file__).resolve()),
+         "--archive", str(archive), "--crosswalk", str(crosswalk),
+         "--expected-archive-sha256", digest],
+        capture_output=True, text=True,
+    )
+    assert run.returncode == 2
+    assert not run.stderr
+    assert json.loads(run.stdout)["status"] == "FAILED_CLOSED"
