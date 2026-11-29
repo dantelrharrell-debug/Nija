@@ -58,8 +58,14 @@ def configured_catalog():
     root = Path(os.getenv("NIJA_COURSE_VIDEO_ROOT", ""))
     digest = os.getenv("NIJA_COURSE_VIDEO_MANIFEST_SHA256", "")
     from course_video_object import object_catalog_source
+    from course_video_drive import DriveSource, drive_catalog_source
 
     source = object_catalog_source()
+    if os.getenv("NIJA_COURSE_DRIVE_TEST_ONLY"):
+        drive = drive_catalog_source()
+        if drive is None or source is not None or root.is_absolute():
+            return None, {}
+        source = drive
     if not _SHA.fullmatch(digest) or (source is None and not root.is_absolute()):
         return None, {}
     try:
@@ -70,7 +76,8 @@ def configured_catalog():
             with _open_regular(root, "manifest.json") as file:
                 raw = file.read(_MANIFEST_LIMIT + 1)
         else:
-            raw = os.getenv("NIJA_COURSE_OBJECT_MANIFEST", "").encode()
+            key = "NIJA_COURSE_DRIVE_MANIFEST" if isinstance(source, DriveSource) else "NIJA_COURSE_OBJECT_MANIFEST"
+            raw = os.getenv(key, "").encode()
         if len(raw) > _MANIFEST_LIMIT or not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), digest):
             return None, {}
         entries = json.loads(raw)
@@ -78,7 +85,9 @@ def configured_catalog():
             return None, {}
         catalog = {}
         fields = {"id", "title", "sha256", "size_bytes"}
-        if source is not None:
+        if isinstance(source, DriveSource):
+            fields.update(("file_id", "revision_id"))
+        elif source is not None:
             fields.add("version")
         for entry in entries:
             if not isinstance(entry, dict) or set(entry) != fields:
@@ -89,7 +98,10 @@ def configured_catalog():
                     or not isinstance(sha, str) or not _SHA.fullmatch(sha)
                     or type(size) is not int or not 1 <= size <= 2 * 1024**3):
                 return None, {}
-            if source is not None and not source.valid_version(entry["version"]):
+            if isinstance(source, DriveSource):
+                if not source.valid_entry(entry):
+                    return None, {}
+            elif source is not None and not source.valid_version(entry["version"]):
                 return None, {}
             catalog[key] = entry
         return source if source is not None else root, catalog
@@ -110,8 +122,9 @@ def verify_video_inventory(root, catalog):
     if not catalog or root is None:
         raise ValueError("video_catalog_unavailable")
     from course_video_object import ObjectSource
+    from course_video_drive import DriveSource
 
-    if isinstance(root, ObjectSource):
+    if isinstance(root, (ObjectSource, DriveSource)):
         for entry in catalog.values():
             root.verify(entry)
         return len(catalog)
@@ -125,8 +138,9 @@ def verify_video_inventory(root, catalog):
 
 def video_response(root, entry):
     from course_video_object import ObjectSource, video_range_header
+    from course_video_drive import DriveSource
 
-    if isinstance(root, ObjectSource):
+    if isinstance(root, (ObjectSource, DriveSource)):
         return root.response(entry)
     media = open_media(root, entry)
     response = Response(wrap_file(request.environ, media), mimetype="video/mp4", direct_passthrough=True)
