@@ -247,3 +247,77 @@ def collect_trading_iq_candidates(get, ledger, *, price_id, product_id, max_read
 
     return {"checkout_matches": matches, "candidate_count": candidate_count,
             "provider_reads": reads, "trading_iq_product_coverage_verified": False}
+
+
+def _invoice_date(value):
+    if not isinstance(value, str):
+        raise ValueError("Expense dates must be ISO calendar dates")
+    parsed = date.fromisoformat(value)
+    if parsed.isoformat() != value:
+        raise ValueError("Expense dates must be ISO calendar dates")
+    return parsed
+
+
+def reconcile_invoice_observations(records, *, start, end):
+    """Deduplicate invoices and separate cash dates from service periods.
+
+    Inputs are reviewed invoice metadata, not PDFs or signatures. Accept no
+    receipt-only rows, credit notes, partial-payment assumptions, or currency
+    conversions. Cross-window amounts are listed, never allocated implicitly.
+    """
+    first, last = _invoice_date(start), _invoice_date(end)
+    if first > last or not isinstance(records, list) or len(records) > 10000:
+        raise ValueError("Invalid expense window or invoice inventory")
+    allowed = {"vendor", "invoice_id", "currency", "amount_minor", "service_start",
+               "service_end", "issued_on", "paid_on"}
+    canonical = {}
+    for row in records:
+        if not isinstance(row, dict) or set(row) - allowed:
+            raise ValueError("Invalid invoice fields")
+        vendor, invoice_id = row.get("vendor"), row.get("invoice_id")
+        if not isinstance(vendor, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", vendor):
+            raise ValueError("Invalid invoice vendor")
+        if not isinstance(invoice_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", invoice_id):
+            raise ValueError("Invalid invoice identity")
+        currency, amount = row.get("currency"), row.get("amount_minor")
+        if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+            raise ValueError("Invalid invoice currency")
+        if type(amount) is not int or not 0 <= amount <= 10**14:
+            raise ValueError("Invalid invoice amount")
+        service_start, service_end = _invoice_date(row.get("service_start")), _invoice_date(row.get("service_end"))
+        issued = _invoice_date(row["issued_on"]) if row.get("issued_on") is not None else None
+        paid = _invoice_date(row["paid_on"]) if row.get("paid_on") is not None else None
+        if service_start > service_end:
+            raise ValueError("Contradictory invoice dates")
+        key = vendor, invoice_id.casefold()
+        normalized = (currency, amount, service_start, service_end)
+        previous = canonical.get(key)
+        if previous:
+            prior, prior_issued, prior_paid = previous
+            if (prior != normalized or (paid and prior_paid and paid != prior_paid)
+                    or (issued and prior_issued and issued != prior_issued)):
+                raise ValueError("Conflicting invoice evidence")
+            issued, paid = issued or prior_issued, paid or prior_paid
+        if paid is not None and issued is not None and paid < issued:
+            raise ValueError("Contradictory invoice dates")
+        canonical[key] = (normalized, issued, paid)
+
+    service, cash, unallocated, rows = {}, {}, [], []
+    for (vendor, invoice_id), ((currency, amount, since, until), issued, paid) in sorted(canonical.items()):
+        if first <= since <= until <= last:
+            service[currency] = service.get(currency, 0) + amount
+            status = "within_window"
+        elif since <= last and until >= first:
+            unallocated.append({"vendor": vendor, "invoice_id": invoice_id})
+            status = "overlaps_unallocated"
+        else:
+            status = "outside_window"
+        if paid and first <= paid <= last:
+            cash[currency] = cash.get(currency, 0) + amount
+        rows.append({"vendor": vendor, "invoice_id": invoice_id, "currency": currency,
+                     "amount_minor": amount, "service_start": since.isoformat(), "service_end": until.isoformat(),
+                     "issued_on": issued.isoformat() if issued else None, "paid_on": paid.isoformat() if paid else None,
+                     "service_window_status": status})
+    return {"verification_status": "PROVISIONAL", "costs_complete": False,
+            "in_window_service_observed_minor": service, "in_window_cash_observed_minor": cash,
+            "unallocated_overlap": unallocated, "invoices": rows}

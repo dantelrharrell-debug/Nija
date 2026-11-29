@@ -11,13 +11,17 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
 import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo
 
-from website_profit_sources import collect_ga4, collect_stripe, collect_trading_iq_candidates
+from website_profit_sources import (
+    collect_ga4, collect_stripe, collect_trading_iq_candidates, reconcile_invoice_observations,
+)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -51,11 +55,17 @@ def main(argv: list[str] | None = None) -> int:
     """Collect a matching date window; print no candidate on any failure."""
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("property-id", "account-id", "start", "end", "timezone"):
-        parser.add_argument("--" + name, required=True)
+        parser.add_argument("--" + name, required=name not in {"property-id", "account-id"})
+    parser.add_argument("--expense-invoices", type=Path, help="Private reviewed invoice metadata JSON file")
+    parser.add_argument("--expenses-only", action="store_true", help="Normalize invoices without network access")
     args = parser.parse_args(argv)
     google_token = os.environ.get("NIJA_PROFIT_GA4_ACCESS_TOKEN", "").strip()
     stripe_key = os.environ.get("NIJA_PROFIT_STRIPE_READ_KEY", "").strip()
-    if not google_token or not stripe_key.startswith("rk_live_"):
+    if args.expenses_only and args.expense_invoices is None:
+        parser.error("--expenses-only requires --expense-invoices")
+    if not args.expenses_only and not (args.property_id and args.account_id):
+        parser.error("--property-id and --account-id are required for provider collection")
+    if not args.expenses_only and (not google_token or not stripe_key.startswith("rk_live_")):
         sys.stderr.write("Inject GA4 read-only access and a Stripe live restricted read-only key securely.\n")
         return 2
 
@@ -73,18 +83,28 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         window = dict(start=args.start, end=args.end, reporting_timezone=args.timezone)
-        visitors = collect_ga4(report, property_id=args.property_id, **window)
-        ledger = collect_stripe(get, expected_account_id=args.account_id, **window)
+        ZoneInfo(args.timezone)
+        costs = None
+        if args.expense_invoices is not None:
+            with args.expense_invoices.open("rb") as source:
+                data = source.read(4_000_001)
+            if len(data) > 4_000_000:
+                raise ValueError("Invoice inventory too large")
+            costs = reconcile_invoice_observations(json.loads(data), start=args.start, end=args.end)
+        visitors = None if args.expenses_only else collect_ga4(report, property_id=args.property_id, **window)
+        ledger = None if args.expenses_only else collect_stripe(get, expected_account_id=args.account_id, **window)
         price_id = os.environ.get("NIJA_PROFIT_TIQ_STRIPE_PRICE_ID", "").strip()
         product_id = os.environ.get("NIJA_PROFIT_TIQ_STRIPE_PRODUCT_ID", "").strip()
         trading_iq = (
             collect_trading_iq_candidates(get, ledger, price_id=price_id, product_id=product_id)
-            if price_id or product_id else None
+            if ledger is not None and (price_id or product_id) else None
         )
         candidate = {
             "schema": "nija-profit-source-observations-v1",
             "collected_at": datetime.now(timezone.utc).isoformat(),
             "verification_status": "PROVISIONAL", "ga4": visitors, "stripe": ledger, "trading_iq": trading_iq,
+            "invoice_observations": costs,
+            "window": window,
             "costs_complete": False, "revenue_complete": False,
             "net_profit_usd": None, "net_profit_per_visitor_usd": None,
             "remaining": ["property/hostname coverage and consent review", "payment mode and product attribution",

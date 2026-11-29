@@ -258,3 +258,61 @@ class TradingIQStripeAttributionTests(unittest.TestCase):
                 return obj
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "live balance"):
                 self.collect(changed)
+
+
+class InvoiceObservationTests(unittest.TestCase):
+    @staticmethod
+    def invoice(**changes):
+        return {"vendor": "hosting", "invoice_id": "EXAMPLE-1", "currency": "USD", "amount_minor": 1200,
+                "service_start": "2026-10-01", "service_end": "2026-10-31", "issued_on": "2026-11-04",
+                **changes}
+
+    def test_invoice_receipt_and_late_payments_use_separate_views(self):
+        from website_profit_sources import reconcile_invoice_observations
+        records = [self.invoice(), self.invoice(invoice_id="example-1", paid_on="2026-11-11"),
+                   self.invoice(invoice_id="example-2", amount_minor=100, service_start="2025-10-01",
+                                service_end="2025-10-31", paid_on="2026-11-11")]
+        october = reconcile_invoice_observations(records, start="2026-10-01", end="2026-10-31")
+        self.assertEqual(october["in_window_service_observed_minor"], {"USD": 1200})
+        self.assertEqual(october["in_window_cash_observed_minor"], {})
+        november = reconcile_invoice_observations(records, start="2026-11-01", end="2026-11-30")
+        self.assertEqual(november["in_window_service_observed_minor"], {})
+        self.assertEqual(november["in_window_cash_observed_minor"], {"USD": 1300})
+        self.assertFalse(november["costs_complete"])
+        self.assertEqual(len(november["invoices"]), 2)
+
+    def test_partial_period_remains_unallocated(self):
+        from website_profit_sources import reconcile_invoice_observations
+        result = reconcile_invoice_observations(
+            [self.invoice(service_start="2026-10-23", service_end="2026-11-22")],
+            start="2026-10-01", end="2026-10-31",
+        )
+        self.assertEqual(result["in_window_service_observed_minor"], {})
+        self.assertEqual(result["unallocated_overlap"], [{"vendor": "hosting", "invoice_id": "example-1"}])
+
+    def test_inconsistent_duplicate_and_unknown_metadata_fail_closed(self):
+        from website_profit_sources import reconcile_invoice_observations
+        for changes in ({"amount_minor": 900}, {"currency": "EUR"}, {"amount_minor": True},
+                        {"email": "NOT ACCEPTED"}, {"paid_on": "20261111"}):
+            with self.subTest(fields=tuple(changes)), self.assertRaises(ValueError):
+                reconcile_invoice_observations([self.invoice(), self.invoice(**changes)], start="2026-10-01",
+                                               end="2026-10-31")
+
+    def test_invoice_only_mode_has_no_provider_calls_or_profit(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        output = io.StringIO()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "invoices.json"
+            path.write_text(json.dumps([self.invoice()]), encoding="utf-8")
+            with patch("scripts.collect_website_profit_sources._request") as request, redirect_stdout(output):
+                code = main(["--expense-invoices", str(path), "--expenses-only", "--start", "2026-10-01",
+                             "--end", "2026-10-31", "--timezone", "UTC"])
+            request.assert_not_called()
+        self.assertEqual(code, 0)
+        result = json.loads(output.getvalue())
+        self.assertFalse(result["costs_complete"])
+        self.assertIsNone(result["ga4"])
+        self.assertIsNone(result["stripe"])
+        self.assertIsNone(result["net_profit_per_visitor_usd"])
+        self.assertEqual(result["invoice_observations"]["in_window_service_observed_minor"], {"USD": 1200})
