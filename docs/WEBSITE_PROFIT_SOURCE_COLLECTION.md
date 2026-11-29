@@ -109,3 +109,27 @@ completed refund to that charge and its original balance row. It stops
 without returning a candidate on contradictory evidence or exhausted read
 budget. Matches do not by themselves certify product coverage, provider
 revenue, or a verified zero. Keep output private.
+
+## Private expense reconciliation
+
+Prepare a JSON array of reviewed supplier invoices outside the repository. Each
+row uses `vendor`, `invoice_id`, `currency`, `amount_minor`, `service_start`,
+`service_end`, with optional `issued_on` and `paid_on`. Enter a payment date
+only when a matching receipt proves full payment. Use lower-case vendor identifiers and ISO dates.
+Do not include names, account details, public receipt links, or invoice PDFs.
+Do not enter credit notes, partial payments or wallet top-ups as fully paid invoices.
+
+`--expense-invoices /private/path/invoices.json` includes the observations in an
+existing provider run. To reconcile those invoices without calling any provider:
+
+```sh
+python -m scripts.collect_website_profit_sources --expenses-only \
+  --expense-invoices /private/path/invoices.json \
+  --start 2026-10-01 --end 2026-10-31 --timezone UTC
+```
+
+Duplicates by vendor and invoice ID coalesce, while conflicting amounts, dates
+or currencies fail closed. Invoices spanning report boundaries remain explicitly
+unallocated; paid receipts are summarized separately and must not be added to the
+service-period amount. Empty observed totals are not evidence of zero expenses.
+This input cannot certify costs, sign a report, or publish to the dashboard.
