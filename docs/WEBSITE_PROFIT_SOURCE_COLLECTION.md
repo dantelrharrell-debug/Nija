@@ -98,3 +98,14 @@ only after reconciling all matching live payments and refunds for the reporting
 window, including an explicitly verified empty result. Missing product coverage
 displays as Unverified, never $0.00. The product line is net of refunds but
 before processing fees; fees remain a cost and must not be deducted twice.
+
+To collect provisional Checkout matches alongside the balance ledger, set
+`NIJA_PROFIT_TIQ_STRIPE_PRICE_ID` and `NIJA_PROFIT_TIQ_STRIPE_PRODUCT_ID` to
+the approved live catalog IDs. Grant only read access to the additional
+Stripe Charge, Refund, and Checkout Session resources. With neither ID set,
+the collector skips product attribution. The collector matches a paid,
+captured live charge and its exact paid Checkout line item, then links each
+completed refund to that charge and its original balance row. It stops
+without returning a candidate on contradictory evidence or exhausted read
+budget. Matches do not by themselves certify product coverage, provider
+revenue, or a verified zero. Keep output private.
