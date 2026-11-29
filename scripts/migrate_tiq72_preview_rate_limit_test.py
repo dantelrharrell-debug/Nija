@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 
 from migrate_tiq72_upgrade6_isolated import (
@@ -23,6 +24,45 @@ SELECT schemaname, tablename FROM pg_tables
 WHERE schemaname NOT IN ('pg_catalog','information_schema')
 AND schemaname NOT LIKE 'pg_toast%'
 """
+
+
+def verify_limiter_contract(cursor):
+    cursor.execute(
+        "SELECT column_name, data_type, is_nullable, column_default "
+        "FROM information_schema.columns WHERE table_schema='public' AND table_name=%s",
+        (LIMITER_TABLE,),
+    )
+    if set(cursor.fetchall()) != {
+        ("lane", "text", "NO", None), ("window_epoch", "bigint", "NO", None),
+        ("hits", "smallint", "NO", None),
+    }:
+        raise MigrationDenied("limiter_columns_mismatch")
+    cursor.execute(
+        "SELECT contype::text, convalidated, pg_get_constraintdef(oid) "
+        "FROM pg_catalog.pg_constraint "
+        "WHERE conrelid=to_regclass(%s) AND contype IN ('p','c')",
+        (f"public.{LIMITER_TABLE}",),
+    )
+    constraints = cursor.fetchall()
+    expected = {
+        ("p", True, "primarykey(lane)"), ("c", True, "check((window_epoch>=0))"),
+        ("c", True, "check((((lane='authenticated_commerce'::text)and((hits>=1)and(hits<=30)))"
+                    "or((lane='owner_review'::text)and((hits>=1)and(hits<=8)))))"),
+    }
+    normalized = {
+        (kind, valid, re.sub(r"\s", "", ddl.lower()))
+        for kind, valid, ddl in constraints
+    }
+    if len(constraints) != len(expected) or normalized != expected:
+        raise MigrationDenied("limiter_constraints_mismatch")
+    cursor.execute(
+        "SELECT has_table_privilege(current_user, %s, 'SELECT') "
+        "AND has_table_privilege(current_user, %s, 'INSERT') "
+        "AND has_table_privilege(current_user, %s, 'UPDATE')",
+        (f"public.{LIMITER_TABLE}",) * 3,
+    )
+    if tuple(cursor.fetchone()) != (True,):
+        raise MigrationDenied("limiter_runtime_privileges_not_verified")
 
 
 def migrate(env=None, *, apply=False, connect=None):
@@ -64,25 +104,24 @@ def migrate(env=None, *, apply=False, connect=None):
                     # Serialize this exact migration; CREATE TABLE retains its own lock.
                     cursor.execute("SELECT pg_advisory_xact_lock(%s)", (515072,))
                 cursor.execute(TABLE_QUERY)
-                if set(cursor.fetchall()) != {("public", table) for table in TABLES}:
-                    raise MigrationDenied("expected_unmodified_core_inventory_required")
+                installed_inventory = {("public", table) for table in TABLES | {LIMITER_TABLE}}
+                inventory = set(cursor.fetchall())
+                if inventory not in ({("public", table) for table in TABLES}, installed_inventory):
+                    raise MigrationDenied("expected_isolated_inventory_required")
                 if not schema_contract_verified(cursor):
                     raise MigrationDenied("core_contract_not_verified")
+                if inventory == installed_inventory:
+                    verify_limiter_contract(cursor)
+                    db.rollback()
+                    return "isolated_preview_rate_limit_already_verified"
                 if not apply:
                     db.rollback()
                     return "core_ready_no_changes"
                 cursor.execute(commands)
                 cursor.execute(TABLE_QUERY)
-                if set(cursor.fetchall()) != {("public", table) for table in TABLES | {LIMITER_TABLE}}:
+                if set(cursor.fetchall()) != installed_inventory:
                     raise MigrationDenied("limiter_inventory_postcondition_failed")
-                cursor.execute(
-                    "SELECT has_table_privilege(current_user, %s, 'SELECT') "
-                    "AND has_table_privilege(current_user, %s, 'INSERT') "
-                    "AND has_table_privilege(current_user, %s, 'UPDATE')",
-                    (f"public.{LIMITER_TABLE}",) * 3,
-                )
-                if tuple(cursor.fetchone()) != (True,):
-                    raise MigrationDenied("limiter_runtime_privileges_not_verified")
+                verify_limiter_contract(cursor)
             db.commit()
             return "isolated_preview_rate_limit_installed"
         except Exception:

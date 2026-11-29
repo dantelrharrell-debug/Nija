@@ -21,6 +21,18 @@ def settings():
     }
 
 
+COLUMNS = [
+    ("lane", "text", "NO", None), ("window_epoch", "bigint", "NO", None),
+    ("hits", "smallint", "NO", None),
+]
+CONSTRAINTS = [
+    ("p", True, "PRIMARY KEY (lane)"),
+    ("c", True, "CHECK ((window_epoch >= 0))"),
+    ("c", True, "CHECK ((((lane = 'authenticated_commerce'::text) AND ((hits >= 1) "
+                "AND (hits <= 30))) OR ((lane = 'owner_review'::text) AND ((hits >= 1) AND (hits <= 8)))))"),
+]
+
+
 @pytest.fixture
 def fake():
     db = MagicMock()
@@ -30,6 +42,7 @@ def fake():
     cursor.fetchall.side_effect = [
         inventory,
         inventory + [("public", runner.LIMITER_TABLE)],
+        COLUMNS, CONSTRAINTS,
     ]
     with patch.object(runner, "schema_contract_verified", return_value=True) as verified:
         yield db, cursor, verified
@@ -80,7 +93,7 @@ def test_apply_commits_only_after_inventory_and_privileges(fake):
     db.rollback.assert_not_called()
 
 
-@pytest.mark.parametrize("defect", ["identity", "inventory", "core", "privileges"])
+@pytest.mark.parametrize("defect", ["identity", "inventory", "core", "privileges", "columns", "constraints"])
 def test_failure_rolls_back(fake, defect):
     db, cursor, verified = fake
     if defect == "identity":
@@ -89,10 +102,30 @@ def test_failure_rolls_back(fake, defect):
         cursor.fetchall.side_effect = [[("public", runner.LIMITER_TABLE)]]
     elif defect == "core":
         verified.return_value = False
-    else:
+    elif defect == "privileges":
         cursor.fetchone.side_effect = [(runner.DB, runner.USER, "public"), (False,)]
+    else:
+        inventory = [("public", table) for table in runner.TABLES]
+        cursor.fetchall.side_effect = [
+            inventory, inventory + [("public", runner.LIMITER_TABLE)],
+            [] if defect == "columns" else COLUMNS,
+            [CONSTRAINTS[0]] if defect == "constraints" else CONSTRAINTS,
+        ]
     with pytest.raises(runner.MigrationDenied):
         runner.migrate(settings(), apply=True, connect=lambda *_a, **_k: db)
     db.rollback.assert_called_once()
     db.commit.assert_not_called()
     db.close.assert_called_once()
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_existing_valid_table_never_rewrites_counters(fake, apply):
+    db, cursor, _ = fake
+    inventory = [("public", name) for name in runner.TABLES | {runner.LIMITER_TABLE}]
+    cursor.fetchall.side_effect = [inventory, COLUMNS, CONSTRAINTS]
+    assert runner.migrate(settings(), apply=apply, connect=lambda *_a, **_k: db) == (
+        "isolated_preview_rate_limit_already_verified"
+    )
+    assert not any("CREATE TABLE" in call.args[0] for call in cursor.execute.call_args_list)
+    db.commit.assert_not_called()
+    db.rollback.assert_called_once()
