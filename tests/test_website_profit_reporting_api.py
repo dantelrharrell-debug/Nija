@@ -251,6 +251,20 @@ class WebsiteProfitApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.get_json()["status"], "unavailable")
 
+    def test_rejects_non_ascii_bearer(self):
+        response = self.request(token="café")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json()["error"], "administrator_authorization_required")
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_non_ascii_configured_keys_fail_closed(self):
+        for name in ("NIJA_PROFIT_DASHBOARD_TOKEN", "NIJA_PROFIT_EVIDENCE_HMAC_KEY"):
+            with self.subTest(name=name), patch.dict(os.environ, {name: "é" * 32}):
+                response = self.request()
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.get_json()["reason"], "profit_reporting_not_configured")
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+
     def test_missing_evidence_is_not_a_zero_profit_claim(self):
         response = self.request()
         self.assertEqual(response.status_code, 200)
