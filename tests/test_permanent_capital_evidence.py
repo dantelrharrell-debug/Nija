@@ -1,0 +1,45 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from permanent_capital import REQUIRED
+from permanent_capital_evidence import plan_from_evidence
+
+
+class TreasuryEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 11, 30, tzinfo=timezone.utc)
+        self.records = [
+            dict(category=category, reference=str(index), owner_id="test-owner",
+                 currency="USD", reconciled=True, observed_at=self.now,
+                 amount_cents=10000 if index == 0 else 1000)
+            for index, category in enumerate(REQUIRED)
+        ]
+
+    def plan(self):
+        return plan_from_evidence(self.records, now=self.now, owner_id="test-owner")
+
+    def test_valid(self):
+        result = self.plan()
+        self.assertEqual(result["surplus_cents"], 6000)
+        self.assertFalse(result["execution_authorized"])
+
+    def test_invalid_evidence(self):
+        for key, value in (
+            ("owner_id", "other"), ("currency", "EUR"), ("reconciled", 1),
+            ("observed_at", self.now - timedelta(hours=25)),
+            ("observed_at", self.now + timedelta(seconds=1)),
+            ("observed_at", self.now.replace(tzinfo=None)),
+            ("amount_cents", True), ("reference", "1"),
+            ("category", REQUIRED[1]),
+        ):
+            with self.subTest(key=key, value=value):
+                original = self.records[0].copy()
+                self.records[0][key] = value
+                result = self.plan()
+                self.assertIsNone(result["surplus_cents"])
+                self.assertFalse(result["execution_authorized"])
+                self.records[0] = original
+
+    def test_missing(self):
+        self.records.pop()
+        self.assertIsNone(self.plan()["surplus_cents"])
