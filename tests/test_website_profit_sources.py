@@ -59,10 +59,22 @@ class SourceCollectionTests(unittest.TestCase):
         self.assertFalse(result["visitor_counts_verified"])
 
     def test_ga4_does_not_sum_grouped_or_partial_rows(self):
-        for changes in ({"dimensionHeaders": [{"name": "hostName"}]}, {"rowCount": 2},
+        for changes in ({"dimensionHeaders": [{"name": "hostName"}]}, {"dimensionHeaders": {}},
+                        {"dimensionHeaders": None}, {"rowCount": 2}, {"rowCount": True}, {"rowCount": 1.0},
+                        {"rows": [], "rowCount": False},
+                        {"rows": [{"dimensionValues": [{"value": "example"}],
+                                   "metricValues": [{"value": "181"}]}]},
                         {"metricHeaders": [{"name": "activeUsers", "type": "TYPE_INTEGER"}]}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.ga({**self.ga4, **changes})
+
+    def test_ga4_accepts_explicit_empty_dimension_arrays(self):
+        response = {**self.ga4, "dimensionHeaders": [],
+                    "rows": [{"dimensionValues": [], "metricValues": [{"value": "181"}]}]}
+        result = self.ga(response)
+        self.assertEqual(result["observed_total_users"], 181)
+        self.assertEqual(result["verification_status"], "PROVISIONAL")
+        self.assertFalse(result["visitor_counts_verified"])
 
     def test_ga4_requires_matching_timezone_and_quality(self):
         for metadata in ({}, {"timeZone": "UTC"},
@@ -73,9 +85,13 @@ class SourceCollectionTests(unittest.TestCase):
                 self.ga({**self.ga4, "metadata": metadata})
 
     def test_ga4_zero_is_observation_only(self):
-        result = self.ga({**self.ga4, "rows": [], "rowCount": 0})
-        self.assertEqual(result["observed_total_users"], 0)
-        self.assertFalse(result["visitor_counts_verified"])
+        for response in ({**self.ga4, "rows": [], "rowCount": 0},
+                         {key: value for key, value in self.ga4.items() if key not in ("rows", "rowCount")}):
+            with self.subTest(response=response):
+                result = self.ga(response)
+                self.assertEqual(result["observed_total_users"], 0)
+                self.assertEqual(result["verification_status"], "PROVISIONAL")
+                self.assertFalse(result["visitor_counts_verified"])
 
     def test_ga4_rejects_malformed_values(self):
         for value in ("-1", "1.1", "NaN", None, 181):
