@@ -85,4 +85,3 @@ def treasury():
     except (OSError, ValueError, TypeError, KeyError, OverflowError):
         return jsonify(blocked), 503
     return jsonify(result), 200 if result["status"] == "planning_only" else 503
-

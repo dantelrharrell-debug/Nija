@@ -18,4 +18,3 @@ document.addEventListener("click", event => {
   event.preventDefault(); window.location.assign("https://nijaaitrading.com" + target.pathname + target.search + target.hash);
  }
 }, true);
-
