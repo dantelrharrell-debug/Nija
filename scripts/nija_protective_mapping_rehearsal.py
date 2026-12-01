@@ -21,6 +21,14 @@ import time
 MAX_BYTES = 128 * 1024 * 1024
 MAX_ROWS = 100000
 MAPPING_COLUMNS = ("stop_order_id", "take_profit_order_id")
+_MAPPING_ADD_SQL = {
+    "stop_order_id": "ALTER TABLE open_positions ADD COLUMN stop_order_id TEXT",
+    "take_profit_order_id": "ALTER TABLE open_positions ADD COLUMN take_profit_order_id TEXT",
+}
+_MAPPING_NON_NULL_SQL = {
+    "stop_order_id": "SELECT COUNT(*) FROM open_positions WHERE stop_order_id IS NOT NULL",
+    "take_profit_order_id": "SELECT COUNT(*) FROM open_positions WHERE take_profit_order_id IS NOT NULL",
+}
 REQUIRED_TABLES = {"open_positions", "trade_ledger", "completed_trades", "pending_kraken_closes"}
 
 
@@ -65,7 +73,7 @@ def _snapshot(db: sqlite3.Connection, columns: dict | None = None) -> dict:
     for name, sql in definitions:
         if "VIRTUAL TABLE" in (sql or "").upper():
             raise RehearsalDenied("virtual_table_refused")
-        fields = db.execute("PRAGMA table_xinfo(" + _quoted(name) + ")").fetchall()
+        fields = db.execute("SELECT * FROM pragma_table_xinfo(?)", (name,)).fetchall()
         if any(row[6] for row in fields):
             raise RehearsalDenied("generated_or_hidden_column_refused")
         selected = columns[name]["columns"] if columns is not None else tuple(row[1] for row in fields)
@@ -84,7 +92,7 @@ def _add_columns(db: sqlite3.Connection, missing: list[str]) -> None:
     for name in missing:
         if name not in MAPPING_COLUMNS:
             raise RehearsalDenied("unapproved_schema_change")
-        db.execute("ALTER TABLE open_positions ADD COLUMN " + _quoted(name) + " TEXT")
+        db.execute(_MAPPING_ADD_SQL[name])
 
 
 def _schema_except_positions(db: sqlite3.Connection) -> list:
@@ -156,8 +164,7 @@ def prepare_candidate(backup: Path, candidate: Path, expected_backup_sha256: str
                     if target.execute("PRAGMA foreign_key_check").fetchall():
                         raise RehearsalDenied("foreign_keys_unverified")
                     for name in missing:
-                        if target.execute("SELECT COUNT(*) FROM open_positions WHERE " + _quoted(name)
-                                          + " IS NOT NULL").fetchone()[0]:
+                        if target.execute(_MAPPING_NON_NULL_SQL[name]).fetchone()[0]:
                             raise RehearsalDenied("fabricated_mapping_refused")
                     target.execute("COMMIT")
                 except Exception:

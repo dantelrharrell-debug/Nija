@@ -188,10 +188,27 @@ jobs:
           bash -n start.sh
           bash -n scripts/production_bootstrap.sh
           bash -n scripts/render_entrypoint.sh
-          grep -Fq 'dockerCommand: bash scripts/render_entrypoint.sh' render.yaml
-          grep -Fq 'healthCheckPath: /healthz' render.yaml
-          grep -Fq 'PORT' render.yaml
-          grep -Fq 'value: "5000"' render.yaml
+          # Check the named production Blueprint service, not Docker's default CMD.
+          awk '
+            /^[^[:space:]#]/ { service = 0 }
+            /^  - type: / { service = 0 }
+            /^    name: nija-trading-bot[[:space:]]*$/ { service = 1; targets++ }
+            service && /^    runtime:/ { runtimes++; runtime = ($0 == "    runtime: docker") }
+            service && /^    branch:/ { branches++; branch = ($0 == "    branch: release/justcall-handoff-only-20261017") }
+            service && /^    dockerCommand:/ { commands++; command = ($0 == "    dockerCommand: python -S /etc/secrets/.render-ledger-bootstrap.py") }
+            service && /^    autoDeployTrigger:/ { triggers++; hold = ($0 == "    autoDeployTrigger: \"off\"") }
+            service && /^    healthCheckPath:/ { paths++; path = ($0 == "    healthCheckPath: /healthz") }
+            service && /^      - key:/ { port = ($0 == "      - key: PORT") }
+            service && port && /^        value:/ { ports++; port_value = ($0 == "        value: \"5000\"") }
+            END {
+              if (!(targets == 1 && runtimes == 1 && runtime && branches == 1 && branch &&
+                    commands == 1 && command && triggers == 1 && hold && paths == 1 && path &&
+                    ports == 1 && port_value)) {
+                print "Protected Render Bootstrap contract mismatch" > "/dev/stderr"
+                exit 1
+              }
+            }
+          ' render.yaml
           grep -Fq 'HEALTHCHECK' Dockerfile
           grep -Fq 'python -S -c' Dockerfile
           grep -Fq 'urllib.request' Dockerfile

@@ -170,15 +170,25 @@ def create_profit_blueprint() -> Blueprint:
         signing_key = os.getenv("NIJA_PROFIT_EVIDENCE_HMAC_KEY", "").strip()
         folder = os.getenv("NIJA_PROFIT_EVIDENCE_DIR", "").strip()
         # Unprovisioned deployment is explicitly NOT an enabled dashboard.
-        if (min(len(dashboard_key), len(signing_key)) < 32
-                or not folder or hmac.compare_digest(dashboard_key, signing_key)):
+        if (
+            min(len(dashboard_key), len(signing_key)) < 32
+            or not dashboard_key.isascii()
+            or not signing_key.isascii()
+            or not folder
+            or hmac.compare_digest(dashboard_key, signing_key)
+        ):
             response = jsonify({"status": "unavailable", "reason": "profit_reporting_not_configured"})
             response.headers["Cache-Control"] = "no-store"
             return response, 503
 
         header = request.headers.get("Authorization", "")
         parts = header.split(" ")
-        if len(parts) != 2 or parts[0].lower() != "bearer" or not hmac.compare_digest(parts[1], dashboard_key):
+        if (
+            len(parts) != 2
+            or parts[0].lower() != "bearer"
+            or not parts[1].isascii()
+            or not hmac.compare_digest(parts[1], dashboard_key)
+        ):
             response = jsonify({"error": "administrator_authorization_required"})
             response.headers["Cache-Control"] = "no-store"
             return response, 401

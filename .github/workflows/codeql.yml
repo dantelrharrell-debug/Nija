@@ -5,6 +5,7 @@ on:
     branches: [ main, develop, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d, release/billing-profit-isolated-20261129 ]
   pull_request:
     branches: [ main, release/justcall-handoff-only-20261017, release/billing-profit-isolated-20261129, sandbox/foundations-video-storage-a28c00d ]
+    branches: [ main, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d, release/billing-profit-isolated-20261129 ]
   schedule:
     # Run CodeQL scan every Monday at 6am UTC
     - cron: '0 6 * * 1'

@@ -5,6 +5,7 @@ on:
     branches: [ main, develop, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d, release/billing-profit-isolated-20261129 ]
   pull_request:
     branches: [ main, release/justcall-handoff-only-20261017, release/billing-profit-isolated-20261129, sandbox/foundations-video-storage-a28c00d ]
+    branches: [ main, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d, release/billing-profit-isolated-20261129 ]
   schedule:
     # Run security scan weekly on Sundays at 2am UTC
     - cron: '0 2 * * 0'
@@ -39,7 +40,10 @@ jobs:
     - name: Verify Tornado redirect security and compatibility offline
       env:
         NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
-      run: python -m tornado.test.runtests tornado.test.web_test.RedirectHandlerTest
+      run: |
+        tornado_requirement="$(grep -E '^tornado==[^[:space:]]+$' requirements-notebook.txt)"
+        python -m pip install "$tornado_requirement"
+        python -m tornado.test.runtests tornado.test.web_test.RedirectHandlerTest
 
     - name: Upload dependency report
       uses: actions/upload-artifact@v4.4.3

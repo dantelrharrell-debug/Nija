@@ -153,7 +153,7 @@ import hashlib
 import importlib
 import logging
 import os
-import random
+import secrets
 import socket
 import sys
 import threading
@@ -770,7 +770,7 @@ class _PerKeyRedisBackend:
         self._startup_backoff_done.add(key_id)
         if _REDIS_LEASE_STARTUP_BACKOFF_MAX_S <= 0:
             return
-        delay = random.uniform(
+        delay = secrets.SystemRandom().uniform(
             _REDIS_LEASE_STARTUP_BACKOFF_MIN_S,
             _REDIS_LEASE_STARTUP_BACKOFF_MAX_S,
         )
@@ -1055,6 +1055,9 @@ class _PerKeyRedisBackend:
         counter_key = self._LEASE_VERSION_COUNTER_PREFIX + key_id
         fingerprint_key = self._LEASE_FINGERPRINT_PREFIX + key_id
         generation_key = self._LEASE_GENERATION_KEY
+        process_generation_key = os.getenv("NIJA_LEASE_GENERATION_KEY", "").strip() or "nija:lease:generation"
+        if generation_key == process_generation_key:
+            raise RuntimeError("Kraken nonce and process writer generation keys collide")
         prev = self._lease_by_key.get(key_id)
         if prev is None:
             self._maybe_apply_startup_backoff(key_id)

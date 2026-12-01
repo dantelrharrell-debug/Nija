@@ -1,6 +1,12 @@
 """NIJA revenue command center: fail-closed, read-only owner access."""
 import hmac
 import os
+import json
+from datetime import datetime, timedelta, timezone
+from flask import jsonify
+
+from permanent_capital import capital_plan
+from permanent_capital_evidence import plan_from_evidence
 from flask import Flask, Response, request, send_from_directory
 
 app = Flask(__name__)
@@ -22,15 +28,61 @@ def headers(response):
 def health():
     return ("ready", 200) if all(len(os.environ.get(k, "")) >= 20 for k in OWNERS.values()) else ("unconfigured", 503)
 
-@app.get("/")
-def dashboard():
+def owner_access_error():
     if not all(len(os.environ.get(k, "")) >= 20 for k in OWNERS.values()):
         return Response("Owner authentication not configured", status=503)
     auth = request.authorization
     if not auth or auth.type.lower() != "basic":
         return Response("Owner login required", status=401, headers={"WWW-Authenticate": 'Basic realm="NIJA Revenue Owner"'})
-    secret_key = OWNERS.get(auth.username.lower())
+    secret_key = OWNERS.get((auth.username or "").lower())
     expected = os.environ.get(secret_key, "") if secret_key else ""
-    if not expected or not hmac.compare_digest(auth.password or "", expected):
+    if not expected or not hmac.compare_digest((auth.password or "").encode("utf-8"), expected.encode("utf-8")):
         return Response("Unauthorized", status=401, headers={"WWW-Authenticate": 'Basic realm="NIJA Revenue Owner"'})
+    return None
+
+
+@app.get("/")
+def dashboard():
+    error = owner_access_error()
+    if error is not None:
+        return error
     return send_from_directory(os.path.dirname(__file__), "index.html")
+
+
+@app.get("/api/treasury")
+def treasury():
+    error = owner_access_error()
+    if error is not None:
+        return error
+    # Only a separately authenticated reconciliation process may write this file.
+    # No request parameter, header or browser-supplied evidence is consumed.
+    blocked = capital_plan({})
+    path = os.environ.get("NIJA_TREASURY_EVIDENCE_FILE")
+    owner_id = os.environ.get("NIJA_TREASURY_OWNER_ID")
+    if not path or not owner_id:
+        return jsonify(blocked), 503
+    try:
+        with open(path, encoding="utf-8") as source:
+            raw = source.read(65537)
+        if len(raw) > 65536:
+            return jsonify(blocked), 503
+        records = json.loads(raw)
+        if type(records) is not list:
+            return jsonify(blocked), 503
+        for record in records:
+            if type(record) is not dict:
+                return jsonify(blocked), 503
+            record["observed_at"] = datetime.fromisoformat(record["observed_at"])
+        now = datetime.now(timezone.utc)
+        result = plan_from_evidence(records, now=now, owner_id=owner_id)
+        if result["status"] == "planning_only":
+            expires = min(record["observed_at"] for record in records) + timedelta(hours=24)
+            checked = datetime.now(timezone.utc)
+            if expires <= checked:
+                return jsonify(blocked), 503
+            result = dict(result, evidence_expires_at=expires.astimezone(timezone.utc).isoformat(),
+                          server_checked_at=checked.isoformat())
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        return jsonify(blocked), 503
+    return jsonify(result), 200 if result["status"] == "planning_only" else 503
+

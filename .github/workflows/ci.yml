@@ -49,7 +49,7 @@ jobs:
       - name: Install deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt pytest==9.0.3
 
       - name: Remove SSH agent identities before tests
         if: ${{ env.SSH_PRIVATE_KEY != '' }}
@@ -133,6 +133,11 @@ jobs:
           NIJA_DEFER_RUNTIME_SITE_HOOKS: "1"
         run: |
           python -m unittest discover -s tests -p test_lead_payment_attribution.py -v
+
+      - name: Run read-only treasury regressions
+        run: |
+          python -m unittest discover -s tests -p 'test_permanent_capital*.py' -v
+          python -m unittest discover -s tests -p test_treasury_endpoint.py -v
 
       - name: Require isolated Redis tooling before unittest discovery
         run: |

@@ -4,7 +4,9 @@ services:
     runtime: docker
     region: oregon
     dockerfilePath: ./Dockerfile
-    dockerCommand: bash scripts/render_entrypoint.sh
+    # Preserve the deployed protected recovery bootstrap until separately approved cutover.
+    branch: release/justcall-handoff-only-20261017
+    dockerCommand: python -S /etc/secrets/.render-ledger-bootstrap.py
     # Trading releases require exact-release approval; passing CI alone is
     # insufficient. Keep this quoted because YAML 1.1 treats bare off as false.
     autoDeployTrigger: "off"
@@ -244,8 +246,8 @@ services:
     plan: free
     repo: https://github.com/dantelrharrell-debug/Nija
     branch: main
-    buildCommand: pip install -r requirements-billing.txt
-    startCommand: gunicorn --workers 2 --threads 4 --timeout 60 billing_service:app
+    buildCommand: bash scripts/install_native_wsgi_requirements.sh billing
+    startCommand: python -m gunicorn.app.wsgiapp --workers 2 --threads 4 --timeout 60 billing_service:app
     autoDeployTrigger: checksPass
     healthCheckPath: /healthz
     envVars:

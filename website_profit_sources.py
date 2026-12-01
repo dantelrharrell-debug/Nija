@@ -62,15 +62,16 @@ def collect_ga4(
     if (metadata.get("subjectToThresholding") or metadata.get("dataLossFromOtherRow")
             or metadata.get("samplingMetadatas")):
         raise ValueError("GA4 data quality requires review")
-    if response.get("dimensionHeaders"):
+    if response.get("dimensionHeaders", []) != []:
         raise ValueError("Grouped user counts cannot be added into unique visitors")
     if response.get("metricHeaders") != [{"name": "totalUsers", "type": "TYPE_INTEGER"}]:
         raise ValueError("GA4 metric identity mismatch")
     rows = response.get("rows", [])
-    if not isinstance(rows, list) or len(rows) > 1 or response.get("rowCount", 0) != len(rows):
+    row_count = response.get("rowCount", 0)
+    if not isinstance(rows, list) or len(rows) > 1 or type(row_count) is not int or row_count != len(rows):
         raise ValueError("Incomplete GA4 aggregate")
     if rows:
-        if not isinstance(rows[0], dict):
+        if not isinstance(rows[0], dict) or rows[0].get("dimensionValues", []) != []:
             raise ValueError("Invalid GA4 aggregate row")
         values = rows[0].get("metricValues")
         if (not isinstance(values, list) or len(values) != 1
