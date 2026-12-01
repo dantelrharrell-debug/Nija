@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from contextlib import closing
 import gzip
 import hashlib
 import io
@@ -33,10 +34,14 @@ MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 MAX_CSV_BYTES = 16 * 1024 * 1024
 MAX_MEMBER_BYTES = 128 * 1024 * 1024
 SHA256_HEX = frozenset("0123456789abcdef")
-REQUIRED_TABLES = (
-    'trade_ledger','open_positions','completed_trades',
-    'strategy_order_intents','pending_kraken_closes',
-)
+TABLE_COUNT_QUERIES = {
+    'trade_ledger': 'SELECT count(*) FROM trade_ledger',
+    'open_positions': 'SELECT count(*) FROM open_positions',
+    'completed_trades': 'SELECT count(*) FROM completed_trades',
+    'strategy_order_intents': 'SELECT count(*) FROM strategy_order_intents',
+    'pending_kraken_closes': 'SELECT count(*) FROM pending_kraken_closes',
+}
+REQUIRED_TABLES = tuple(TABLE_COUNT_QUERIES)
 REQUIRED_CSV = (
     'case','nija_order_id','nija_symbol','nija_side',
     'exact_order_id_match','pdf_trade_id_match',
@@ -129,6 +134,14 @@ def members(raw: bytes, max_total: int) -> dict[str, bytes]:
     return output
 
 
+def _configure_archive_reader(connection: sqlite3.Connection) -> None:
+    """Disable schema trust before examining either copy of the archive."""
+    connection.execute('PRAGMA trusted_schema=OFF')
+    if connection.execute('PRAGMA trusted_schema').fetchone() != (0,):
+        raise ValueError('SQLite cannot disable archive schema trust')
+    connection.execute('PRAGMA query_only=ON')
+
+
 def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[str,str]]]:
     with tempfile.TemporaryDirectory(prefix='nija-archive-audit-') as folder:
         db_path=Path(folder)/'archived.db'
@@ -137,8 +150,8 @@ def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[st
         # Read-only mode preserves WAL semantics for isolated source copies.
         reader=sqlite3.connect(db_path.resolve().as_uri()+'?mode=ro',uri=True)
         try:
+            _configure_archive_reader(reader)
             reader.row_factory=sqlite3.Row
-            reader.execute('PRAGMA query_only=ON')
             rows=[tuple(row) for row in reader.execute('PRAGMA integrity_check')]
             if rows != [('ok',)]:
                 raise ValueError('archived SQLite integrity check failed')
@@ -146,8 +159,8 @@ def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[st
             missing=set(REQUIRED_TABLES)-names
             if missing:
                 raise ValueError('required database tables missing')
-            counts={name:int(reader.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0])
-                    for name in REQUIRED_TABLES}
+            counts={name:int(reader.execute(query).fetchone()[0])
+                    for name,query in TABLE_COUNT_QUERIES.items()}
             status=reader.execute('SELECT order_id,symbol,side,broker,account_scope,state,verification_level FROM pending_kraken_closes').fetchall()
             pending=[{field:str(x[field]) if x[field] is not None else ''
                       for field in ('order_id','symbol','side','broker','account_scope','state','verification_level')}
@@ -160,11 +173,12 @@ def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[st
                 writer.commit()
             finally:
                 writer.close()
-            with sqlite3.connect(restored.resolve().as_uri()+'?mode=ro',uri=True) as check:
+            with closing(sqlite3.connect(restored.resolve().as_uri()+'?mode=ro',uri=True)) as check:
+                _configure_archive_reader(check)
                 if check.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
                     raise ValueError('isolated restore integrity failed')
                 for name,n in counts.items():
-                    if check.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]!=n:
+                    if check.execute(TABLE_COUNT_QUERIES[name]).fetchone()[0]!=n:
                         raise ValueError('isolated restore count mismatch')
             return counts,pending
         finally:
