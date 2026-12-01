@@ -41,3 +41,21 @@ def test_billing_store_keeps_users_separate(tmp_path: Path):
     assert store.get("user_b").status == "canceled"
     assert store.find_user_by_subscription("sub_a") == "user_a"
     assert store.find_user_by_subscription("sub_b") == "user_b"
+
+
+def test_billing_status_lookup_normalizes_filters_and_preserves_user_order(tmp_path: Path):
+    store = BillingStore(str(tmp_path / "billing.db"))
+    for user_id, status in (
+        ("user_z", "active"),
+        ("user_a", "trialing"),
+        ("user_m", "canceled"),
+    ):
+        store.upsert(user_id=user_id, status=status)
+
+    rows = store.list_by_status(["active", " TRIALING ", "ACTIVE", None, "  "])
+    assert [(row.user_id, row.status) for row in rows] == [
+        ("user_a", "trialing"),
+        ("user_z", "active"),
+    ]
+    assert store.list_by_status(["unknown"]) == []
+    assert store.list_by_status([None, " "]) == []
