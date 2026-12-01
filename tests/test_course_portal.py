@@ -266,6 +266,47 @@ def test_chunked_course_detects_corrupt_part_without_serving_private_data(tmp_pa
     assert store.asset_bytes("NIJA_Foundations_Customer_Package.zip") is None
 
 
+@pytest.mark.parametrize("corrupt_bytes", [True, False])
+def test_verified_course_archive_retry_repairs_only_the_bad_part(tmp_path, monkeypatch, corrupt_bytes):
+    import course_portal as course
+    from sqlalchemy import event, update
+
+    monkeypatch.setenv("NIJA_COURSE_SANDBOX_MODE", "true")
+    monkeypatch.setenv("NIJA_COURSE_ASSET_CHUNKS", "true")
+    monkeypatch.setattr(course, "CHUNK_BYTES", 512)
+    originals, archive = _synthetic_private_course_bundle(monkeypatch)
+    digest = course.validate_bundle(archive)
+    database_url = f"sqlite:///{tmp_path / 'retry.db'}"
+    engine = create_engine(database_url)
+    store = PortalStore(engine)
+    store.import_bundle(archive, digest)
+    corruption = {"data": b"stale bytes"} if corrupt_bytes else {"part_sha256": "0" * 64}
+    with engine.begin() as conn:
+        conn.execute(update(store.asset_chunks).where(
+            store.asset_chunks.c.part_index == 0).values(**corruption))
+    assert store.asset_bytes("unit.pdf") is None
+
+    writes = []
+
+    def record_chunk_writes(_conn, _cursor, statement, _params, _ctx, _executemany):
+        if statement.startswith(("UPDATE billing_course_private_asset_chunks",
+                                 "INSERT INTO billing_course_private_asset_chunks")):
+            writes.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record_chunk_writes)
+    store.import_bundle(archive, digest)
+    assert len(writes) == 1 and writes[0].startswith("UPDATE")
+    store.import_bundle(archive, digest)
+    assert len(writes) == 1  # exact healthy retries write no chunks
+    engine.dispose()
+    reopened = create_engine(database_url)
+    try:
+        assert PortalStore(reopened).asset_bytes("unit.pdf") == originals["unit.pdf"]
+        assert PortalStore(reopened).asset_bytes("NIJA_Foundations_Customer_Package.zip") == archive
+    finally:
+        reopened.dispose()
+
+
 def test_legacy_assets_remain_compatible_when_chunk_mode_enabled_later(tmp_path, monkeypatch):
     import course_portal as course
     monkeypatch.delenv("NIJA_COURSE_ASSET_CHUNKS", raising=False)
