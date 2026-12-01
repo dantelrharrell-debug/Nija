@@ -2,7 +2,7 @@
 import hmac
 import os
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from flask import jsonify
 
 from permanent_capital import capital_plan
@@ -73,9 +73,15 @@ def treasury():
             if type(record) is not dict:
                 return jsonify(blocked), 503
             record["observed_at"] = datetime.fromisoformat(record["observed_at"])
-        result = plan_from_evidence(
-            records, now=datetime.now(timezone.utc), owner_id=owner_id
-        )
+        now = datetime.now(timezone.utc)
+        result = plan_from_evidence(records, now=now, owner_id=owner_id)
+        if result["status"] == "planning_only":
+            expires = min(record["observed_at"] for record in records) + timedelta(hours=24)
+            checked = datetime.now(timezone.utc)
+            if expires <= checked:
+                return jsonify(blocked), 503
+            result = dict(result, evidence_expires_at=expires.astimezone(timezone.utc).isoformat(),
+                          server_checked_at=checked.isoformat())
     except (OSError, ValueError, TypeError, KeyError, OverflowError):
         return jsonify(blocked), 503
     return jsonify(result), 200 if result["status"] == "planning_only" else 503
