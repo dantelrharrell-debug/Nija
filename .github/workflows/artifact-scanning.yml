@@ -2,10 +2,9 @@ name: Artifact Scanning
 
 on:
   push:
-    branches: [ main, develop, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d ]
+    branches: [ main, develop, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d, release/billing-profit-isolated-20261129 ]
   pull_request:
-    branches: [ main , release/billing-profit-isolated-20261129 ]
-    branches: [ main, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d ]
+    branches: [ main, release/billing-profit-isolated-20261129, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d ]
   schedule:
     # Run weekly on Mondays at 3am UTC
     - cron: '0 3 * * 1'
