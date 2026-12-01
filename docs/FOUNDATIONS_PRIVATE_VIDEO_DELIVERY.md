@@ -32,6 +32,29 @@ the pinned manifest, file type, size, and read-only mount flags per request. Kee
 the underlying storage immutable to other writers; a read-only portal bind alone
 does not prevent out-of-band replacement via a different writable mount. Do not enable the route with mutable public storage.
 
+### Sealed snapshots on the existing TEST disk
+
+The isolated course sandbox can test its staged recovery files on Linux using a
+sealed in-memory copy of each requested lesson. The worker copies at most 48 MiB,
+seals the copy against writes and size changes, and verifies SHA-256 of that exact
+copy before sending any bytes. A single concurrent video response per worker
+leaves capacity for checkout and other requests. Invalid or changed staged bytes
+fail closed. Normal video requests still recheck buyer access.
+
+Set `NIJA_COURSE_SEALED_VIDEO_SNAPSHOT=true` only on Render service
+`srv-dbc4oe5g1s2s73925fb0` with sandbox mode, isolated billing database, and a TEST
+Stripe identity already configured. Use a private
+`/var/data/foundations/.recovery/video-candidate-<run-id>` directory owned by the
+runtime user. The pinned manifest and digest-named MP4s must be owner-readable
+only, mode 0400. Supply the two video origin settings from the verified recovery
+record and leave S3 settings unset. This mode does not require a new service or
+dependency. Keep the production read-only or versioned private origin requirement.
+
+Use the same inventory command before and after restarting the TEST service. Test
+signed-in downloads, seek ranges, denied requests, and revocation on the hosted
+route. To disable this mode, remove the three media settings from the sandbox
+together. Keep the recovered originals and the previous verified deployment.
+
 ## Acceptance and rollback
 
 In the isolated sandbox, verify test-account entitlements and exact media inventory.

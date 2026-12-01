@@ -96,6 +96,57 @@ def test_video_revocation_applies_before_next_seek(context):
     assert client.get(LESSON, base_url=BASE, headers={"Range": "bytes=8-19"}).status_code == 403
 
 
+def test_sealed_sandbox_playback_checks_each_seek_and_releases_stream_slot(context, monkeypatch):
+    import course_private_video as private
+
+    client, sign, paid, old_root, item, media, payload = context
+    root = old_root.parent / "video-candidate-20261201T183344Z-c83d549543"
+    old_root.rename(root)
+    monkeypatch.setattr(private, "_allowed_root", lambda candidate: candidate == root)
+    monkeypatch.setattr(private, "_STAGED_PARENT", root.parent)
+    monkeypatch.setattr(private, "_mount_is_readonly", lambda fd: False)
+    root.chmod(0o700)
+    media = root / media.name
+    for file in (root / "manifest.json", media):
+        file.chmod(0o400)
+    monkeypatch.setenv("NIJA_COURSE_VIDEO_ROOT", str(root))
+    monkeypatch.setenv("NIJA_COURSE_SEALED_VIDEO_SNAPSHOT", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "test-different-service")
+    monkeypatch.setenv("NIJA_COURSE_SANDBOX_MODE", "true")
+    monkeypatch.setenv("NIJA_COURSE_SANDBOX_DB_ISOLATED", "true")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_" + "test_" + "fixture")
+    sign()
+    assert client.get(LESSON, base_url=BASE).status_code == 404
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbc4oe5g1s2s73925fb0")
+    root_source, catalog = private.configured_catalog()
+    assert private.verify_video_inventory(root_source, catalog) == 1
+    with root_source.open_snapshot(item) as snapshot, pytest.raises(PermissionError):
+        os.pwrite(snapshot.fileno(), b"x", 0)
+    with client.get(LESSON, base_url=BASE, headers={"Range": "bytes=8-19"}, buffered=False) as stream:
+        assert stream.status_code == 206
+        assert stream.headers["Content-Range"] == f"bytes 8-19/{len(payload)}"
+        assert stream.headers["Cache-Control"] == "private, no-store"
+        with client.get(LESSON, base_url=BASE) as busy:
+            assert busy.status_code == 503
+            assert busy.headers["Retry-After"] == "1"
+        # Replacing the staged bytes cannot change the already sealed response.
+        replacement = root / "replacement.mp4"
+        replacement.write_bytes(b"x" * len(payload))
+        replacement.chmod(0o400)
+        replacement.replace(media)
+        assert stream.data == payload[8:20]
+    assert client.get(LESSON, base_url=BASE, headers={"Range": "bytes=8-19"}).status_code == 404
+    media.unlink()
+    media.write_bytes(payload)
+    media.chmod(0o400)
+    with client.head(LESSON, base_url=BASE) as head:
+        assert head.status_code == 200 and head.content_length == len(payload) and head.data == b""
+    with client.get(LESSON, base_url=BASE) as whole:
+        assert whole.data == payload
+    paid.clear()
+    assert client.get(LESSON, base_url=BASE, headers={"Range": "bytes=0-1"}).status_code == 403
+
+
 def test_unpinned_manifest_or_unknown_lesson_stays_closed(context, monkeypatch):
     client, sign, *_ = context
     sign()
