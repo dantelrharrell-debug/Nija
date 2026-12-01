@@ -5,10 +5,11 @@ import argparse
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from founding_trial_contract import TRIAL_DURATION_DAYS
 from founding_trial_sandbox_receipt import SandboxInvoiceReadback, TestBillingRun, verify_first_sandbox_invoice
 from founding_trial_sandbox_workflow import FOUNDING_STRIPE_SANDBOX_ACCOUNT, SandboxBillingRehearsal
 
@@ -135,7 +136,10 @@ class StripeTestInvoiceReader:
             sub = _test_entity(self._get("/v1/subscriptions/" + self._subscription),
                                "subscription", self._subscription)
             customer = _identifier(sub["customer"], "cus_")
-            if sub["test_clock"] != self._clock or _timestamp(sub["trial_end"]) != self._due:
+            trial_start = _timestamp(sub["trial_start"])
+            trial_end = _timestamp(sub["trial_end"])
+            if (sub["test_clock"] != self._clock or trial_end != self._due
+                    or trial_end - trial_start != timedelta(days=TRIAL_DURATION_DAYS)):
                 return None
             invoice = _test_entity(self._get("/v1/invoices/" + self._invoice), "invoice", self._invoice)
             if (invoice["customer"] != customer or invoice["test_clock"] != self._clock

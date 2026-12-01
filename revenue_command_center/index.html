@@ -1,4 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NIJA Revenue Command Center</title><style>body{background:#0c1425;color:#e7f0ff;font:16px system-ui;margin:0}main{max-width:1100px;margin:auto;padding:28px}h1{font-size:30px}p,small{color:#aab9d1}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{background:#18243a;border:1px solid #35445e;border-radius:12px;padding:18px}input{background:#0c1425;color:white;border:1px solid #65758c;border-radius:5px;padding:8px;width:120px}button{padding:10px;background:#6ddcc0;border:0;border-radius:6px;cursor:pointer}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #34445a;text-align:left}a{color:#81d7ff}</style><main><h1>NIJA Revenue Command Center</h1><p>Owner-only reporting workspace · Imported figures are provisional until reconciled with source records. No automatic connections are active.</p><section class="grid"><div class="card"><b>Profit per visitor target</b><p><input id="target" type="number" min="0" step=".01" value="1"> USD</p></div><div class="card"><b>Previous 7 days</b><p id="profit">Awaiting data</p></div><div class="card"><b>Prior week</b><p id="prior">Awaiting data</p></div></section><h2>Permanent Capital &amp; Generational Wealth Engine</h2><section class="card" aria-labelledby="treasury-status"><p id="treasury-status" role="status">Awaiting server-validated treasury evidence.</p><p id="treasury-surplus"></p><table><thead><tr><th>Capital allocation</th><th>USD</th></tr></thead><tbody id="treasury-allocations"></tbody></table><p><button id="treasury-refresh" type="button">Refresh treasury evidence</button></p><small>Read-only planning. No transfers, investments or distributions are authorized.</small></section><h2>Funnel inputs</h2><p>Enter aggregate figures for the same period. Use source-reconciled gross recognized revenue before refunds; purchase counts do not determine revenue. Enter 0 only for confirmed zero costs or revenue. All data stays in this browser. Inputs are scoped to the displayed completed Pacific dates; older saved inputs are not automatically reused. Reload to start a new reporting day.</p><table><thead><tr><th>Metric</th><th>Previous 7 days</th><th>Prior week</th></tr></thead><tbody id="metrics"></tbody></table><p><button id="export">Export JSON</button> <button id="clear">Clear browser data</button></p><h2>Connection status</h2><p>GA4: not connected · Stripe: reconciliation pending · Lead records: not connected · Marketing spend: manual.</p><p><a href="https://analytics.google.com/">Google Analytics</a> · <a href="https://dashboard.stripe.com/">Stripe</a> · <a href="https://dashboard.render.com/">Render</a></p><small>Do not treat estimated list-price revenue as confirmed collections. This tool never modifies payments or trading.</small></main><script>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NIJA Revenue Command Center</title><style>body{background:#0c1425;color:#e7f0ff;font:16px system-ui;margin:0}main{max-width:1100px;margin:auto;padding:28px}h1{font-size:30px}p,small{color:#aab9d1}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{background:#18243a;border:1px solid #35445e;border-radius:12px;padding:18px}input{background:#0c1425;color:white;border:1px solid #65758c;border-radius:5px;padding:8px;width:120px}button{padding:10px;background:#6ddcc0;border:0;border-radius:6px;cursor:pointer}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #34445a;text-align:left}a{color:#81d7ff}</style><main><h1>NIJA Revenue Command Center</h1><p>Owner-only reporting workspace · Imported figures are provisional until reconciled with source records. No automatic connections are active.</p><section class="grid"><div class="card"><b>Profit per visitor target</b><p><input id="target" type="number" min="0" step=".01" value="1"> USD</p></div><div class="card"><b>Selected week</b><p id="window-0">Choose dates below</p><p id="profit" role="status">Awaiting data</p></div><div class="card"><b>Comparison week</b><p id="window-1">Choose dates below</p><p id="prior" role="status">Awaiting data</p></div></section><h2>Permanent Capital &amp; Generational Wealth Engine</h2><section class="card" aria-labelledby="treasury-status"><p id="treasury-status" role="status">Awaiting server-validated treasury evidence.</p><p id="treasury-surplus"></p><table><thead><tr><th>Capital allocation</th><th>USD</th></tr></thead><tbody id="treasury-allocations"></tbody></table><p><button id="treasury-refresh" type="button">Refresh treasury evidence</button></p><small>Read-only planning. No transfers, investments or distributions are authorized.</small></section><h2>Funnel inputs</h2><p><label for="week-ending">Selected week ending (Pacific Time):</label> <input id="week-ending" type="date">. Include the selected date and the preceding six dates. The comparison week is the seven dates before that.</p><p>Bind each column after checking its figures against the exact dates shown. Changing a date or calculation input requires reconciliation again. Align provider records to the same Pacific reporting window before binding.</p><p>Enter aggregate figures for the same period. Use source-reconciled gross recognized revenue before refunds; purchase counts do not determine revenue. Enter 0 only for confirmed zero costs or revenue. All data stays in this browser.</p><table><thead><tr><th>Metric</th><th>Selected week</th><th>Comparison week</th></tr></thead><tbody id="metrics"></tbody></table><p><button id="bind-0" type="button">Bind reconciled selected week</button> <button id="bind-1" type="button">Bind reconciled comparison week</button></p><p><button id="export">Export JSON</button> <button id="clear">Clear browser data</button></p><h2>Connection status</h2><p>GA4: not connected · Stripe: reconciliation pending · Lead records: not connected · Marketing spend: manual.</p><p><a href="https://analytics.google.com/">Google Analytics</a> · <a href="https://dashboard.stripe.com/">Stripe</a> · <a href="https://dashboard.render.com/">Render</a></p><small>Do not treat estimated list-price revenue as confirmed collections. This tool never modifies payments or trading.</small></main><script>
 const keys = [
   'Visitors', 'Assessment starts', 'Assessment completions', 'Qualified leads',
   'Founding 100 waitlist', 'Course checkout starts', 'Course purchases',
@@ -20,6 +21,22 @@ const dayAt = offset => new Date(reportDay.getTime() + offset * 86400000).toISOS
 const periods = [[dayAt(-7), dayAt(-1)], [dayAt(-14), dayAt(-8)]];
 const storageKey = 'nija-owner-revenue-v2-' + dayAt(0);
 const periodLabel = i => periods[i].join(' through ');
+const storageKey = 'nija-owner-revenue';
+const dayMs = 86400000;
+const inputKeys = ['Visitors', 'Gross recognized revenue USD', ...costs];
+
+function periodWindow(ending, period) {
+  if (typeof ending !== 'string' || !/^[2-9]\d{3}-\d{2}-\d{2}$/.test(ending)) return null;
+  const end = Date.parse(ending + 'T00:00:00Z');
+  const iso = ms => new Date(ms).toISOString().slice(0, 10);
+  if (!Number.isFinite(end) || iso(end) !== ending) return null;
+  // UTC here is used only for calendar arithmetic; the selected dates are Pacific.
+  return iso(end - (6 + 7 * period) * dayMs) + ' to ' + iso(end - 7 * period * dayMs) + ' (Pacific Time)';
+}
+
+function inputBinding(data, period, window) {
+  return JSON.stringify([window, ...inputKeys.map(key => data[key + '-' + period] ?? null)]);
+}
 
 function loadState() {
   try {
@@ -45,6 +62,11 @@ function visitorCount(value) {
 }
 
 function profitSummary(data, period) {
+  const window = periodWindow(data.weekEnding, period);
+  if (!window) return 'Unavailable: choose a valid reporting week.';
+  if (data['periodBinding-' + period] !== inputBinding(data, period, window)) {
+    return 'Unavailable: reconcile and bind the figures to this period.';
+  }
   const value = key => data[key + '-' + period];
   const revenue = usdCents(value('Gross recognized revenue USD'));
   const expenses = costs.map(key => usdCents(value(key)));
@@ -77,14 +99,35 @@ keys.forEach(key => {
     inp.min = '0';
     inp.step = key.endsWith(' USD') ? '0.01' : '1';
     inp.placeholder = 'Not verified';
-    inp.setAttribute('aria-label', label.textContent + (i === 0 ? ', previous 7 days' : ', prior week'));
+    inp.setAttribute('aria-label', label.textContent + (i === 0 ? ', selected week' : ', comparison week'));
     inp.value = state[key + '-' + i] ?? '';
-    inp.oninput = () => { state[key + '-' + i] = inp.value; save(); };
+    inp.oninput = () => {
+      state[key + '-' + i] = inp.value;
+      if (inputKeys.includes(key)) delete state['periodBinding-' + i];
+      save();
+    };
     td.append(inp);
     tr.append(td);
   }
   tbody.append(tr);
 });
+const weekEnding = document.getElementById('week-ending');
+weekEnding.value = state.weekEnding ?? '';
+weekEnding.oninput = () => {
+  if (state.weekEnding !== weekEnding.value) {
+    state.weekEnding = weekEnding.value;
+    delete state['periodBinding-0'];
+    delete state['periodBinding-1'];
+  }
+  save();
+};
+for (let i = 0; i < 2; i++) {
+  document.getElementById('bind-' + i).onclick = () => {
+    const window = periodWindow(state.weekEnding, i);
+    if (window) state['periodBinding-' + i] = inputBinding(state, i, window);
+    save();
+  };
+}
 document.getElementById('target').value = state.target ?? 1;
 document.getElementById('target').oninput = event => {
   state.target = event.target.value;
@@ -92,6 +135,11 @@ document.getElementById('target').oninput = event => {
 };
 function save() {
   try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* Storage may be disabled. */ }
+  for (let i = 0; i < 2; i++) {
+    const window = periodWindow(state.weekEnding, i);
+    document.getElementById('window-' + i).textContent = window ?? 'Choose dates below';
+    document.getElementById('bind-' + i).disabled = !window;
+  }
   document.getElementById('profit').textContent = profitSummary(state, 0);
   document.getElementById('prior').textContent = profitSummary(state, 1);
 }
