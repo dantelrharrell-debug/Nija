@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -128,3 +129,30 @@ class TreasuryEndpointTests(unittest.TestCase):
                 after = client.get("/api/treasury", auth=auth)
                 self.assertEqual(after.status_code, 503)
                 self.assertFalse(after.json["execution_authorized"])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(signal, "SIGALRM"), "requires a POSIX FIFO")
+    def test_misconfigured_pipe_fails_closed_without_blocking(self):
+        def fail_if_blocked(_signal, _frame):
+            raise AssertionError("Treasury blocked opening its configured evidence path")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "evidence.pipe")
+            os.mkfifo(path)
+            env = {
+                "NIJA_OWNER_BUSINESS_PASSWORD": "synthetic-business-password",
+                "NIJA_OWNER_PERSONAL_PASSWORD": "synthetic-personal-password",
+                "NIJA_TREASURY_EVIDENCE_FILE": path,
+                "NIJA_TREASURY_OWNER_ID": "synthetic-owner",
+            }
+            with patch.dict(os.environ, env, clear=True):
+                previous = signal.signal(signal.SIGALRM, fail_if_blocked)
+                try:
+                    signal.alarm(2)
+                    auth = ("dante.harrell@nijaaitrading.com", env["NIJA_OWNER_BUSINESS_PASSWORD"])
+                    response = app.test_client().get("/api/treasury", auth=auth)
+                finally:
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, previous)
+                self.assertEqual(response.status_code, 503)
+                self.assertFalse(response.json["execution_authorized"])
+                self.assertNotIn("evidence_expires_at", response.json)

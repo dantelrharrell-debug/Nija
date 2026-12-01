@@ -2,6 +2,7 @@
 import hmac
 import os
 import json
+import stat
 from datetime import datetime, timedelta, timezone
 from flask import jsonify
 
@@ -62,11 +63,17 @@ def treasury():
     if not path or not owner_id:
         return jsonify(blocked), 503
     try:
-        with open(path, encoding="utf-8") as source:
+        # Reject special files on the opened descriptor before reading evidence.
+        def open_without_blocking(filename, flags):
+            return os.open(filename, flags | getattr(os, "O_NONBLOCK", 0))
+
+        with open(path, "rb", opener=open_without_blocking) as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                return jsonify(blocked), 503
             raw = source.read(65537)
         if len(raw) > 65536:
             return jsonify(blocked), 503
-        records = json.loads(raw)
+        records = json.loads(raw.decode("utf-8"))
         if type(records) is not list:
             return jsonify(blocked), 503
         for record in records:
