@@ -134,6 +134,29 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(writer_blocked, [True])
         self.assertEqual(report["lead_database"]["crm_state_counts"]["needs_review"], 1)
 
+    def test_latest_receipt_accepts_canonical_utc_milliseconds(self):
+        self.populate()
+        with db_transaction(self.lead) as db:
+            db.execute("UPDATE website_leads SET received_at=? WHERE event_key='c'",
+                       ("2026-10-20T12:00:00.125Z",))
+        self.assertEqual(self.audit()["lead_database"]["last_received_at"],
+                         "2026-10-20T12:00:00.125Z")
+
+    def test_invalid_latest_receipt_is_unavailable_without_echo_or_fallback(self):
+        self.populate()
+        for invalid in ("z-private@example.invalid", "9999-02-30T12:00:00Z",
+                        "9999-02-28T12:00:00Z\nprivate-marker", b"synthetic-private"):
+            with self.subTest(invalid=invalid):
+                with db_transaction(self.lead) as db:
+                    db.execute("UPDATE website_leads SET received_at=? WHERE event_key='c'",
+                               (invalid,))
+                before = self.lead.read_bytes()
+                report = self.audit()
+                self.assertIsNone(report["lead_database"]["last_received_at"])
+                self.assertEqual(report["lead_database"]["lead_events"], 3)
+                self.assertNotIn("private", json.dumps(report))
+                self.assertEqual(self.lead.read_bytes(), before)
+
     def test_missing_databases_not_created(self):
         report = self.audit()
         self.assertEqual(report["lead_database"]["status"], "missing")
