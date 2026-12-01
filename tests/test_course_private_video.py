@@ -129,6 +129,10 @@ def test_sealed_sandbox_playback_checks_each_seek_and_releases_stream_slot(conte
         with client.get(LESSON, base_url=BASE) as busy:
             assert busy.status_code == 503
             assert busy.headers["Retry-After"] == "1"
+        # An invalid seek must not compete for the one immutable snapshot slot.
+        with client.get(LESSON, base_url=BASE, headers={"Range": f"bytes={len(payload)}-"}) as invalid:
+            assert invalid.status_code == 416
+            assert invalid.headers["Content-Range"] == f"bytes */{len(payload)}"
         # Replacing the staged bytes cannot change the already sealed response.
         replacement = root / "replacement.mp4"
         replacement.write_bytes(b"x" * len(payload))

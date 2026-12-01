@@ -15,6 +15,8 @@ from pathlib import Path
 from threading import BoundedSemaphore
 
 from flask import Response, request
+from werkzeug.exceptions import RequestedRangeNotSatisfiable
+from werkzeug.http import parse_range_header
 from werkzeug.wsgi import wrap_file
 
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}\Z")
@@ -227,11 +229,18 @@ def _file_response(media, entry, *, direct_passthrough=True):
 
 
 def video_response(root, entry):
-    from course_video_object import ObjectSource, _temporarily_unavailable
+    from course_video_object import ObjectSource, _temporarily_unavailable, video_range_header
 
     if isinstance(root, ObjectSource):
         return root.response(entry)
     if isinstance(root, SealedDiskSource):
+        # Invalid seeks must not copy a snapshot or compete with a valid stream.
+        size = entry["size_bytes"]
+        value = video_range_header(size)
+        if value is not None:
+            parsed = parse_range_header(value)
+            if parsed is None or parsed.range_for_length(size) is None:
+                raise RequestedRangeNotSatisfiable(size)
         if not _STAGED_SLOT.acquire(blocking=False):
             return _temporarily_unavailable()
         with ExitStack() as stack:
