@@ -77,6 +77,12 @@ def treasury():
         result = plan_from_evidence(records, now=now, owner_id=owner_id)
         if result["status"] == "planning_only":
             expires = min(record["observed_at"] for record in records) + timedelta(hours=24)
+            # Monthly outflow is valid only for the latest completed UTC month.
+            # Do not let cached planning results retain it after that period rolls over.
+            if any(record["category"] == "monthly_operating_cash_outflow" for record in records):
+                month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+                next_month = (month_start + timedelta(days=32)).replace(day=1)
+                expires = min(expires, next_month)
             checked = datetime.now(timezone.utc)
             if expires <= checked:
                 return jsonify(blocked), 503
