@@ -4,6 +4,6 @@ gunicorn==23.0.0
 cryptography==50.0.0
 requests==2.33.0
 SQLAlchemy==2.0.25
-psycopg2-binary==2.9.9
+psycopg2-binary==2.9.13
 stripe==7.11.0
 setuptools==84.1.0

@@ -122,7 +122,7 @@ alpaca-py==0.36.0
 
 # PostgreSQL ORM and Database
 sqlalchemy==2.0.25
-psycopg2-binary==2.9.9
+psycopg2-binary==2.9.13
 alembic==1.13.1
 
 # Redis caching
