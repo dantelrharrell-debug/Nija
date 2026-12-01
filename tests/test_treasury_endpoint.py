@@ -79,3 +79,52 @@ class TreasuryEndpointTests(unittest.TestCase):
                 with open(path, "w", encoding="utf-8") as stream:
                     stream.write("invalid")
                 self.assertEqual(client.get("/api/treasury", auth=auth).status_code, 503)
+
+    def test_monthly_outflow_expires_at_calendar_rollover(self):
+        now = datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc)
+        rollover = datetime(2027, 1, 1, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "evidence.json")
+            env = {
+                "NIJA_OWNER_BUSINESS_PASSWORD": "synthetic-business-password",
+                "NIJA_OWNER_PERSONAL_PASSWORD": "synthetic-personal-password",
+                "NIJA_TREASURY_EVIDENCE_FILE": path,
+                "NIJA_TREASURY_OWNER_ID": "synthetic-owner",
+            }
+            records = [
+                dict(category=category, reference=str(index), owner_id="synthetic-owner",
+                     currency="USD", reconciled=True, observed_at=now.isoformat(),
+                     amount_cents=10000 if index == 0 else 1000)
+                for index, category in enumerate(REQUIRED)
+            ]
+            outflow = dict(category="monthly_operating_cash_outflow", reference="outflow",
+                           owner_id="synthetic-owner", currency="USD", reconciled=True,
+                           observed_at=now.isoformat(), amount_cents=1000, period="2026-11")
+            with patch.dict(os.environ, env, clear=True), patch(
+                    "revenue_command_center.app.datetime", wraps=datetime) as clock:
+                client = app.test_client()
+                auth = ("dante.harrell@nijaaitrading.com", env["NIJA_OWNER_BUSINESS_PASSWORD"])
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(records, stream)
+                clock.now.return_value = now
+                without_outflow = client.get("/api/treasury", auth=auth)
+                self.assertEqual(without_outflow.status_code, 200)
+                self.assertEqual(datetime.fromisoformat(without_outflow.json["evidence_expires_at"]),
+                                 now + timedelta(hours=24))
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(records + [outflow], stream)
+                before = client.get("/api/treasury", auth=auth)
+                self.assertEqual(before.status_code, 200)
+                self.assertEqual(before.json["operating_runway_days"], 210)
+                self.assertEqual(datetime.fromisoformat(before.json["evidence_expires_at"]), rollover)
+                clock.now.side_effect = [now, rollover]
+                crossing = client.get("/api/treasury", auth=auth)
+                self.assertEqual(crossing.status_code, 503)
+                self.assertIsNone(crossing.json["operating_runway_days"])
+                self.assertNotIn("evidence_expires_at", crossing.json)
+                self.assertFalse(crossing.json["execution_authorized"])
+                clock.now.side_effect = None
+                clock.now.return_value = rollover
+                after = client.get("/api/treasury", auth=auth)
+                self.assertEqual(after.status_code, 503)
+                self.assertFalse(after.json["execution_authorized"])
