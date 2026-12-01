@@ -78,7 +78,9 @@ references, USD, reconciliation and a maximum 24-hour age; evidence provenance,
 completeness and non-overlap still require independent finance verification.
 Missing required balances return an unverified response. Optional `restricted_cash`
 and `monthly_operating_cash_outflow` records use the same schema and validation;
-if absent, their values and the dependent runway are `null`, not zero. Restricted
+if absent, their values and the dependent runway are `null`, not zero. Monthly
+outflow must additionally specify `period: YYYY-MM` for the latest completed UTC
+calendar month; stale or partial periods make the evidence unverified. Restricted
 cash must not be included in `unrestricted_cash`. The latter excludes customer
 funds and other funds NIJA cannot freely use.
 
@@ -90,7 +92,7 @@ shows any deficit. It is **not** a legal determination of distributable cash.
 Runway is a rough 30-day-month estimate, rounded down to whole days: unrestricted
 cash less taxes, other liabilities and committed spending, floored at zero, divided
 by the reconciled monthly operating cash outflow. A missing or zero outflow yields
-`null`. Finance must use a consistent, representative cash-flow period and avoid
+`null`. Finance must assess whether that month is representative and avoid
 counting obligations both in that outflow and in the deducted balances; assess
 timing and reserves separately. This estimate is not a solvency forecast.
 

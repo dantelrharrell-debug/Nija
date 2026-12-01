@@ -52,6 +52,19 @@ class TreasuryEndpointTests(unittest.TestCase):
                 extended = client.get("/api/treasury", auth=auth)
                 self.assertEqual(extended.json["balances_cents"]["restricted_cash"], 50000)
                 self.assertEqual(extended.json["surplus_cents"], 6000)
+                now = datetime.now(timezone.utc)
+                period = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+                records.append(dict(category="monthly_operating_cash_outflow", reference="outflow",
+                                    owner_id="synthetic-owner", currency="USD", reconciled=True,
+                                    observed_at=now.isoformat(), amount_cents=1000, period=period))
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(records, stream)
+                self.assertEqual(client.get("/api/treasury", auth=auth).json["operating_runway_days"], 210)
+                records[-1]["period"] = "2020-01"
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(records, stream)
+                self.assertEqual(client.get("/api/treasury", auth=auth).status_code, 503)
+                records[-1]["period"] = period
                 denied = client.get("/api/treasury")
                 self.assertEqual(denied.status_code, 401)
                 self.assertNotIn("evidence_expires_at", denied.get_data(as_text=True))
