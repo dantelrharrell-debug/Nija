@@ -14,6 +14,7 @@ const valid = {
 async function setup(page) {
   let reply = {json: valid};
   await page.clock.install({time: checked});
+  await page.route('**/*', route => route.abort());
   await page.route(origin + '/', route => route.fulfill({contentType:'text/html',body:html}));
   await page.route(origin + '/api/treasury', route => route.fulfill(reply));
   await page.goto(origin + '/');
