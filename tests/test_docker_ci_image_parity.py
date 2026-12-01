@@ -36,6 +36,21 @@ class DockerCiImageParityTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(image_default(path), expected)
 
+    def test_trading_git_is_build_only_and_runtime_keeps_redis_cli(self) -> None:
+        source = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        metadata, runtime = source.split("FROM ${PYTHON_BASE}\n", 1)
+        self.assertIn("FROM ${PYTHON_BASE} AS release-metadata", metadata)
+        self.assertIn("RUN ./inject_git_metadata.sh", metadata)
+        self.assertNotIn("./inject_git_metadata.sh", runtime)
+        self.assertNotRegex(runtime, r"apt-get install[^&\n]*\bgit\b")
+        self.assertRegex(runtime, r"apt-get install[^&\n]*\bredis-tools\b")
+        self.assertIn("! command -v git", runtime)
+        outputs = re.findall(r"(?m)^COPY --from=release-metadata (\S+) (\S+)$", runtime)
+        self.assertEqual(outputs, [
+            ("/app/.env.build", "/app/.env.build"),
+            ("/app/bot/version_info.py", "/app/bot/version_info.py"),
+        ])
+
     def test_secondary_runtime_keeps_exactly_one_global_packaging_guard(self) -> None:
         for path in DOCKERFILES[1:]:
             with self.subTest(path=path):
@@ -71,7 +86,7 @@ class DockerCiImageParityTests(unittest.TestCase):
                 runtime = (ROOT / path).read_text(encoding="utf-8").split(
                     "FROM ${PYTHON_BASE}\n", 1,
                 )[1]
-                self.assertNotRegex(runtime, r"apt-get install[^\n]*\blibpq5\b")
+                self.assertNotRegex(runtime, r"apt-get install[^&\n]*\blibpq5\b")
                 self.assertIn("|libpq5)", runtime)
                 self.assertIn('RUN /opt/venv/bin/python -I -c "import psycopg2"', runtime)
 
