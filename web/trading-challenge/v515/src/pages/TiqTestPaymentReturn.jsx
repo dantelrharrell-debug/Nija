@@ -1,7 +1,8 @@
 import React,{useEffect,useState} from "react";
+import {flushSync} from "react-dom";
 import {Link,useLocation} from "react-router";
 import TiqReport from "../components/TiqReport.jsx";
-import {loadTiqTestReturn,testReturnPreviewEnabled} from "../lib/tiqTestPaymentReturn.mjs";
+import {testReturnPreviewEnabled,watchTiqTestReturn} from "../lib/tiqTestPaymentReturn.mjs";
 
 const messages={
   loading:"Checking your test payment…",
@@ -14,17 +15,22 @@ const messages={
 
 export default function TiqTestPaymentReturn(){
   const {search}=useLocation();
+  return <TiqTestPaymentReturnView key={search} search={search}/>;
+}
+
+function TiqTestPaymentReturnView({search}){
   const [result,setResult]=useState({state:"loading"});
   const [attempt,setAttempt]=useState(0);
   const enabled=testReturnPreviewEnabled(import.meta.env.VITE_TIQ72_TEST_RETURN_ENABLED,window.location.hostname);
+  const closed=result.state==="closed";
   useEffect(()=>{
-    if(!enabled)return;
-    const controller=new AbortController();
-    let current=true;
-    setResult({state:"loading"});
-    loadTiqTestReturn(search,{signal:controller.signal}).then(data=>{if(current)setResult(data);});
-    return ()=>{current=false;controller.abort();};
-  },[enabled,search,attempt]);
+    if(!enabled||closed)return;
+    return watchTiqTestReturn(search,{
+      page:window,visibility:document,publish:setResult,
+      // Remove the private report before the browser can freeze the page.
+      conceal:next=>flushSync(()=>setResult(next))
+    });
+  },[enabled,closed,search,attempt]);
   return <main className="tiq-card">
     <h1>Trading IQ report</h1>
     {!enabled?<p>Online report retrieval is not available here yet.</p>:<>
