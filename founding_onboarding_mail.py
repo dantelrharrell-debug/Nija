@@ -254,20 +254,20 @@ class InvitationOutbox:
     def due_keys(self, *, now=None, limit=25, recipients=None):
         """Get due queued/retry entries for a scheduled trusted worker."""
         now = int(time.time()) if now is None else int(now)
-        params = [now]
-        recipient_filter = ""
+        recipient_filter = None
         if recipients is not None:
             recipients = sorted(set(recipients))
             if not recipients:
                 return []
-            recipient_filter = " AND recipient IN (" + ",".join("?" for _ in recipients) + ")"
-            params.extend(recipients)
-        params.append(max(1, min(int(limit), 100)))
+            recipient_filter = json.dumps(recipients)
+        limit = max(1, min(int(limit), 100))
         with self.connect() as db:
             rows = db.execute(
-                "SELECT key FROM onboarding_mail WHERE status IN ('queued','retry','sending') "
-                "AND retry_at<=?" + recipient_filter + " ORDER BY retry_at,key LIMIT ?",
-                params,
+                """SELECT key FROM onboarding_mail WHERE status IN ('queued','retry','sending')
+                   AND retry_at <= :now
+                   AND (:recipients IS NULL OR recipient IN (SELECT value FROM json_each(:recipients)))
+                   ORDER BY retry_at, key LIMIT :limit""",
+                {"now": now, "recipients": recipient_filter, "limit": limit},
             ).fetchall()
         return [row[0] for row in rows]
 
