@@ -183,9 +183,13 @@ class PortalStore:
             condition = ((self.asset_chunks.c.bundle_sha256 == digest)
                          & (self.asset_chunks.c.part_index == index))
             with self.engine.begin() as conn:
-                previous = conn.execute(select(self.asset_chunks.c.part_sha256).where(
-                    condition)).scalar_one_or_none()
-                if previous == part_hash:
+                # The stored digest alone cannot detect corrupted data on a retry.
+                # Compare on the database side; never pull an unbounded corrupt blob.
+                previous = conn.execute(select(
+                    self.asset_chunks.c.part_sha256,
+                    (self.asset_chunks.c.data == part).label("bytes_match"),
+                ).where(condition)).one_or_none()
+                if previous is not None and previous.part_sha256 == part_hash and previous.bytes_match:
                     continue
                 values = {"data": part, "part_sha256": part_hash}
                 if previous is None:
