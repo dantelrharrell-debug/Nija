@@ -431,6 +431,13 @@ def _valid_paid(sid):
     return ledger.get(sid)
 
 
+def _matches_verified_recipient(verified, requested):
+    # A durable queue or recovery lookup can predate an authoritative update.
+    # A claim grants access, so do not send it to a stale or unverified address.
+    recipient = verified.get("customer_email") if verified else None
+    return isinstance(recipient, str) and bool(recipient) and recipient == requested
+
+
 def _signer():
     from itsdangerous import URLSafeTimedSerializer
     secret = os.getenv("NIJA_COURSE_SESSION_SECRET", "")
@@ -515,12 +522,16 @@ def _dispatch_one(sid, email):
     store = current_app.config["COURSE_PORTAL_STORE"]
     if not _email_ready(current_app) or not store.mark_sending(sid):
         return
-    if not _valid_paid(sid):
+    verified = _valid_paid(sid)
+    if not verified:
         store.mark_mail(sid, "error", error="payment_not_verified")
+        return
+    if not _matches_verified_recipient(verified, email):
+        store.mark_mail(sid, "error", error="recipient_not_verified")
         return
     try:
         token = store.mint_initial(sid)
-        provider_id = _email_access(email, sid, token, delivery=True)
+        provider_id = _email_access(verified["customer_email"], sid, token, delivery=True)
         if not provider_id:
             raise RuntimeError("provider_message_id_missing")
         store.mark_mail(sid, "sent", provider_id=provider_id)
@@ -569,10 +580,11 @@ def register_course_portal(app, billing_store):
                 ).limit(5)).all()
             for r in found:
                 sid = r[0]
-                if _valid_paid(sid):
+                verified = _valid_paid(sid)
+                if _matches_verified_recipient(verified, email):
                     try:
                         token = store.mint(sid)
-                        _email_access(email, sid, token)
+                        _email_access(verified["customer_email"], sid, token)
                     except Exception:
                         log.exception("Course recovery email failed")
                     break
