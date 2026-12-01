@@ -36,7 +36,7 @@ def test_clean_complete_report_passes(tmp_path, requirements):
     assert checker.check_report(report(tmp_path, data), 0, requirements) == 0
 
 
-@pytest.mark.parametrize("status", [1, 2, 42, 183])
+@pytest.mark.parametrize("status", [1, 2, 42, 124, 137, 183])
 def test_scanner_exit_is_preserved(tmp_path, requirements, status):
     path = report(tmp_path, [row(), row("other", "4.0")])
     assert checker.check_report(path, status, requirements) == status
@@ -94,6 +94,12 @@ def test_unsupported_requirement_contract_denies(tmp_path, requirements, content
     assert checker.check_report(report(tmp_path, [row()]), 0, requirements) == 2
 
 
+def test_timeout_preserves_failure_with_partial_report(tmp_path, requirements):
+    path = tmp_path / "report.json"
+    path.write_text('[{"dependency":"example-package"')
+    assert checker.check_report(path, 124, requirements) == 124
+
+
 def test_missing_truncated_and_duplicate_json_keys_deny(tmp_path, requirements):
     path = tmp_path / "missing.json"
     assert checker.check_report(path, 0, requirements) == 2
@@ -121,6 +127,7 @@ def test_workflow_preserves_status_and_requires_coverage():
     assert job["strategy"]["max-parallel"] == 1
     assert step["env"]["GUARDDOG_PARALLELISM"] == "1"
     assert "guarddog==3.2.0" in step["run"]
+    assert "timeout --kill-after=30s 45m" in step["run"]
     assert 'else\n  guarddog_status=$?\nfi' in step["run"]
     assert 'guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"' in step["run"]
     assert "--no-sandbox" not in step["run"]
