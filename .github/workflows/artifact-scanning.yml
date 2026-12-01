@@ -221,6 +221,20 @@ jobs:
         )
         PYTHON
 
+    - name: Generate CycloneDX SBOM for the scanned image
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+      env:
+        SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+      run: |
+        set -euo pipefail
+        [[ "$SCAN_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+        trivy image --image-src docker --format cyclonedx \
+          --output container-sbom.cdx.json "$SCAN_IMAGE_ID"
+        jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' \
+          container-sbom.cdx.json >/dev/null
+        read -r sbom_digest _ < <(sha256sum container-sbom.cdx.json)
+        printf 'cyclonedx_sbom_sha256=%s\n' "$sbom_digest" >> container-scan-target.txt
+
     - name: Retain raw container scan evidence
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       if: ${{ always() && steps.scan-target.outcome == 'success' }}
@@ -228,6 +242,7 @@ jobs:
         name: container-scan-${{ matrix.dockerfile }}
         path: |
           container-scan-target.txt
+          container-sbom.cdx.json
           trading-pip-install-artifacts.json
           trivy-results-${{ matrix.dockerfile }}.sarif
           ${{ steps.grype-scan.outputs.sarif }}
