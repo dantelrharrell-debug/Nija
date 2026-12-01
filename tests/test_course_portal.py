@@ -11,6 +11,75 @@ from sqlalchemy import create_engine
 from course_portal import PortalStore, validate_bundle
 
 
+def test_recovery_requires_the_recipient_reverified_for_the_purchase(tmp_path, monkeypatch):
+    from flask import Flask
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from sqlalchemy import func, select
+    from course_fulfillment import CourseLedger
+    import course_portal as portal
+
+    current = "current@example.invalid"
+    prior = "prior@example.invalid"
+    sid = "cs_test_recipient_recovery"
+    engine = create_engine(f"sqlite:///{tmp_path / 'course.db'}")
+    ledger = CourseLedger(engine)
+    ledger.upsert(sid, prior, None, None, "paid", True)
+    app = Flask(__name__)
+    app.config["COURSE_LEDGER"] = ledger
+    store = portal.register_course_portal(app, SimpleNamespace(engine=engine))
+    client = app.test_client()
+
+    def reverify(session_id):
+        assert session_id == sid
+        ledger.upsert(sid, current, None, None, "paid", True)
+        return ledger.get(sid)
+
+    send = Mock(return_value="offline-provider-fixture")
+    monkeypatch.setattr(portal, "_email_ready", lambda app: True)
+    monkeypatch.setattr(portal, "_valid_paid", reverify)
+    monkeypatch.setattr(portal, "_email_access", send)
+    rejected = client.post("/course-portal/recover", data={"email": prior})
+    assert rejected.status_code == 202
+    assert not send.called
+    with engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(store.tokens)) == 0
+    allowed = client.post("/course-portal/recover", data={"email": current})
+    assert allowed.status_code == 202 and allowed.data == rejected.data
+    assert send.call_count == 1 and send.call_args.args[:2] == (current, sid)
+    with engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(store.tokens)) == 1
+
+
+@pytest.mark.parametrize("recipient", ["stale@example.invalid", None, "current@example.invalid"])
+def test_initial_delivery_requires_reverified_recipient(monkeypatch, recipient):
+    from flask import Flask
+    from unittest.mock import Mock
+    import course_portal as portal
+
+    current = "current@example.invalid"
+    sid = "cs_test_recipient_delivery"
+    app = Flask(__name__)
+    store = Mock()
+    store.mark_sending.return_value = True
+    store.mint_initial.return_value = "local-claim-fixture"
+    app.config["COURSE_PORTAL_STORE"] = store
+    monkeypatch.setattr(portal, "_email_ready", lambda app: True)
+    monkeypatch.setattr(portal, "_valid_paid", lambda sid: {"customer_email": recipient})
+    send = Mock(return_value="offline-provider-fixture")
+    monkeypatch.setattr(portal, "_email_access", send)
+    with app.app_context():
+        portal._dispatch_one(sid, current)
+    if recipient != current:
+        assert not store.mint_initial.called
+        assert not send.called
+        store.mark_mail.assert_called_once_with(sid, "error", error="recipient_not_verified")
+    else:
+        store.mint_initial.assert_called_once_with(sid)
+        send.assert_called_once_with(current, sid, "local-claim-fixture", delivery=True)
+        store.mark_mail.assert_called_once_with(sid, "sent", provider_id="offline-provider-fixture")
+
+
 def test_course_routes_do_not_grant_anonymous_access(tmp_path, monkeypatch):
     import billing_service as billing
     from billing_service_store import BillingServiceStore
