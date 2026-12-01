@@ -47,6 +47,24 @@ class DockerCiImageParityTests(unittest.TestCase):
                 self.assertIn("jaraco.context-5.3.0.dist-info/METADATA", source)
                 self.assertIn("wheel-0.45.1.dist-info/METADATA", source)
 
+    def test_notebook_dependencies_are_opt_in(self) -> None:
+        def pins(path: str) -> set[str]:
+            return set(re.findall(
+                r"(?m)^([a-zA-Z0-9_.-]+)(?:\[[^]]+\])?==",
+                (ROOT / path).read_text(encoding="utf-8"),
+            ))
+
+        runtime = pins("requirements.txt")
+        notebooks = pins("requirements-notebooks.txt")
+        self.assertTrue({"jupyterlab", "jupyter_server", "ipykernel", "debugpy"} <= notebooks)
+        self.assertFalse(runtime & notebooks)
+        for path in (*DOCKERFILES, "Dockerfile.realtime-dashboard", "render.yaml"):
+            with self.subTest(path=path):
+                self.assertNotIn(
+                    "requirements-notebooks.txt",
+                    (ROOT / path).read_text(encoding="utf-8"),
+                )
+
     def test_security_scan_builds_one_exact_production_base(self) -> None:
         expected = image_default("Dockerfile")
         self.assertEqual(build_overrides(ARTIFACT_SCAN), [expected])
