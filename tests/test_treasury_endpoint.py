@@ -2,7 +2,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from permanent_capital import REQUIRED
@@ -38,6 +38,19 @@ class TreasuryEndpointTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json["surplus_cents"], 6000)
                 self.assertFalse(response.json["execution_authorized"])
+                expiry = datetime.fromisoformat(response.json["evidence_expires_at"])
+                checked = datetime.fromisoformat(response.json["server_checked_at"])
+                self.assertEqual(expiry, min(datetime.fromisoformat(r["observed_at"]) for r in records) + timedelta(hours=24))
+                self.assertGreater(expiry, checked)
+                denied = client.get("/api/treasury")
+                self.assertEqual(denied.status_code, 401)
+                self.assertNotIn("evidence_expires_at", denied.get_data(as_text=True))
+                records[0]["observed_at"] = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(records, stream)
+                stale = client.get("/api/treasury", auth=auth)
+                self.assertEqual(stale.status_code, 503)
+                self.assertNotIn("evidence_expires_at", stale.json)
                 self.assertEqual(response.headers["Cache-Control"], "no-store")
                 self.assertEqual(client.post("/api/treasury", auth=auth).status_code, 405)
                 with open(path, "w", encoding="utf-8") as stream:
