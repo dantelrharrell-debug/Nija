@@ -1,7 +1,7 @@
 """Read-only treasury evidence boundary; not a financial execution interface."""
 from datetime import datetime, timedelta, timezone
 
-from permanent_capital import REQUIRED, capital_plan
+from permanent_capital import OPTIONAL, REQUIRED, capital_plan
 
 
 def plan_from_evidence(records, *, now, owner_id, max_age=timedelta(hours=24)):
@@ -19,7 +19,7 @@ def plan_from_evidence(records, *, now, owner_id, max_age=timedelta(hours=24)):
         or not isinstance(max_age, timedelta)
         or not timedelta(0) < max_age <= timedelta(hours=24)
         or type(records) not in (list, tuple)
-        or len(records) != len(REQUIRED)
+        or not len(REQUIRED) <= len(records) <= len(REQUIRED) + len(OPTIONAL)
     ):
         return blocked
     now = now.astimezone(timezone.utc)
@@ -32,7 +32,7 @@ def plan_from_evidence(records, *, now, owner_id, max_age=timedelta(hours=24)):
         reference = record.get("reference")
         observed = record.get("observed_at")
         if (
-            type(category) is not str or category not in REQUIRED
+            type(category) is not str or category not in REQUIRED + OPTIONAL
             or category in amounts
             or type(reference) is not str or not reference.strip()
             or reference in references

@@ -43,3 +43,30 @@ class TreasuryEvidenceTests(unittest.TestCase):
     def test_missing(self):
         self.records.pop()
         self.assertIsNone(self.plan()["surplus_cents"])
+
+    def test_optional_records_are_validated_and_not_spendable(self):
+        self.records.extend([
+            dict(category="restricted_cash", reference="restricted", owner_id="test-owner",
+                 currency="USD", reconciled=True, observed_at=self.now, amount_cents=50000),
+            dict(category="monthly_operating_cash_outflow", reference="outflow", owner_id="test-owner",
+                 currency="USD", reconciled=True, observed_at=self.now, amount_cents=1000),
+        ])
+        result = self.plan()
+        self.assertEqual(result["surplus_cents"], 6000)
+        self.assertEqual(result["balances_cents"]["restricted_cash"], 50000)
+        self.assertEqual(result["operating_runway_days"], 210)
+        self.records[-1]["observed_at"] = self.now - timedelta(hours=25)
+        self.assertIsNone(self.plan()["surplus_cents"])
+        self.records[-1]["observed_at"] = self.now
+        self.records[-1]["reference"] = "restricted"
+        self.assertIsNone(self.plan()["balances_cents"])
+
+    def test_unrecognized_and_duplicate_optional_categories_are_rejected(self):
+        record = dict(category="restricted_cash", reference="extra", owner_id="test-owner",
+                      currency="USD", reconciled=True, observed_at=self.now, amount_cents=1000)
+        self.records.append(record)
+        self.records.append(dict(record, reference="other"))
+        self.assertIsNone(self.plan()["surplus_cents"])
+        self.records.pop()
+        record["category"] = "unknown"
+        self.assertIsNone(self.plan()["surplus_cents"])
