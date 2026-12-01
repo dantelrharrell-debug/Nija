@@ -1,0 +1,35 @@
+name: Container base comparison
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/container-base-comparison.yml'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        dockerfile: [Dockerfile.dashboard, Dockerfile.api, Dockerfile.gateway, Dockerfile]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve candidate image and build
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: |
+          set -euo pipefail
+          docker pull python:3.11.18-slim-bookworm
+          base="$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.11.18-slim-bookworm)"
+          test -n "$base"
+          echo "Candidate: $base"
+          docker build --pull --build-arg "PYTHON_BASE=$base" -f "$DOCKERFILE" -t nija-candidate:local .
+      - name: Check isolated runtime
+        run: |
+          docker run --rm --network none --entrypoint python nija-candidate:local -I -c 'import os, ssl, sqlite3; assert os.getuid() != 0; print(ssl.OPENSSL_VERSION)'
+      - name: Scan candidate
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro aquasec/trivy:0.69.3 image --exit-code 1 --severity HIGH,CRITICAL nija-candidate:local
