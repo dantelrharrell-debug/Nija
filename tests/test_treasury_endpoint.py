@@ -37,11 +37,34 @@ class TreasuryEndpointTests(unittest.TestCase):
                 response = client.get("/api/treasury", auth=auth)
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json["surplus_cents"], 6000)
+                self.assertIsNone(response.json["balances_cents"]["restricted_cash"])
+                self.assertIsNone(response.json["operating_runway_days"])
                 self.assertFalse(response.json["execution_authorized"])
                 expiry = datetime.fromisoformat(response.json["evidence_expires_at"])
                 checked = datetime.fromisoformat(response.json["server_checked_at"])
                 self.assertEqual(expiry, min(datetime.fromisoformat(r["observed_at"]) for r in records) + timedelta(hours=24))
                 self.assertGreater(expiry, checked)
+                records.append(dict(category="restricted_cash", reference="restricted",
+                                    owner_id="synthetic-owner", currency="USD", reconciled=True,
+                                    observed_at=datetime.now(timezone.utc).isoformat(), amount_cents=50000))
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(records, stream)
+                extended = client.get("/api/treasury", auth=auth)
+                self.assertEqual(extended.json["balances_cents"]["restricted_cash"], 50000)
+                self.assertEqual(extended.json["surplus_cents"], 6000)
+                now = datetime.now(timezone.utc)
+                period = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+                records.append(dict(category="monthly_operating_cash_outflow", reference="outflow",
+                                    owner_id="synthetic-owner", currency="USD", reconciled=True,
+                                    observed_at=now.isoformat(), amount_cents=1000, period=period))
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(records, stream)
+                self.assertEqual(client.get("/api/treasury", auth=auth).json["operating_runway_days"], 210)
+                records[-1]["period"] = "2020-01"
+                with open(path, "w", encoding="utf-8") as stream:
+                    json.dump(records, stream)
+                self.assertEqual(client.get("/api/treasury", auth=auth).status_code, 503)
+                records[-1]["period"] = period
                 denied = client.get("/api/treasury")
                 self.assertEqual(denied.status_code, 401)
                 self.assertNotIn("evidence_expires_at", denied.get_data(as_text=True))

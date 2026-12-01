@@ -31,7 +31,23 @@ class PermanentCapitalTests(unittest.TestCase):
         self.snapshot["unrestricted_cash"] = 1
         result = capital_plan(self.snapshot, evidence_verified=True)
         self.assertEqual(result["surplus_cents"], 0)
+        self.assertEqual(result["funding_shortfall_cents"], 49999)
         self.assertEqual(sum(result["allocations_cents"].values()), 0)
+
+    def test_reporting_optional_evidence_and_runway(self):
+        result = capital_plan(self.snapshot, evidence_verified=True)
+        self.assertIsNone(result["balances_cents"]["restricted_cash"])
+        self.assertIsNone(result["operating_runway_days"])
+        self.snapshot.update(restricted_cash=900000, monthly_operating_cash_outflow=10000)
+        result = capital_plan(self.snapshot, evidence_verified=True)
+        self.assertEqual(result["balances_cents"]["tax_obligations"], 10000)
+        self.assertEqual(result["balances_cents"]["restricted_cash"], 900000)
+        self.assertEqual(result["surplus_cents"], 50001)
+        self.assertEqual(result["operating_runway_days"], 210)
+        self.snapshot["monthly_operating_cash_outflow"] = 0
+        self.assertIsNone(capital_plan(self.snapshot, evidence_verified=True)["operating_runway_days"])
+        self.snapshot["restricted_cash"] = True
+        self.assertIsNone(capital_plan(self.snapshot, evidence_verified=True)["balances_cents"])
 
     def test_policy_is_read_only(self):
         from permanent_capital import WEIGHTS
