@@ -42,3 +42,109 @@ The reporting API must return `null` for revenue-per-visitor and revenue-per-qua
 The reporting API reads signed evidence from its configured evidence directory; it is not a provider collector or certification workflow. The Stripe bridge only reconciles an authenticated, already-fetched charge snapshot and a separately verified customer-to-lead mapping. This repository does not provide production collectors for ClickBank, Printful, affiliate settlements, or consent-aware visitor analytics. Do not mark those sources complete based on missing data, estimates, or browser events.
 
 No provider credentials, authorized IONOS site-builder access, durable production evidence location, staging evidence, or deployment approval were available for this change. `/admin/revenue-per-visitor` is a route in the standalone billing service and does not establish that the public IONOS site serves it. Keep the report `UNVERIFIED` until source collectors and source-by-source reconciliation are operational, signed evidence is present, and the actual production deployment and authenticated read-only response have been independently verified.
+
+## Permanent capital: owner review and open gates
+
+This is a review process, not production certification or authorization to transact.
+Keep financial evidence, IP registers, contracts, succession details and review
+records in a restricted owner-controlled store, not in this repository. Follow
+`docs/revenue_command_center_owner_access_gate_20261107.md` before deploying or
+storing sensitive information in the command center. Its browser-entered estimates
+are not the certified website-profit report.
+
+### Revenue inventory and duplicate work
+
+| Stream | Existing work to reuse | Evidence needed before scaling |
+| --- | --- | --- |
+| Trading IQ | README's Trading IQ recovery checkpoint; [#3774](https://github.com/dantelrharrell-debug/Nija/issues/3774), [#3696](https://github.com/dantelrharrell-debug/Nija/issues/3696) | Exact checkout and product, sandbox payment, delivery/entitlement, retries and refunds; reconciled receipts, fees and support costs. |
+| Trading Foundations | README's Foundations checkpoint; [#3696](https://github.com/dantelrharrell-debug/Nija/issues/3696) | Correct checkout and terms, private fulfillment and buyer access, refund/revocation, hosting and delivery costs. |
+| Founding 100 | README's Founding 100 checkpoint; `docs/FOUNDING100_READONLY_CERTIFICATION.md` | New enrollment remains waitlist-only; verify any existing agreements, recurring invoices, entitlement, refunds, service costs and actual collections separately. |
+| Commerce, affiliates and other proceeds | `docs/WEBSITE_PROFIT_SOURCE_COLLECTION.md` and the existing signed reporting pipeline; [#3537](https://github.com/dantelrharrell-debug/Nija/issues/3537) | Source-by-source settlement, fulfillment, refunds, fees and all allocated costs, with transaction-level deduplication. Unavailable sources are not zero. |
+
+These are inventories of work and blockers, not proof that any checkout is live,
+profitable or ready to scale. For every stream, finance should retain evidence of
+the reporting window, actual collections and refunds, fulfillment, fees, attributable
+costs and resulting unit economics. Do not equate trials, orders, clicks or checkout
+starts with collected revenue. Reconcile across providers and to bank records before
+making profitability claims. The prior profit-certification work in #3537 is not a
+substitute for a current, independently verified close.
+
+### Cash and treasury
+
+The existing owner-authenticated `/api/treasury` is a read-only planning interface.
+It accepts only a separately secured, trusted reconciliation file, not browser
+certification. `permanent_capital_evidence.py` checks owner binding, unique source
+references, USD, reconciliation and a maximum 24-hour age; evidence provenance,
+completeness and non-overlap still require independent finance verification.
+Missing required balances return an unverified response. Optional `restricted_cash`
+and `monthly_operating_cash_outflow` records use the same schema and validation;
+if absent, their values and the dependent runway are `null`, not zero. Restricted
+cash must not be included in `unrestricted_cash`. The latter excludes customer
+funds and other funds NIJA cannot freely use.
+
+The report exposes unrestricted cash, taxes, other liabilities, operating reserve
+floor, committed spending and optional restricted cash and monthly operating cash
+outflow in USD cents. Planning surplus is unrestricted cash less the four required
+obligations and reserve amounts, floored at zero; a separate funding shortfall
+shows any deficit. It is **not** a legal determination of distributable cash.
+Runway is a rough 30-day-month estimate, rounded down to whole days: unrestricted
+cash less taxes, other liabilities and committed spending, floored at zero, divided
+by the reconciled monthly operating cash outflow. A missing or zero outflow yields
+`null`. Finance must use a consistent, representative cash-flow period and avoid
+counting obligations both in that outflow and in the deducted balances; assess
+timing and reserves separately. This estimate is not a solvency forecast.
+
+Reconcile opening cash plus actual cash inflows less outflows to closing bank and
+provider balances separately from accounting profit; match transfers between accounts
+and settlements to avoid counting them as revenue. Account for taxes, liabilities,
+restricted/customer funds and essential operating reserves. Unknown or unreconciled
+amounts remain unknown; cash balances do not prove accounting profit.
+
+The existing proposed split of planning surplus is 35% AI R&D, 20% expansion,
+20% additional reserves, 15% long-term assets and 10% owner distributions; rounding
+remainder goes to reserves. It is illustrative only, subject to owner approval,
+solvency assessment and CPA review. The endpoint authorizes no transfers, purchases
+or distributions, and customer funds and essential reserves must never fund
+speculative trading.
+
+### IP, licensing and succession feasibility
+
+- In a private register, identify software, content, trademarks and third-party
+  components, the legal owner, creation dates, contributor/employment assignments,
+  licenses, restrictions and supporting documents. Terms asserting ownership are
+  not proof of chain of title. Record trade secrets by restricted reference, with
+  access and retention controls; do not publish algorithms or confidential materials.
+- Ask counsel to assess trademark searches/registrations, copyright ownership and
+  registrations, and patent eligibility, prior art, timing and disclosure risks.
+  Treat all as unverified until counsel reviews evidence; do not make filings here.
+- For enterprise licensing, APIs, partnerships and recurring contracts, record
+  demand evidence, prospective terms, cost/support economics, data and security
+  obligations, and legal/regulatory review before any launch or subscription.
+  No customer or partner data belongs in the public repository.
+- With an attorney and CPA, compare holding-company and succession options,
+  ownership and tax consequences, continuity, access/key custody, successor
+  authority and recovery procedures. Document risks and alternatives privately.
+  Do not form entities, transfer assets or create trusts without separate approval.
+
+### Weekly owner review
+
+Each week the owner reviews a dated private record with source references, reporting
+periods, reconciliation status, responsible parties, blockers and next review dates:
+
+1. Compare the latest **verified closed calendar month** net profit per certified
+   unique visitor with the $1 target. If evidence, consent or denominators are
+   missing, record UNVERIFIED, not zero or a target achievement. Weekly observations
+   do not replace the month-only certified report.
+2. Review recurring revenue separately from one-time collections: reconciled paid
+   invoices, refunds, cancellations and period/basis; no forecast or trial as cash.
+3. Review cash reconciliation, restricted funds, tax/liability obligations, reserve
+   floor, shortfall and runway with evidence timestamps and missing inputs.
+4. Review stream-level verified margins and unit economics, actual R&D spending and
+   proposed R&D funding separately from approved or paid amounts.
+5. Review the commercial, IP, regulatory, succession and production-access blockers,
+   assigning an owner and due date. Record owner decisions without treating the review
+   itself as authorization for transfers, orders, purchases, filings or activation.
+
+No automatic schedule, collector, production deployment, live trading order, change
+to protected trading configuration, investment purchase, financial transfer, legal
+filing or new paid subscription is authorized by this initiative alone.
