@@ -134,6 +134,11 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_lead_payment_attribution.py -v
 
+      - name: Run read-only treasury regressions
+        run: |
+          python -m unittest discover -s tests -p 'test_permanent_capital*.py' -v
+          python -m unittest discover -s tests -p test_treasury_endpoint.py -v
+
       - name: Require isolated Redis tooling before unittest discovery
         run: |
           if ! command -v redis-server >/dev/null || ! command -v redis-cli >/dev/null; then
