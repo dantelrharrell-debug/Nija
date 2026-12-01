@@ -65,6 +65,16 @@ class DockerCiImageParityTests(unittest.TestCase):
                     (ROOT / path).read_text(encoding="utf-8"),
                 )
 
+    def test_postgres_wheel_is_imported_without_duplicate_os_client(self) -> None:
+        for path in ("Dockerfile.api", "Dockerfile.dashboard"):
+            with self.subTest(path=path):
+                runtime = (ROOT / path).read_text(encoding="utf-8").split(
+                    "FROM ${PYTHON_BASE}\n", 1,
+                )[1]
+                self.assertNotRegex(runtime, r"apt-get install[^\n]*\blibpq5\b")
+                self.assertIn("|libpq5)", runtime)
+                self.assertIn('RUN /opt/venv/bin/python -I -c "import psycopg2"', runtime)
+
     def test_security_scan_builds_one_exact_production_base(self) -> None:
         expected = image_default("Dockerfile")
         self.assertEqual(build_overrides(ARTIFACT_SCAN), [expected])
