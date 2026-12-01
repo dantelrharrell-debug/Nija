@@ -29,3 +29,61 @@ export async function loadTiqTestReturn(search,{request=fetch,signal}={}){
     return {state:"retry"};
   }
 }
+
+/** Keep a protected report out of a hidden or back/forward-cached page. */
+export function watchTiqTestReturn(search,{page,visibility,request,publish,conceal=publish}){
+  let pending=null;
+  let pageAway=false;
+  let disposed=false;
+
+  function cancel(){
+    const previous=pending;
+    pending=null;
+    previous?.abort();
+  }
+
+  function hide(){
+    cancel();
+    conceal({state:"loading"});
+  }
+
+  function recheck(){
+    if(disposed||pageAway||visibility.hidden||pending)return;
+    publish({state:"loading"});
+    const controller=new AbortController();
+    pending=controller;
+    void loadTiqTestReturn(search,{request,signal:controller.signal}).then(result=>{
+      if(disposed||pending!==controller||pageAway||visibility.hidden)return;
+      pending=null;
+      publish(result);
+    });
+  }
+
+  function onVisibility(){
+    if(visibility.hidden)hide();
+    else recheck();
+  }
+
+  function onPageHide(){
+    pageAway=true;
+    hide();
+  }
+
+  function onPageShow(event){
+    const shouldRecheck=pageAway||event.persisted===true;
+    pageAway=false;
+    if(shouldRecheck)recheck();
+  }
+
+  visibility.addEventListener("visibilitychange",onVisibility);
+  page.addEventListener("pagehide",onPageHide);
+  page.addEventListener("pageshow",onPageShow);
+  recheck();
+  return ()=>{
+    disposed=true;
+    visibility.removeEventListener("visibilitychange",onVisibility);
+    page.removeEventListener("pagehide",onPageHide);
+    page.removeEventListener("pageshow",onPageShow);
+    cancel();
+  };
+}
