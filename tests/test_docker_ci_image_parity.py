@@ -36,6 +36,17 @@ class DockerCiImageParityTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(image_default(path), expected)
 
+    def test_secondary_runtime_keeps_exactly_one_global_packaging_guard(self) -> None:
+        for path in DOCKERFILES[1:]:
+            with self.subTest(path=path):
+                source = (ROOT / path).read_text(encoding="utf-8")
+                install = 'RUN /usr/local/bin/python -m pip install '
+                self.assertEqual(source.count(install), 1)
+                self.assertIn('"setuptools==84.1.0"', source)
+                self.assertIn("m.version('setuptools') == '84.1.0'", source)
+                self.assertIn("jaraco.context-5.3.0.dist-info/METADATA", source)
+                self.assertIn("wheel-0.45.1.dist-info/METADATA", source)
+
     def test_security_scan_builds_one_exact_production_base(self) -> None:
         expected = image_default("Dockerfile")
         self.assertEqual(build_overrides(ARTIFACT_SCAN), [expected])
