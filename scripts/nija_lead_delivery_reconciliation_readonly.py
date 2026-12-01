@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 import urllib.parse
 import re
 from pathlib import Path
@@ -21,6 +22,18 @@ LEAD_STATES = frozenset(("synced", "pending", "needs_review"))
 # "uncertain" remains held for reconciliation; the audit never retries it.
 FORWARD_STATES = frozenset(("pending", "sending", "sent", "uncertain"))
 
+
+def _verified_received_at(value: object) -> str | None:
+    """Only expose a valid UTC timestamp, never arbitrary stored text or bytes."""
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z", value
+    ):
+        return None
+    try:
+        datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return None
+    return value
 
 
 def _approved_zapier_catch_hook(raw: str) -> bool:
@@ -94,7 +107,7 @@ def _read_counts(path: Path, *, forwarding: bool) -> dict:
             ).fetchone()
             result = {
                 "status": "read_only_counts", "lead_events": int(events),
-                "unique_emails": int(unique), "last_received_at": latest,
+                "unique_emails": int(unique), "last_received_at": _verified_received_at(latest),
             }
             crm_cols = {row[1] for row in db.execute("PRAGMA table_info(website_lead_crm_sync)")}
             if {"state", "last_error_code"}.issubset(crm_cols):
