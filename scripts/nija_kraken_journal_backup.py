@@ -42,6 +42,10 @@ def _verify_account_journal(archive: Path, *, expected_sha256: str, exercise_res
         manifest = snapshot.verify_snapshot(
             pinned, expected_sha256=expected_sha256, exercise_restore=exercise_restore,
         )
+        if manifest.get("expected_archive_sha256_matched") is not True:
+            raise ValueError("incomplete archive checksum proof")
+        if exercise_restore and manifest.get("isolated_restore_test_verified") is not True:
+            raise ValueError("incomplete isolated restore proof")
         if "submission_journal_sqlite_tables" not in manifest:
             raise ValueError("required submission journal is missing from archive")
         snapshot._unpack_bounded_archive(pinned, stage)

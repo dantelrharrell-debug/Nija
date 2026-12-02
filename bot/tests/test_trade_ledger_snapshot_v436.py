@@ -390,6 +390,32 @@ def test_strict_restore_rejects_malformed_digest_before_archive_check(tmp_path, 
         journal_backup.restore(tmp_path / "unused.tar.gz", expected_sha256=digest)
 
 
+@pytest.mark.parametrize("field", ["expected_archive_sha256_matched", "isolated_restore_test_verified"])
+@pytest.mark.parametrize("replacement", [None, False, 1])
+def test_strict_restore_requires_explicit_integrity_and_restore_proof(tmp_path, monkeypatch, field, replacement):
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    journal = tmp_path / "journal.db"
+    _ledger(source)
+    initialize_journal(journal, "platform:kraken")
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal))
+    report = journal_backup.capture(source, tmp_path / "exports")
+    verify_snapshot = journal_backup.snapshot.verify_snapshot
+
+    def incomplete_proof(*args, **kwargs):
+        result = verify_snapshot(*args, **kwargs)
+        if replacement is None:
+            del result[field]
+        else:
+            result[field] = replacement
+        return result
+
+    monkeypatch.setattr(journal_backup.snapshot, "verify_snapshot", incomplete_proof)
+    with pytest.raises(ValueError, match="incomplete.*proof"):
+        journal_backup.restore(Path(report["archive"]), expected_sha256=report["sha256"])
+
+
 def test_strict_restore_cli_redacts_integrity_failure(tmp_path, monkeypatch, capsys):
     def failed_integrity_check(*args, **kwargs):
         raise RuntimeError("synthetic integrity failure details")
