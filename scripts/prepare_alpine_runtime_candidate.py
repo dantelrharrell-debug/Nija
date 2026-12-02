@@ -60,10 +60,60 @@ RUN set -eu; \\
 """
 
 
+_SQLITE_SETUP = """\
+# Build an explicitly experimental SQLite package on the same supported Alpine.
+FROM ${PYTHON_BASE} AS sqlite-backport-builder
+""" + _apk_setup("bash abuild=3.17.0-r0 build-base readline-dev tcl-dev", "sqlite-build") + """\
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV SOURCE_DATE_EPOCH=1792184152
+COPY --from=nija-candidate-support /sqlite_backport_candidate.py /opt/sqlite_backport_candidate.py
+RUN python -I -S /opt/sqlite_backport_candidate.py acquire --output /opt/nija-sqlite-backport && \\
+    mkdir -p /work/nija-experimental/sqlite && \\
+    cp /opt/nija-sqlite-backport/APKBUILD /work/nija-experimental/sqlite/APKBUILD
+WORKDIR /work/nija-experimental/sqlite
+# No signer is mounted while upstream build/test code runs.
+RUN set -eu; \\
+    ABUILD_CONF=/dev/null ABUILD_USERCONF=/dev/null JOBS=2 \\
+      abuild -F -K -P /opt/nija-sqlite-backport/packages -s /opt/nija-sqlite-backport/sources \\
+        set_source_date validate builddeps clean fetch unpack prepare mkusers build \\
+        2>&1 | tee /opt/nija-sqlite-backport/abuild-compile.log
+RUN set -eu; \\
+    cd src/sqlite-src-3540100; \\
+    ./configure --enable-session --enable-fts5 --disable-readline --with-tcl=/usr/lib \\
+      2>&1 | tee /opt/nija-sqlite-backport/testfixture-configure.log; \\
+    make -j2 testfixture 2>&1 | tee /opt/nija-sqlite-backport/testfixture-build.log; \\
+    for regression in ext/fts5/test/fts5prefix2.test ext/fts5/test/fts5corruptB.test ext/session/sessioncorrupt.test; do \\
+      ./testfixture "$regression" 2>&1 | tee "/opt/nija-sqlite-backport/$(basename "$regression").log"; \\
+    done; \\
+    sha256sum testfixture sqlite3.c > /opt/nija-sqlite-backport/testfixture-sha256.txt
+# This ephemeral CI key authenticates build origin only, never source approval.
+RUN --mount=type=secret,id=nija-sqlite-ci-key,target=/run/secrets/nija-sqlite-ci.rsa,required=true,mode=0400 \\
+    set -eu; \\
+    openssl pkey -in /run/secrets/nija-sqlite-ci.rsa -pubout \\
+      -out /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub; \\
+    export ABUILD_CONF=/dev/null ABUILD_USERCONF=/dev/null JOBS=2 \\
+      PACKAGER_PRIVKEY=/run/secrets/nija-sqlite-ci.rsa \\
+      PACKAGER_PUBKEY=/opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub sigtype=RSA256 \\
+      PACKAGER='NIJA isolated CI experiment; not an Alpine release or independent approval'; \\
+    abuild-sign --installed; \\
+    abuild -F -K -P /opt/nija-sqlite-backport/packages -s /opt/nija-sqlite-backport/sources \\
+      rootpkg index 2>&1 | tee /opt/nija-sqlite-backport/abuild-package.log; \\
+    mkdir /tmp/nija-sqlite-trust; \\
+    cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \\
+    apk --keys-dir /tmp/nija-sqlite-trust verify \\
+      /opt/nija-sqlite-backport/packages/nija-experimental/x86_64/sqlite-libs-3.54.1-r100.apk \\
+      2>&1 | tee /opt/nija-sqlite-backport/apk-signature-verification.log; \\
+    rm -rf /tmp/nija-sqlite-trust
+RUN python -I -S /opt/sqlite_backport_candidate.py package --output /opt/nija-sqlite-backport && \\
+    (cd /opt/nija-sqlite-backport && find . -type f ! -name SHA256SUMS.txt \\
+      -exec sha256sum '{}' ';' > SHA256SUMS.txt)
+
+"""
+
 _BUILD_SETUP = """\
 # Native build tools and compilers exist only in this intermediate stage.
 FROM ${PYTHON_BASE} AS alpine-dependencies
-""" + _apk_setup("build-base linux-headers", "build") + """\
+""" + _apk_setup("build-base linux-headers cargo=1.96.1-r0 libffi-dev openssl-dev pkgconf libpq-dev=18.7-r0", "build") + """\
 RUN python -m venv /opt/nija-build-tools && \\
     printf '%s\\n' \\
       'cmake==3.31.10 --hash=sha256:678fc23db37cc69f01e18eb28790450ecc9401fd2fcd43364cc18f92330c12c2' \\
@@ -78,16 +128,47 @@ RUN python -m venv /opt/nija-build-tools && \\
     ln -s /opt/nija-build-tools/bin/ninja /opt/nija-native-tools/ninja
 ENV PATH="/opt/nija-native-tools:${PATH}"
 ENV CMAKE_BUILD_PARALLEL_LEVEL=2
+ENV CARGO_BUILD_JOBS=2
+ENV OPENSSL_DIR=/usr OPENSSL_NO_VENDOR=1 OPENSSL_STATIC=0
+ENV MATURIN_NO_INSTALL_RUST=1 MATURIN_PEP517_ARGS="--compatibility linux"
 WORKDIR /app
 COPY requirements.txt .
 COPY --from=nija-candidate-support /alpine_runtime_candidate_checks.py /opt/alpine_runtime_candidate_checks.py
+RUN python -I -S /opt/alpine_runtime_candidate_checks.py xgboost-source \\
+      --output /opt/nija-xgboost-backport && \\
+    c++ --version > /opt/nija-xgboost-backport/compiler-version.txt && \\
+    (c++ -std=c++17 -Wall -Wextra -Werror /opt/nija-xgboost-backport/mmap-probe.cc \\
+      -o /tmp/nija-mmap-probe > /opt/nija-xgboost-backport/mmap-compile.log 2>&1 \\
+      || { cat /opt/nija-xgboost-backport/mmap-compile.log; exit 1; }) && \\
+    /tmp/nija-mmap-probe > /opt/nija-xgboost-backport/mmap-probe.json && \\
+    cat /opt/nija-xgboost-backport/mmap-probe.json && \\
+    rm /tmp/nija-mmap-probe && \\
+    (cd /opt/nija-xgboost-backport && find . -type f ! -name SHA256SUMS.txt \\
+      -exec sha256sum '{}' ';' > SHA256SUMS.txt)
 RUN python -I -S /opt/alpine_runtime_candidate_checks.py source-constraints \\
-      --output /opt/nija-source-constraints.txt
+      --output /opt/nija-source-constraints.txt && \\
+    python -I -S /opt/alpine_runtime_candidate_checks.py build-constraints \\
+      --output /opt/nija-build-constraints.txt && \\
+    python -m pip --version > /opt/nija-build-tool-versions.txt && \\
+    rustc --version >> /opt/nija-build-tool-versions.txt && \\
+    cargo --version >> /opt/nija-build-tool-versions.txt && \\
+    pg_config --version >> /opt/nija-build-tool-versions.txt
 """
 
 _BUILD_FINISH = """\
 RUN python -m pip check && \\
     python -I -S /opt/alpine_runtime_candidate_checks.py build && \\
+    crypto_library=$(python -I -S /opt/alpine_runtime_candidate_checks.py cryptography-library) && \\
+    readelf -d "$crypto_library" > /opt/nija-cryptography-linkage.txt && \\
+    grep -Fq 'Shared library: [libssl.so.3]' /opt/nija-cryptography-linkage.txt && \\
+    grep -Fq 'Shared library: [libcrypto.so.3]' /opt/nija-cryptography-linkage.txt && \\
+    psycopg_library=$(python -I -S /opt/alpine_runtime_candidate_checks.py psycopg-library) && \\
+    readelf -d "$psycopg_library" > /opt/nija-psycopg-linkage.txt && \\
+    grep -Fq 'Shared library: [libpq.so.5]' /opt/nija-psycopg-linkage.txt && \\
+    ! grep -Fq 'psycopg2_binary.libs' /opt/nija-psycopg-linkage.txt && \\
+    readelf -d /usr/lib/libpq.so.5 > /opt/nija-libpq-linkage.txt && \\
+    grep -Fq 'Shared library: [libssl.so.3]' /opt/nija-libpq-linkage.txt && \\
+    grep -Fq 'Shared library: [libcrypto.so.3]' /opt/nija-libpq-linkage.txt && \\
     apk info -vv > /opt/nija-build-apk-installed.txt
 
 """
@@ -102,9 +183,29 @@ COPY --from=alpine-dependencies /opt/nija-build-tools-install.json /opt/nija-bui
 COPY --from=alpine-dependencies /opt/nija-build-apk-installed.txt /opt/nija-build-apk-installed.txt
 COPY --from=alpine-dependencies /opt/nija-source-build-verification.json /opt/nija-source-build-verification.json
 COPY --from=alpine-dependencies /opt/nija-source-constraints.txt /opt/nija-source-constraints.txt
+COPY --from=alpine-dependencies /opt/nija-build-constraints.txt /opt/nija-build-constraints.txt
+COPY --from=alpine-dependencies /opt/nija-build-tool-versions.txt /opt/nija-build-tool-versions.txt
+COPY --from=alpine-dependencies /opt/nija-cryptography-linkage.txt /opt/nija-cryptography-linkage.txt
+COPY --from=alpine-dependencies /opt/nija-psycopg-linkage.txt /opt/nija-psycopg-linkage.txt
+COPY --from=alpine-dependencies /opt/nija-libpq-linkage.txt /opt/nija-libpq-linkage.txt
+COPY --from=alpine-dependencies /opt/nija-xgboost-backport /opt/nija-xgboost-backport
 COPY --from=alpine-dependencies /opt/nija-build-apk-evidence /opt/nija-build-apk-evidence
 COPY --from=release-metadata /opt/nija-metadata-apk-evidence /opt/nija-metadata-apk-evidence
 COPY --from=release-metadata /opt/nija-metadata-apk-installed.txt /opt/nija-metadata-apk-installed.txt
+COPY --from=sqlite-backport-builder /opt/nija-sqlite-backport /opt/nija-sqlite-backport
+COPY --from=sqlite-backport-builder /opt/nija-sqlite-build-apk-evidence /opt/nija-sqlite-build-apk-evidence
+COPY --from=sqlite-backport-builder /opt/nija-sqlite-build-apk-installed.txt /opt/nija-sqlite-build-apk-installed.txt
+RUN set -eu; \\
+    mkdir /tmp/nija-sqlite-trust; \\
+    cp /etc/apk/keys/* /tmp/nija-sqlite-trust/; \\
+    cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \\
+    apk --no-network --keys-dir /tmp/nija-sqlite-trust add \\
+      /opt/nija-sqlite-backport/packages/nija-experimental/x86_64/sqlite-libs-3.54.1-r100.apk; \\
+    rm -rf /tmp/nija-sqlite-trust; \\
+    cp /lib/apk/db/installed /opt/nija-runtime-apk-evidence/installed-db; \\
+    apk info -vv > /opt/nija-runtime-apk-installed.txt; \\
+    (cd /opt/nija-runtime-apk-evidence && find . -type f ! -name SHA256SUMS.txt \\
+      -exec sha256sum '{}' ';' > SHA256SUMS.txt)
 """
 
 
@@ -136,20 +237,21 @@ def prepare_candidate(source: str) -> str:
         raise ValueError("expected the existing bounded pinned dependency installer")
     install = install.replace(
         "--report /opt/nija-pip-install.json -r requirements.txt",
-        "--report /opt/nija-pip-install.json -r requirements.txt -c /opt/nija-source-constraints.txt",
+        "--report /opt/nija-pip-install.json -r requirements.txt -c /opt/nija-source-constraints.txt "
+        "--build-constraint /opt/nija-build-constraints.txt",
         1,
     )
     source = before + _DEPENDENCY_COPY + dependency_end + after
     source = _replace_once(
         source, "FROM ${PYTHON_BASE} AS release-metadata",
-        _BUILD_SETUP + install + _BUILD_FINISH + "FROM ${PYTHON_BASE} AS release-metadata",
+        _SQLITE_SETUP + _BUILD_SETUP + install + _BUILD_FINISH + "FROM ${PYTHON_BASE} AS release-metadata",
     )
     source = _replace_once(source, _GIT_SETUP, _apk_setup("bash git", "metadata"))
     source = _replace_once(
         source, _RUNTIME_SETUP,
         "# Preserve redis-cli diagnostics through the signed distribution package.\n"
         "# The bundled Redis server is inventoried and never launched by this candidate.\n"
-        + _apk_setup("bash coreutils findutils grep sed libgcc libstdc++ libgomp redis", "runtime")
+        + _apk_setup("bash coreutils findutils grep sed libgcc libstdc++ libgomp redis libpq=18.7-r0", "runtime")
         + "RUN ! command -v git",
     )
     source = _replace_once(
@@ -196,7 +298,12 @@ def main() -> None:
         "runtime_requirements_changed": False,
         "production_recipe_changed": False,
         "production_deployment_authorized": False,
-        "known_unresolved_evidence": "Alpine 3.24 still publishes SQLite 3.53.4; all scanner gates remain enforced.",
+        "sqlite_candidate": "Original SQLite 3.54.1 rebuilt as experimental signed r100 on Alpine 3.24.",
+        "cryptography_candidate": "Unchanged 50.0.0 source built against signed system OpenSSL; actual linkage must pass.",
+        "psycopg_candidate": "Unchanged 2.9.9 source built against signed libpq 18.7-r0 and its system OpenSSL.",
+        "xgboost_candidate": "2.0.3 with the upstream mmap portability call backport; original and derived hashes retained.",
+        "package_signer_scope": "Ephemeral CI build-origin key; not independent source review or vendor certification.",
+        "known_unresolved_evidence": "Full actual-image compatibility, vulnerability and independent release gates remain enforced.",
     }, indent=2) + "\n", encoding="utf-8")
 
 

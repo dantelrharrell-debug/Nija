@@ -4,13 +4,84 @@ All API results are synthetic fixtures. No live exchange or trading account I/O.
 """
 from __future__ import annotations
 
-import json
+import http.client
+import io
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import unquote
+import urllib.request
 
 import pytest
 
 from scripts import public_market_observer_v428 as observer
+
+
+@pytest.fixture()
+def http_transport(monkeypatch):
+    """Exercise real urllib response/redirect handlers without a socket."""
+    state = {"planned": [], "requests": [], "responses": [], "connections": []}
+
+    class Response(http.client.HTTPResponse):
+        def __init__(self, row):
+            body = row.get("body", b'{"ok": true}')
+            headers = {"Content-Length": str(len(body)), **row.get("headers", {})}
+            wire = (f'HTTP/1.1 {row.get("status", 200)} Synthetic\r\n'
+                    + "".join(f"{key}: {value}\r\n" for key, value in headers.items())
+                    + "\r\n").encode("ascii") + body
+
+            class Socket:
+                def makefile(self, _mode):
+                    return io.BytesIO(wire)
+
+            super().__init__(Socket(), method="GET")
+            self.begin()
+            self.read_sizes = []
+            self.was_closed = False
+            self.read_error = row.get("read_error")
+
+        def read(self, amount=None):
+            self.read_sizes.append(amount)
+            if self.read_error:
+                raise OSError("synthetic response read failure")
+            return super().read(amount)
+
+        def close(self):
+            self.was_closed = True
+            return super().close()
+
+    class Connection:
+        def __init__(self, host, timeout, **options):
+            self.host, self.timeout, self.options = host, timeout, options
+            self.sock = None
+            self.tunnel = None
+            state["connections"].append(self)
+
+        def set_tunnel(self, host, **options):
+            self.tunnel = (host, options)
+
+        def set_debuglevel(self, level):
+            self.debuglevel = level
+
+        def request(self, method, target, body=None, headers=None, **_options):
+            state["requests"].append({
+                "host": self.host, "method": method, "target": target,
+                "body": body, "headers": headers, "timeout": self.timeout,
+            })
+
+        def getresponse(self):
+            assert state["planned"], "unexpected additional HTTP request"
+            response = Response(state["planned"].pop(0))
+            state["responses"].append(response)
+            return response
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", Connection)
+    monkeypatch.setattr(http.client, "HTTPConnection", Connection)
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
+    monkeypatch.setattr(urllib.request, "_opener", None)
+    return state
 
 
 @pytest.fixture()
@@ -93,7 +164,7 @@ def test_all_three_venues_rotate_every_eligible_ticker_without_trading(market_fi
     assert final["venues"]["okx"]["catalog_count"] == 43
     assert all(v["coverage_pct_24h"] == 100.0 for v in final["venues"].values())
     assert any("0/public/Ticker?pair=" in url for url in calls)
-    assert any("api.exchange.coinbase.com" in url for url in calls)
+    assert any(url.startswith(observer.HOSTS["coinbase"] + "/") for url in calls)
     assert any("api/v5/market/tickers?" in url for url in calls)
 
 
@@ -131,30 +202,84 @@ def test_catalog_api_failure_does_not_claim_completed_coverage(monkeypatch):
     assert all(v["errors"] for v in report["venues"].values())
 
 
-def test_only_literal_exchange_public_hosts_and_get_method(monkeypatch):
-    requests = []
-
-    class Response:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_a):
-            return None
-
-        def read(self, _max_bytes):
-            return json.dumps({"ok": True}).encode()
-
-    def fake_urlopen(request, timeout):
-        requests.append(request)
-        assert request.get_method() == "GET"
-        assert not any(k.lower() in ("authorization", "api-key", "api-sign") for k, _ in request.header_items())
-        return Response()
-
-    monkeypatch.setattr(observer, "urlopen", fake_urlopen)
+def test_only_literal_exchange_public_hosts_and_get_method(http_transport):
+    http_transport["planned"].append({})
     assert observer._http_json("https://api.kraken.com/0/public/AssetPairs") == {"ok": True}
-    assert len(requests) == 1
+    assert len(http_transport["requests"]) == 1
+    request = http_transport["requests"][0]
+    assert request["method"] == "GET" and request["body"] is None
+    assert request["host"] == "api.kraken.com"
+    assert request["target"] == "/0/public/AssetPairs"
+    assert not any(k.lower() in ("authorization", "api-key", "api-sign") for k in request["headers"])
+    headers = {key.lower(): value for key, value in request["headers"].items()}
+    assert headers["accept"] == "application/json"
+    assert headers["user-agent"] == "NIJA-PublicMarketObserver/1.0"
+    response = http_transport["responses"][0]
+    assert response.read_sizes == [5_000_001]
+    assert response.was_closed
+    connection = http_transport["connections"][0]
+    assert connection.options.get("context") is None
+    assert connection.options.get("check_hostname") is None
     with pytest.raises(ValueError, match="host_not_allowed"):
         observer._http_json("https://evil.example/orders")
+    assert len(http_transport["requests"]) == 1
+
+
+@pytest.mark.parametrize("status", [300, 301, 302, 303, 304, 305, 307, 308])
+@pytest.mark.parametrize("location", [
+    "https://outside.example/collect", "http://outside.example/collect", "/0/public/Ticker",
+])
+def test_redirects_never_dispatch_a_second_request_or_read_the_body(http_transport, status, location):
+    http_transport["planned"].extend([
+        {"status": status, "headers": {"Location": location}, "body": b"redirect-response"},
+        {},
+    ])
+    with pytest.raises(ValueError, match="public_market_redirect_not_allowed"):
+        observer._http_json("https://api.kraken.com/0/public/AssetPairs")
+    assert len(http_transport["requests"]) == 1
+    response = http_transport["responses"][0]
+    assert response.read_sizes == []
+    assert response.was_closed
+
+
+@pytest.mark.parametrize("status", [400, 403, 429, 500])
+def test_http_error_stream_is_closed_without_reading_its_body(http_transport, status):
+    http_transport["planned"].append({"status": status, "body": b"upstream-error-body"})
+    with pytest.raises(HTTPError) as error:
+        observer._http_json("https://api.kraken.com/0/public/AssetPairs")
+    assert error.value.code == status
+    assert len(http_transport["requests"]) == 1
+    assert http_transport["responses"][0].read_sizes == []
+    assert http_transport["responses"][0].was_closed
+
+
+@pytest.mark.parametrize("timeout,expected", [(0.0, 1.0), (3.0, 3.0), (99.0, 5.0)])
+def test_timeout_bounds_and_default_proxy_route_are_preserved(http_transport, monkeypatch, timeout, expected):
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://proxy.example:8080"})
+    http_transport["planned"].append({})
+    assert observer._http_json("https://api.kraken.com/0/public/AssetPairs", timeout) == {"ok": True}
+    assert http_transport["requests"][0]["timeout"] == expected
+    assert http_transport["connections"][0].host == "proxy.example:8080"
+    assert http_transport["connections"][0].tunnel == ("api.kraken.com", {"headers": {}})
+
+
+@pytest.mark.parametrize("body,error", [
+    (b"x" * 5_000_001, "public_market_payload_too_large"),
+    (b"not-json", None), (b"\xff", None),
+], ids=["oversized", "invalid_json", "invalid_utf8"])
+def test_invalid_or_oversized_payload_is_bounded_and_closed(http_transport, body, error):
+    http_transport["planned"].append({"body": body})
+    with pytest.raises(ValueError, match=error):
+        observer._http_json("https://api.kraken.com/0/public/AssetPairs")
+    assert http_transport["responses"][0].read_sizes == [5_000_001]
+    assert http_transport["responses"][0].was_closed
+
+
+def test_failed_payload_read_closes_the_response(http_transport):
+    http_transport["planned"].append({"read_error": True})
+    with pytest.raises(OSError, match="synthetic response read failure"):
+        observer._http_json("https://api.kraken.com/0/public/AssetPairs")
+    assert http_transport["responses"][0].was_closed
 
 
 def test_render_liveness_config_still_disables_live_heartbeat_orders():

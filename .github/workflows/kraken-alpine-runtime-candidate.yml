@@ -6,7 +6,9 @@ on:
       - '.github/workflows/kraken-alpine-runtime-candidate.yml'
       - 'scripts/prepare_alpine_runtime_candidate.py'
       - 'scripts/alpine_runtime_candidate_checks.py'
+      - 'scripts/sqlite_backport_candidate.py'
       - 'tests/test_alpine_runtime_candidate.py'
+      - 'tests/test_sqlite_backport_candidate.py'
       - 'tests/test_render_container_startup.py'
       - 'Dockerfile'
       - '.dockerignore'
@@ -36,29 +38,31 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/nija-alpine"
           # The production context deliberately omits CI-only helpers. Supply
-          # this one reviewed file through a distinct, otherwise empty context.
+          # these two reviewed helpers through a distinct, otherwise empty context.
           mkdir "$RUNNER_TEMP/nija-alpine-support"
-          test ! -L scripts/alpine_runtime_candidate_checks.py
-          git ls-files --error-unmatch scripts/alpine_runtime_candidate_checks.py >/dev/null
-          git diff --exit-code -- scripts/alpine_runtime_candidate_checks.py
-          cp scripts/alpine_runtime_candidate_checks.py "$RUNNER_TEMP/nija-alpine-support/"
-          cmp scripts/alpine_runtime_candidate_checks.py \
-            "$RUNNER_TEMP/nija-alpine-support/alpine_runtime_candidate_checks.py"
+          for helper in alpine_runtime_candidate_checks.py sqlite_backport_candidate.py; do
+            test ! -L "scripts/$helper"
+            git ls-files --error-unmatch "scripts/$helper" >/dev/null
+            git diff --exit-code -- "scripts/$helper"
+            cp "scripts/$helper" "$RUNNER_TEMP/nija-alpine-support/"
+            cmp "scripts/$helper" "$RUNNER_TEMP/nija-alpine-support/$helper"
+            sha256sum "scripts/$helper" >> "$RUNNER_TEMP/nija-alpine/support-source-sha256.txt"
+          done
           support_count=$(find "$RUNNER_TEMP/nija-alpine-support" -mindepth 1 -maxdepth 1 | wc -l)
-          [[ "$support_count" -eq 1 ]]
-          sha256sum scripts/alpine_runtime_candidate_checks.py \
-            > "$RUNNER_TEMP/nija-alpine/support-source-sha256.txt"
-          read -r helper_digest _ < "$RUNNER_TEMP/nija-alpine/support-source-sha256.txt"
-          jq -n --arg commit "$(git rev-parse HEAD)" --arg digest "$helper_digest" \
+          [[ "$support_count" -eq 2 ]]
+          read -r context_digest _ < <(sha256sum "$RUNNER_TEMP/nija-alpine/support-source-sha256.txt")
+          jq -n --arg commit "$(git rev-parse HEAD)" --arg digest "$context_digest" \
             --argjson count "$support_count" \
             '{checkout_commit:$commit, context_name:"nija-candidate-support", file_count:$count,
-              file_name:"alpine_runtime_candidate_checks.py", helper_sha256:$digest,
+              file_names:["alpine_runtime_candidate_checks.py","sqlite_backport_candidate.py"],
+              helper_manifest_sha256:$digest,
               production_dockerignore_changed:false}' \
             > "$RUNNER_TEMP/nija-alpine/support-context.json"
           python3 -I -S scripts/prepare_alpine_runtime_candidate.py \
             --output "$RUNNER_TEMP/nija-alpine/Dockerfile.candidate" \
             --manifest "$RUNNER_TEMP/nija-alpine/transformation.json"
           python3 -I -S -m unittest discover -s tests -p test_alpine_runtime_candidate.py
+          python3 -I -S -m unittest discover -s tests -p test_sqlite_backport_candidate.py
           python3 -I -S scripts/alpine_runtime_candidate_checks.py startup-probe \
             --output "$RUNNER_TEMP/nija-alpine/startup-probe.py"
           git diff --exit-code -- Dockerfile requirements.txt
@@ -68,8 +72,18 @@ jobs:
           BUILDX_METADATA_PROVENANCE: max
         run: |
           set -euo pipefail
+          # CI build-origin signer only. Keep its private bytes outside both
+          # build contexts and all uploaded evidence; expose only a secret mount.
+          signer_directory="$RUNNER_TEMP/nija-sqlite-ci-private"
+          mkdir -m 700 "$signer_directory"
+          signer_file="$signer_directory/nija-sqlite-ci.rsa"
+          trap 'rm -f "$signer_file"; rmdir "$signer_directory"' EXIT
+          (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 \
+            -out "$signer_file" 2>/dev/null)
+          test -s "$signer_file"
           docker buildx build --platform linux/amd64 --load --no-cache --progress=plain \
             --build-context "nija-candidate-support=$RUNNER_TEMP/nija-alpine-support" \
+            --secret "id=nija-sqlite-ci-key,src=$signer_file" \
             --metadata-file "$RUNNER_TEMP/nija-alpine/build-metadata.json" \
             --build-arg "GIT_COMMIT=$GITHUB_SHA" \
             --build-arg GIT_BRANCH=isolated-alpine-candidate \
@@ -115,14 +129,20 @@ jobs:
           trap 'docker rm "$container" >/dev/null' EXIT
           for file in nija-pip-install.json nija-build-tools-install.json \
             nija-source-build-verification.json nija-source-constraints.txt nija-build-apk-installed.txt \
-            nija-runtime-apk-installed.txt nija-metadata-apk-installed.txt; do
+            nija-runtime-apk-installed.txt nija-metadata-apk-installed.txt nija-build-constraints.txt \
+            nija-build-tool-versions.txt nija-cryptography-linkage.txt nija-sqlite-build-apk-installed.txt \
+            nija-psycopg-linkage.txt nija-libpq-linkage.txt; do
             docker cp "$container:/opt/$file" "$evidence/$file"
             test -s "$evidence/$file"
           done
-          for scope in build metadata runtime; do
+          for scope in build metadata runtime sqlite-build; do
             docker cp "$container:/opt/nija-$scope-apk-evidence" "$evidence/"
             (cd "$evidence/nija-$scope-apk-evidence" && sha256sum --check SHA256SUMS.txt)
           done
+          docker cp "$container:/opt/nija-sqlite-backport" "$evidence/"
+          (cd "$evidence/nija-sqlite-backport" && sha256sum --check SHA256SUMS.txt)
+          docker cp "$container:/opt/nija-xgboost-backport" "$evidence/"
+          (cd "$evidence/nija-xgboost-backport" && sha256sum --check SHA256SUMS.txt)
       - name: Exercise native libraries without broker access
         id: native-runtime
         env:
@@ -192,13 +212,31 @@ jobs:
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/nija-alpine"
-          jq -e '.runtime_pin_count > 0 and .live_orders_enabled == false' "$evidence/native-runtime.json" >/dev/null
+          jq -e '.runtime_pin_count > 0 and .live_orders_enabled == false and
+            .both_openssl_implementations_checked == true and .sqlite == "3.54.1" and
+            .sqlite_apk_version == "3.54.1-r100" and .libpq_compiled_version == 180007 and
+            .libpq_runtime_version == 180007 and
+            .xgboost_external_memory_mmap == "passed using temporary synthetic file-backed data"' \
+            "$evidence/native-runtime.json" >/dev/null
+          jq -e '.musl_mmap_probe == "passed" and .off_t_bits == 64 and .sparse_offset > 4294967296' \
+            "$evidence/nija-xgboost-backport/mmap-probe.json" >/dev/null
+          jq -e '.upstream_original_binary == false and .independent_certification == false and
+            .member_count == 565 and .version == "2.0.3"' \
+            "$evidence/nija-xgboost-backport/source-verification.json" >/dev/null
           for front_door in production_bootstrap render_entrypoint; do
             grep -Fq 'ISOLATED_STARTUP_BOUNDARY_REACHED runtime_started=false orders_submitted=false' \
               "$evidence/startup-$front_door.log"
           done
           jq -e '.SchemaVersion and .Results' "$evidence/trivy.json" >/dev/null
           jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$evidence/sbom.cdx.json" >/dev/null
+          jq -e 'any(.components[]; .name == "sqlite-libs" and .version == "3.54.1-r100") and
+            any(.components[]; .name == "cryptography" and .version == "50.0.0") and
+            any(.components[]; .name == "libpq" and .version == "18.7-r0") and
+            any(.components[]; .name == "psycopg2-binary" and .version == "2.9.9") and
+            any(.components[]; .name == "xgboost" and .version == "2.0.3")' \
+            "$evidence/sbom.cdx.json" >/dev/null
+          jq -e '.vendor_binary == false and .independent_certification == false and
+            .pkginfo.pkgver == ["3.54.1-r100"]' "$evidence/nija-sqlite-backport/package-verification.json" >/dev/null
           test -n "$GRYPE_SARIF" && test -s "$GRYPE_SARIF"
           jq -e '.version == "2.1.0" and (.runs | length > 0)' "$GRYPE_SARIF" >/dev/null
           cp "$GRYPE_SARIF" "$evidence/grype.sarif"

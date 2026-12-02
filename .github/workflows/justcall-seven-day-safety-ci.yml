@@ -8,6 +8,7 @@ on:
       - 'render_outreach_extension.py'
       - 'tests/test_justcall_provider_transport.py'
       - 'render_apollo_feeder.py'
+      - 'render_apollo_transport.py'
       - 'justcall_api.py'
       - 'tests/test_justcall_seven_day_compliance.py'
       - '.github/workflows/justcall-seven-day-safety-ci.yml'
@@ -19,6 +20,7 @@ on:
       - 'render_outreach_extension.py'
       - 'tests/test_justcall_provider_transport.py'
       - 'render_apollo_feeder.py'
+      - 'render_apollo_transport.py'
       - 'justcall_api.py'
       - 'tests/test_justcall_seven_day_compliance.py'
       - '.github/workflows/justcall-seven-day-safety-ci.yml'
@@ -42,7 +44,7 @@ jobs:
       - name: Install isolated test dependencies
         run: python -m pip install --disable-pip-version-check flask pytest requests
       - name: Syntax validation
-        run: python -m py_compile render_outreach_autodial.py render_outreach_routes.py render_apollo_feeder.py justcall_api.py
+        run: python -m py_compile render_outreach_autodial.py render_outreach_routes.py render_apollo_feeder.py render_apollo_transport.py justcall_api.py
       - name: Check weekend jurisdiction signatures, legacy bypass and Apollo screening
         run: |
           python -m pytest -q \

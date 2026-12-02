@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import ast
 import copy
+import hashlib
 import importlib.util
+import io
+import json
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,10 +82,67 @@ class AlpineRecipeTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/kraken-alpine-runtime-candidate.yml").read_text()
         self.assertIn('--build-context "nija-candidate-support=$RUNNER_TEMP/nija-alpine-support"', workflow)
         self.assertIn('mkdir "$RUNNER_TEMP/nija-alpine-support"', workflow)
-        self.assertIn('test ! -L scripts/alpine_runtime_candidate_checks.py', workflow)
-        self.assertIn('cp scripts/alpine_runtime_candidate_checks.py "$RUNNER_TEMP/nija-alpine-support/"', workflow)
+        self.assertIn('for helper in alpine_runtime_candidate_checks.py sqlite_backport_candidate.py;', workflow)
+        self.assertIn('test ! -L "scripts/$helper"', workflow)
+        self.assertIn('cp "scripts/$helper" "$RUNNER_TEMP/nija-alpine-support/"', workflow)
+        self.assertIn('[[ "$support_count" -eq 2 ]]', workflow)
         self.assertIn("scripts/*", (ROOT / ".dockerignore").read_text())
         self.assertNotIn("!scripts/alpine_runtime_candidate_checks.py", (ROOT / ".dockerignore").read_text())
+
+    def test_private_signer_is_mounted_only_after_compilation_and_regressions(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        sqlite_stage = candidate.split("FROM ${PYTHON_BASE} AS sqlite-backport-builder\n", 1)[1]
+        sqlite_stage = sqlite_stage.split("FROM ${PYTHON_BASE} AS alpine-dependencies\n", 1)[0]
+        self.assertEqual(sqlite_stage.count("--mount=type=secret"), 1)
+        self.assertLess(sqlite_stage.index("make -j2 testfixture"), sqlite_stage.index("--mount=type=secret"))
+        self.assertLess(sqlite_stage.index("sessioncorrupt.test"), sqlite_stage.index("--mount=type=secret"))
+        self.assertNotIn("ENV PACKAGER_PRIVKEY", candidate)
+        self.assertNotIn("COPY /run/secrets", candidate)
+        self.assertIn("sigtype=RSA256", candidate)
+        self.assertIn("ABUILD_CONF=/dev/null ABUILD_USERCONF=/dev/null", candidate)
+        self.assertIn("apk --no-network --keys-dir /tmp/nija-sqlite-trust add", candidate)
+        self.assertNotIn("--allow-untrusted", candidate)
+        self.assertIn("cp /lib/apk/db/installed /opt/nija-runtime-apk-evidence/installed-db", candidate)
+        workflow = (ROOT / ".github/workflows/kraken-alpine-runtime-candidate.yml").read_text()
+        self.assertIn('signer_directory="$RUNNER_TEMP/nija-sqlite-ci-private"', workflow)
+        self.assertIn('--secret "id=nija-sqlite-ci-key,src=$signer_file"', workflow)
+        self.assertIn('trap \'rm -f "$signer_file"; rmdir "$signer_directory"\' EXIT', workflow)
+
+    def test_native_crypto_build_keeps_backend_pins_separate_from_runtime(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        self.assertIn("--build-constraint /opt/nija-build-constraints.txt", candidate)
+        self.assertIn("OPENSSL_DIR=/usr OPENSSL_NO_VENDOR=1 OPENSSL_STATIC=0", candidate)
+        self.assertIn('MATURIN_PEP517_ARGS="--compatibility linux"', candidate)
+        self.assertIn("MATURIN_NO_INSTALL_RUST=1", candidate)
+        self.assertIn("cargo=1.96.1-r0 libffi-dev openssl-dev pkgconf", candidate)
+        self.assertIn('readelf -d "$crypto_library"', candidate)
+        runtime = candidate.split("\nFROM ${PYTHON_BASE}\n", 1)[1]
+        self.assertNotIn(" add cargo", runtime)
+        self.assertNotIn(" add abuild", runtime)
+        self.assertNotIn("COPY --from=sqlite-backport-builder /work", runtime)
+
+    def test_postgres_headers_are_build_only_and_runtime_libpq_is_signed(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        builder = candidate.split("FROM ${PYTHON_BASE} AS alpine-dependencies\n", 1)[1]
+        builder = builder.split("FROM ${PYTHON_BASE} AS release-metadata\n", 1)[0]
+        runtime = candidate.split("\nFROM ${PYTHON_BASE}\n", 1)[1]
+        self.assertIn("libpq-dev=18.7-r0", builder)
+        self.assertIn("pg_config --version", builder)
+        self.assertIn("libpq=18.7-r0", runtime)
+        self.assertNotIn("libpq-dev", runtime)
+        self.assertIn("Shared library: [libpq.so.5]", builder)
+        self.assertIn("readelf -d /usr/lib/libpq.so.5", builder)
+
+    def test_musl_mmap_probe_runs_before_unchanged_dependency_retries(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        self.assertLess(candidate.index("xgboost-source "), candidate.index("source-constraints "))
+        self.assertLess(candidate.index("/tmp/nija-mmap-probe >"), candidate.index("        if pip install "))
+        self.assertIn("c++ -std=c++17 -Wall -Wextra -Werror", candidate)
+        self.assertIn("COPY --from=alpine-dependencies /opt/nija-xgboost-backport", candidate)
+        self.assertIn(check.XGBOOST_NEW_CALL.decode(), check.XGBOOST_MMAP_PROBE)
+        self.assertNotIn(check.XGBOOST_OLD_CALL.decode(), check.XGBOOST_MMAP_PROBE)
+        self.assertIn("static_assert(sizeof(off_t) == 8", check.XGBOOST_MMAP_PROBE)
+        self.assertIn("(off_t{1} << 33) + 17", check.XGBOOST_MMAP_PROBE)
 
     def test_refuses_duplicate_base_and_additional_os_mutation(self) -> None:
         for suffix in ("\nARG PYTHON_BASE=unexpected\n", "\nRUN apt-get install extra\n"):
@@ -114,9 +175,25 @@ class SourceArchiveEvidenceTests(unittest.TestCase):
                 "archive_info": {"hashes": {"sha256": digest}},
             },
         } for name, (version, digest) in check.SOURCE_ARCHIVES.items()]}
+        xgboost = next(row for row in self.report["install"] if row["metadata"]["name"] == "xgboost")
+        xgboost["download_info"] = {
+            "url": (check.XGBOOST_DIRECTORY / check.XGBOOST_DERIVED_NAME).as_uri(),
+            "archive_info": {"hashes": {"sha256": check.XGBOOST_DERIVED_SHA256}},
+        }
+        # This class tests pip's acquisition contract; provenance byte tampering
+        # is tested separately below without mocking its verifier.
+        provenance = patch.object(check, "verify_xgboost_source", return_value={
+            "original_sha256": check.SOURCE_ARCHIVES["xgboost"][1],
+            "upstream_commit": check.XGBOOST_UPSTREAM_COMMIT,
+        })
+        self.provenance = provenance.start()
+        self.addCleanup(provenance.stop)
 
-    def test_accepts_complete_original_source_pins(self) -> None:
-        self.assertEqual(set(check.verify_source_archives(self.report)), set(check.SOURCE_ARCHIVES))
+    def test_accepts_complete_sources_with_explicit_derived_xgboost_identity(self) -> None:
+        verified = check.verify_source_archives(self.report)
+        self.assertEqual(set(verified), set(check.SOURCE_ARCHIVES))
+        self.assertIn("not original PyPI", verified["xgboost"]["source_kind"])
+        self.provenance.assert_called_once_with(check.XGBOOST_DIRECTORY)
 
     def test_constraints_bind_all_sources_before_build_code(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -125,13 +202,91 @@ class SourceArchiveEvidenceTests(unittest.TestCase):
             lines = constraints.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), len(check.SOURCE_ARCHIVES))
             for name, (_, digest) in check.SOURCE_ARCHIVES.items():
-                self.assertIn(name + " @ " + check.SOURCE_URLS[name] + "#sha256=" + digest, lines)
+                if name == "xgboost":
+                    url = (check.XGBOOST_DIRECTORY / check.XGBOOST_DERIVED_NAME).as_uri()
+                    self.assertIn(name + " @ " + url + "#sha256=" + check.XGBOOST_DERIVED_SHA256, lines)
+                else:
+                    self.assertIn(name + " @ " + check.SOURCE_URLS[name] + "#sha256=" + digest, lines)
+
+    def test_rejects_original_or_wrong_local_xgboost_archive(self) -> None:
+        for url, digest, version in (
+            (check.SOURCE_URLS["xgboost"], check.SOURCE_ARCHIVES["xgboost"][1], "2.0.3"),
+            ("file:///tmp/xgboost-2.0.3.tar", check.XGBOOST_DERIVED_SHA256, "2.0.3"),
+            ((check.XGBOOST_DIRECTORY / check.XGBOOST_DERIVED_NAME).as_uri(), "0" * 64, "2.0.3"),
+            ((check.XGBOOST_DIRECTORY / check.XGBOOST_DERIVED_NAME).as_uri(), check.XGBOOST_DERIVED_SHA256, "2.1.0"),
+        ):
+            report = copy.deepcopy(self.report)
+            row = next(row for row in report["install"] if row["metadata"]["name"] == "xgboost")
+            row["download_info"]["url"] = url
+            row["download_info"]["archive_info"]["hashes"]["sha256"] = digest
+            row["metadata"]["version"] = version
+            with self.subTest(url=url, digest=digest, version=version), self.assertRaises(RuntimeError):
+                check.verify_source_archives(report)
 
     def test_openssl_rejects_older_patch_and_unreviewed_newer_branch(self) -> None:
         check.verify_system_openssl((3, 5, 10, 0, 0))
         for version in ((3, 5, 9, 0, 0), (3, 6, 1, 0, 0), (4, 0, 0, 0, 0)):
             with self.subTest(version=version), self.assertRaises(RuntimeError):
                 check.verify_system_openssl(version)
+
+    def test_rejects_observed_vulnerable_vendored_openssl_and_prereleases(self) -> None:
+        self.assertEqual(check.verify_cryptography_openssl("OpenSSL 3.5.10 1 Dec 2026"), (3, 5, 10))
+        for version in ("OpenSSL 4.0.1 9 Jun 2026", "OpenSSL 3.6.1 1 Jan 2026",
+                        "OpenSSL 3.5.9", "OpenSSL 3.5.10-dev", "LibreSSL 4.1.0", "", "OpenSSL 3.5"):
+            with self.subTest(version=version), self.assertRaises(RuntimeError):
+                check.verify_cryptography_openssl(version)
+
+    def test_pep517_backend_constraints_enforce_original_wheel_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            constraints = Path(directory) / "build-constraints.txt"
+            check.write_build_constraints(constraints)
+            lines = constraints.read_text().splitlines()
+            self.assertEqual(set(check.BUILD_ARCHIVES), {"maturin", "cffi", "setuptools", "pycparser"})
+            self.assertEqual(len(lines), 4)
+            for name, (_, digest, url) in check.BUILD_ARCHIVES.items():
+                self.assertIn(name + " @ " + url + "#sha256=" + digest, lines)
+            changed = copy.deepcopy(check.BUILD_ARCHIVES)
+            changed["maturin"] = ("1.16.0", "0" * 64, "https://example.invalid/maturin-1.16.0-any.whl")
+            with patch.object(check, "BUILD_ARCHIVES", changed), self.assertRaises(RuntimeError):
+                check.write_build_constraints(constraints)
+
+    def test_sqlite_requires_runtime_source_package_and_loaded_bytes_to_agree(self) -> None:
+        package = {"pkginfo": {"pkgver": ["3.54.1-r100"], "pkgname": ["sqlite-libs"]},
+                   "library_sha256": {"usr/lib/libsqlite3.so.0.8.6": "a" * 64}}
+        loaded = {"/usr/lib/libsqlite3.so.0.8.6": "a" * 64}
+        installed = "P:sqlite-libs\nV:3.54.1-r100\no:sqlite\n\nP:other\nV:1\n"
+        check.verify_sqlite_identity(package, check.SQLITE_SOURCE_ID, "3.54.1", loaded, installed)
+        for source, version, libraries, database in (
+            (check.SQLITE_SOURCE_ID + "-modified", "3.54.1", loaded, installed),
+            (check.SQLITE_SOURCE_ID, "3.53.4", loaded, installed),
+            (check.SQLITE_SOURCE_ID, "3.54.1", {"/usr/lib/libsqlite3.so.0.8.6": "b" * 64}, installed),
+            (check.SQLITE_SOURCE_ID, "3.54.1", loaded, installed.replace("3.54.1-r100", "3.53.4-r0")),
+            (check.SQLITE_SOURCE_ID, "3.54.1", loaded, installed + "\nP:sqlite-libs\nV:3.54.1-r100\n"),
+        ):
+            with self.subTest(source=source, version=version), self.assertRaises(RuntimeError):
+                check.verify_sqlite_identity(package, source, version, libraries, database)
+
+    def test_native_library_inventory_rejects_missing_and_nonpackage_paths(self) -> None:
+        for maps in ("", "0000-0001 r-xp 0000 00:01 1 /tmp/libsqlite3.so.0\n"):
+            with self.subTest(maps=maps), self.assertRaises(RuntimeError):
+                check.loaded_library_hashes(maps, "libsqlite3.so")
+
+    def test_private_hashed_openssl_cannot_hide_beside_the_system_library(self) -> None:
+        normal = "0000-1000 r-xp 0000 00:01 1 /usr/lib/libssl.so.3\n"
+        private = ("1000-2000 r-xp 0000 00:01 2 "
+                   "/usr/local/lib/python3.11/site-packages/psycopg2_binary.libs/libssl-5babfe3f.so.1.1\n")
+        with patch.object(check.Path, "is_file", return_value=True), \
+                patch.object(check.Path, "read_bytes", return_value=b"synthetic-library"):
+            self.assertEqual(len(check.loaded_library_hashes(normal, "libssl.so")), 1)
+            with self.assertRaisesRegex(RuntimeError, "signed OS package"):
+                check.loaded_library_hashes(normal + private, "libssl.so")
+
+    def test_libpq_version_rejects_old_headers_old_runtime_and_mismatch(self) -> None:
+        check.verify_libpq_versions(180007, 180007)
+        for compiled, runtime in ((160000, 180007), (180007, 160000), (180006, 180006),
+                                  (190000, 190000), ("180007", 180007), (True, True)):
+            with self.subTest(compiled=compiled, runtime=runtime), self.assertRaises(RuntimeError):
+                check.verify_libpq_versions(compiled, runtime)
 
     def test_rejects_missing_and_duplicate_source_distribution(self) -> None:
         for rows in (self.report["install"][:-1], self.report["install"] + self.report["install"][:1]):
@@ -177,6 +332,95 @@ class SourceArchiveEvidenceTests(unittest.TestCase):
             self.assertIn("ISOLATED_STARTUP_BOUNDARY_REACHED", content)
             self.assertIn('"NIJA_RUNTIME_EXECUTION_AUTHORITY": "0"', content)
             self.assertIn('"NIJA_RUNTIME_TRADING_STATE": "OFF"', content)
+
+
+class XGBoostBackportBoundaryTests(unittest.TestCase):
+    """Reject unauthenticated source, unsafe members and changed derived evidence."""
+
+    @staticmethod
+    def archive(names: list[str], link: bool = False) -> bytes:
+        """Create tiny synthetic tar members without any package execution."""
+        output = io.BytesIO()
+        with tarfile.open(fileobj=output, mode="w:gz") as archive:
+            for name in names:
+                member = tarfile.TarInfo(name)
+                data = b"synthetic source"
+                if link:
+                    member.type, member.linkname = tarfile.SYMTYPE, "/tmp/target"
+                    archive.addfile(member)
+                else:
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
+        return output.getvalue()
+
+    def test_original_archive_is_hashed_before_tar_processing(self) -> None:
+        with patch.object(check.tarfile, "open", side_effect=AssertionError("must not inspect untrusted tar")):
+            with self.assertRaisesRegex(RuntimeError, "original XGBoost archive checksum"):
+                check.derive_xgboost_source(b"not the authenticated source")
+
+    def test_rejects_unsafe_duplicate_or_linked_original_members(self) -> None:
+        for names, link in ((["../escape"], False), (["/absolute"], False),
+                            (["xgboost-2.0.3/file"] * 2, False), (["xgboost-2.0.3/file"], True)):
+            original = self.archive(names, link)
+            pins = {"xgboost": ("2.0.3", hashlib.sha256(original).hexdigest())}
+            with self.subTest(names=names, link=link), patch.object(check, "SOURCE_ARCHIVES", pins):
+                with self.assertRaisesRegex(RuntimeError, "archive member boundary"):
+                    check.derive_xgboost_source(original)
+
+    def test_rejects_unexpected_original_mmap_member(self) -> None:
+        original = self.archive([check.XGBOOST_MEMBER])
+        pins = {"xgboost": ("2.0.3", hashlib.sha256(original).hexdigest())}
+        with patch.object(check, "SOURCE_ARCHIVES", pins), self.assertRaisesRegex(RuntimeError, "mmap call boundary"):
+            check.derive_xgboost_source(original)
+
+    def test_redirect_processor_closes_every_non_200_response(self) -> None:
+        processor = check._SourceHTTP200()
+        for status in (201, 301, 302, 303, 307, 308, 401, 500):
+            response = MagicMock(code=status)
+            with self.subTest(status=status), self.assertRaises(RuntimeError):
+                processor.https_response(None, response)
+            response.close.assert_called_once_with()
+
+    def test_download_is_bounded_and_corruption_is_rejected_before_writes(self) -> None:
+        for payload in (b"corrupt archive", b"x" * (2 * 1024 * 1024 + 1)):
+            with tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "new-evidence"
+                response = MagicMock()
+                response.__enter__.return_value = response
+                response.read.return_value = payload
+                opener = MagicMock()
+                opener.open.return_value = response
+                with patch.object(check.urllib.request, "build_opener", return_value=opener), \
+                        self.assertRaises(RuntimeError):
+                    check.prepare_xgboost_source(output)
+                response.read.assert_called_once_with(2 * 1024 * 1024 + 1)
+                response.__exit__.assert_called_once()
+                self.assertEqual(list(output.iterdir()), [])
+
+    def test_provenance_readback_rejects_changed_archive_patch_or_record(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            expected = {"synthetic": True}
+            values = {"xgboost-2.0.3.upstream.tar.gz": b"original",
+                      check.XGBOOST_DERIVED_NAME: b"derived", "mmap-backport.patch": b"patch",
+                      "mmap-probe.cc": check.XGBOOST_MMAP_PROBE.encode(),
+                      "source-verification.json": json.dumps(expected).encode()}
+            for name, data in values.items():
+                (output / name).write_bytes(data)
+            with patch.object(check, "derive_xgboost_source", return_value=(b"derived", b"patch", expected)):
+                self.assertEqual(check.verify_xgboost_source(output), expected)
+                for name in values:
+                    if name == "xgboost-2.0.3.upstream.tar.gz":
+                        continue  # Original authentication has its own negative test.
+                    (output / name).write_bytes(b"{}")
+                    with self.subTest(name=name), self.assertRaises(RuntimeError):
+                        check.verify_xgboost_source(output)
+                    (output / name).write_bytes(values[name])
+                target = output / "mmap-backport.patch"
+                target.unlink()
+                target.symlink_to(output / check.XGBOOST_DERIVED_NAME)
+                with self.assertRaisesRegex(RuntimeError, "absent or linked"):
+                    check.verify_xgboost_source(output)
 
 
 if __name__ == "__main__":
