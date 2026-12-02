@@ -90,6 +90,12 @@ jobs:
             -f "$RUNNER_TEMP/nija-alpine/Dockerfile.candidate" \
             -t nija-alpine-candidate:local . \
             2>&1 | tee "$RUNNER_TEMP/nija-alpine/build.log"
+          docker buildx build --platform linux/amd64 --target sqlite-review-evidence \
+            --build-context "nija-candidate-support=$RUNNER_TEMP/nija-alpine-support" \
+            --secret "id=nija-sqlite-ci-key,src=$signer_file" \
+            --build-arg "GIT_COMMIT=$GITHUB_SHA" --build-arg GIT_BRANCH=isolated-alpine-candidate \
+            --output "type=local,dest=$RUNNER_TEMP/nija-alpine" \
+            -f "$RUNNER_TEMP/nija-alpine/Dockerfile.candidate" .
       - name: Bind evidence to the actual candidate image
         id: scan-target
         run: |
@@ -140,7 +146,8 @@ jobs:
             docker cp "$container:/opt/nija-$scope-apk-evidence" "$evidence/"
             (cd "$evidence/nija-$scope-apk-evidence" && sha256sum --check SHA256SUMS.txt)
           done
-          docker cp "$container:/opt/nija-sqlite-backport" "$evidence/"
+          docker cp "$container:/opt/nija-sqlite-backport/SHA256SUMS.txt" "$RUNNER_TEMP/sqlite-image-manifest"
+          cmp "$RUNNER_TEMP/sqlite-image-manifest" "$evidence/nija-sqlite-backport/SHA256SUMS.txt"
           (cd "$evidence/nija-sqlite-backport" && sha256sum --check SHA256SUMS.txt)
           docker cp "$container:/opt/nija-xgboost-backport" "$evidence/"
           (cd "$evidence/nija-xgboost-backport" && sha256sum --check SHA256SUMS.txt)

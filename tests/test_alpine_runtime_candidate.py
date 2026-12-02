@@ -303,6 +303,16 @@ fi
         self.assertIn("scripts/*", (ROOT / ".dockerignore").read_text())
         self.assertNotIn("!scripts/alpine_runtime_candidate_checks.py", (ROOT / ".dockerignore").read_text())
 
+    def test_sqlite_build_archives_are_exported_separately_from_runtime(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        runtime = candidate.split("\nFROM ${PYTHON_BASE}\n", 1)[1]
+        self.assertNotIn(" /opt/nija-sqlite-backport /", runtime)
+        self.assertIn("target=/mnt/sqlite-build,ro", runtime)
+        self.assertIn("FROM scratch AS sqlite-review-evidence", candidate)
+        workflow = (ROOT / ".github/workflows/kraken-alpine-runtime-candidate.yml").read_text()
+        self.assertIn("--target sqlite-review-evidence", workflow)
+        self.assertIn('cmp "$RUNNER_TEMP/sqlite-image-manifest" "$evidence/nija-sqlite-backport/SHA256SUMS.txt"', workflow)
+
     def test_private_signer_is_mounted_only_after_compilation_and_regressions(self) -> None:
         candidate = prepare.prepare_candidate(self.source)
         sqlite_stage = candidate.split("FROM ${PYTHON_BASE} AS sqlite-backport-builder\n", 1)[1]

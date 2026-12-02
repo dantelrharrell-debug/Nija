@@ -112,6 +112,9 @@ RUN python -I -S /opt/sqlite_backport_candidate.py package --output /opt/nija-sq
     (cd /opt/nija-sqlite-backport && find . -type f ! -name SHA256SUMS.txt \\
       -exec sha256sum '{}' ';' > SHA256SUMS.txt)
 
+FROM scratch AS sqlite-review-evidence
+COPY --from=sqlite-backport-builder /opt/nija-sqlite-backport /nija-sqlite-backport
+
 """
 
 _BUILD_SETUP = """\
@@ -211,15 +214,16 @@ COPY --from=alpine-dependencies /opt/nija-xgboost-backport /opt/nija-xgboost-bac
 COPY --from=alpine-dependencies /opt/nija-build-apk-evidence /opt/nija-build-apk-evidence
 COPY --from=release-metadata /opt/nija-metadata-apk-evidence /opt/nija-metadata-apk-evidence
 COPY --from=release-metadata /opt/nija-metadata-apk-installed.txt /opt/nija-metadata-apk-installed.txt
-COPY --from=sqlite-backport-builder /opt/nija-sqlite-backport /opt/nija-sqlite-backport
+COPY --from=sqlite-backport-builder /opt/nija-sqlite-backport/package-verification.json /opt/nija-sqlite-backport/package-verification.json
+COPY --from=sqlite-backport-builder /opt/nija-sqlite-backport/SHA256SUMS.txt /opt/nija-sqlite-backport/SHA256SUMS.txt
 COPY --from=sqlite-backport-builder /opt/nija-sqlite-build-apk-evidence /opt/nija-sqlite-build-apk-evidence
 COPY --from=sqlite-backport-builder /opt/nija-sqlite-build-apk-installed.txt /opt/nija-sqlite-build-apk-installed.txt
-RUN set -eu; \\
+RUN --mount=type=bind,from=sqlite-backport-builder,source=/opt/nija-sqlite-backport,target=/mnt/sqlite-build,ro set -eu; \\
     mkdir /tmp/nija-sqlite-trust; \\
     cp /etc/apk/keys/* /tmp/nija-sqlite-trust/; \\
-    cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \\
+    cp /mnt/sqlite-build/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \\
     apk --no-network --keys-dir /tmp/nija-sqlite-trust add \\
-      /opt/nija-sqlite-backport/packages/nija-experimental/x86_64/sqlite-libs-3.54.1-r100.apk; \\
+      /mnt/sqlite-build/packages/nija-experimental/x86_64/sqlite-libs-3.54.1-r100.apk; \\
     rm -rf /tmp/nija-sqlite-trust; \\
     cp /lib/apk/db/installed /opt/nija-runtime-apk-evidence/installed-db; \\
     apk info -vv > /opt/nija-runtime-apk-installed.txt; \\
