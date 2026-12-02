@@ -151,6 +151,60 @@ jobs:
           (cd "$evidence/nija-sqlite-backport" && sha256sum --check SHA256SUMS.txt)
           docker cp "$container:/opt/nija-xgboost-backport" "$evidence/"
           (cd "$evidence/nija-xgboost-backport" && sha256sum --check SHA256SUMS.txt)
+      - name: Record scanner component scope from the exact image filesystem
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          container=$(docker create --entrypoint /bin/true "$SCAN_IMAGE_ID")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          test "$(docker inspect --format '{{len .Mounts}}' "$container")" = 0
+          docker export "$container" | python -I -c '
+          import hashlib, json, sys, tarfile
+          from pathlib import PurePosixPath
+
+          cli, package_index, metadata, embedded_sbom = [], [], [], []
+          entries = 0
+          with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
+              for member in archive:
+                  if member.isdir():
+                      continue
+                  entries += 1
+                  path = str(PurePosixPath(member.name))
+                  name = PurePosixPath(path).name
+                  if name in {"sqlite3", "sqlite3.exe"}:
+                      cli.append(path)
+                  if path.endswith("/setuptools/package_index.py"):
+                      package_index.append(path)
+                  if name == "METADATA" and PurePosixPath(path).parent.name.startswith("setuptools-"):
+                      metadata.append(path)
+                  if path.endswith("/pip/_vendor/bom.cdx.json"):
+                      if not member.isfile() or not 0 < member.size <= 2 * 1024 * 1024:
+                          raise ValueError("Invalid pip SBOM file")
+                      raw = archive.extractfile(member).read()
+                      components = json.loads(raw)["components"]
+                      embedded_sbom.append({
+                          "path": path,
+                          "sha256": hashlib.sha256(raw).hexdigest(),
+                          "setuptools": [
+                              {"version": item.get("version"), "purl": item.get("purl")}
+                              for item in components if item.get("name") == "setuptools"
+                          ],
+                      })
+          if not entries or not metadata or not embedded_sbom:
+              raise ValueError("Incomplete candidate filesystem inventory")
+          print(json.dumps({
+              "image_id": sys.argv[1],
+              "scope": "flattened unmounted image; paths and embedded metadata only",
+              "entries_checked": entries,
+              "sqlite_cli_named_entries": sorted(cli),
+              "setuptools_package_index_entries": sorted(package_index),
+              "setuptools_metadata_entries": sorted(metadata),
+              "pip_embedded_sbom": sorted(embedded_sbom, key=lambda item: item["path"]),
+              "independent_certification": False,
+          }, indent=2))
+          ' "$SCAN_IMAGE_ID" > "$RUNNER_TEMP/nija-alpine/scanner-component-scope.json"
       - name: Exercise native libraries without broker access
         id: native-runtime
         env:
