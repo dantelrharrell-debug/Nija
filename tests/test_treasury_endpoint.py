@@ -1,5 +1,6 @@
 import json
 import os
+import secrets
 import signal
 import tempfile
 import unittest
@@ -15,8 +16,8 @@ class TreasuryEndpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "evidence.json")
             env = {
-                "NIJA_OWNER_BUSINESS_PASSWORD": "synthetic-business-password",
-                "NIJA_OWNER_PERSONAL_PASSWORD": "synthetic-personal-password",
+                "NIJA_OWNER_BUSINESS_PASSWORD": secrets.token_urlsafe(24),
+                "NIJA_OWNER_PERSONAL_PASSWORD": secrets.token_urlsafe(24),
                 "NIJA_TREASURY_EVIDENCE_FILE": path,
                 "NIJA_TREASURY_OWNER_ID": "synthetic-owner",
             }
@@ -87,8 +88,8 @@ class TreasuryEndpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "evidence.json")
             env = {
-                "NIJA_OWNER_BUSINESS_PASSWORD": "synthetic-business-password",
-                "NIJA_OWNER_PERSONAL_PASSWORD": "synthetic-personal-password",
+                "NIJA_OWNER_BUSINESS_PASSWORD": secrets.token_urlsafe(24),
+                "NIJA_OWNER_PERSONAL_PASSWORD": secrets.token_urlsafe(24),
                 "NIJA_TREASURY_EVIDENCE_FILE": path,
                 "NIJA_TREASURY_OWNER_ID": "synthetic-owner",
             }
@@ -139,8 +140,8 @@ class TreasuryEndpointTests(unittest.TestCase):
             path = os.path.join(directory, "evidence.pipe")
             os.mkfifo(path)
             env = {
-                "NIJA_OWNER_BUSINESS_PASSWORD": "synthetic-business-password",
-                "NIJA_OWNER_PERSONAL_PASSWORD": "synthetic-personal-password",
+                "NIJA_OWNER_BUSINESS_PASSWORD": secrets.token_urlsafe(24),
+                "NIJA_OWNER_PERSONAL_PASSWORD": secrets.token_urlsafe(24),
                 "NIJA_TREASURY_EVIDENCE_FILE": path,
                 "NIJA_TREASURY_OWNER_ID": "synthetic-owner",
             }
