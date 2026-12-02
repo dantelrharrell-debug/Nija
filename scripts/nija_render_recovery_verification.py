@@ -6,6 +6,7 @@ metadata, Git source and SSH runtime evidence must independently agree.
 from __future__ import annotations
 
 import hashlib
+from http.client import HTTPException, HTTPSConnection
 import json
 import os
 from datetime import datetime, timezone
@@ -14,9 +15,7 @@ import re
 import subprocess
 import tempfile
 import time
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 from scripts.nija_kraken_instance_diagnostic import (
     RELEASE_BRANCH, SERVICE, SOURCE_PATHS, inspect_render_api, report_succeeded,
@@ -268,20 +267,25 @@ def _read_render_instance_logs(instance_label: str, start: float, end: float) ->
         "startTime": _utc_query_time(start), "endTime": _utc_query_time(end),
         "direction": "backward", "limit": 100,
     })
-    request = Request(
-        "https://api.render.com/v1/logs?" + query,
-        headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
-    )
+    connection = HTTPSConnection("api.render.com", timeout=15)
     try:
-        with urlopen(request, timeout=15) as response:
-            raw = response.read(RENDER_LOG_MAX_BYTES + 1)
+        connection.request(
+            "GET", "/v1/logs?" + query,
+            headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+        )
+        response = connection.getresponse()
+        if not 200 <= response.status < 300:
+            raise VerificationDenied("render_instance_log_api_unavailable")
+        raw = response.read(RENDER_LOG_MAX_BYTES + 1)
         if len(raw) > RENDER_LOG_MAX_BYTES:
             raise VerificationDenied("render_instance_log_response_invalid")
         payload = json.loads(raw)
     except VerificationDenied:
         raise
-    except (OSError, HTTPError, URLError, TimeoutError, ValueError, TypeError):
+    except (OSError, HTTPException, ValueError, TypeError):
         raise VerificationDenied("render_instance_log_api_unavailable") from None
+    finally:
+        connection.close()
     if (not isinstance(payload, dict) or not isinstance(payload.get("logs"), list)
             or len(payload["logs"]) > 100):
         raise VerificationDenied("render_instance_log_response_invalid")
