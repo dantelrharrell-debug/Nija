@@ -278,6 +278,67 @@ def test_configured_submission_journal_roundtrip_preserves_order_fence(tmp_path,
         reopened.reserve("new-intent")
 
 
+@pytest.mark.parametrize("sync_fails", [False, True])
+def test_strict_capture_flushes_the_published_archive_directory(tmp_path, monkeypatch, sync_fails):
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    journal = tmp_path / "journal.db"
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    _ledger(source)
+    initialize_journal(journal, "platform:kraken")
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal))
+    expected = destination.stat()
+    published = []
+    original_sync = journal_backup.os.fsync
+
+    def inspect_directory_sync(fd):
+        actual = journal_backup.os.fstat(fd)
+        if (actual.st_dev, actual.st_ino) == (expected.st_dev, expected.st_ino):
+            published.extend(destination.glob("*.tar.gz"))
+            if sync_fails:
+                raise OSError("synthetic directory sync failure")
+        original_sync(fd)
+
+    monkeypatch.setattr(journal_backup.os, "fsync", inspect_directory_sync)
+    if sync_fails:
+        with pytest.raises(OSError, match="synthetic directory sync failure"):
+            journal_backup.capture(source, destination)
+    else:
+        report = journal_backup.capture(source, destination)
+        assert report["submission_journal_verified"] is True
+        assert published == [Path(report["archive"])]
+    assert len(published) == 1
+    assert published[0].is_file()
+
+
+@pytest.mark.parametrize("include_journal", [False, True])
+def test_generic_offhost_report_does_not_certify_kraken_journal(
+    tmp_path, monkeypatch, capsys, include_journal
+):
+    from bot.kraken_submission_journal import initialize_journal
+    from scripts import nija_offhost_ledger_evidence_report_v448 as reporter
+
+    source = tmp_path / "ledger.db"
+    _ledger(source)
+    monkeypatch.delenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", raising=False)
+    if include_journal:
+        journal_path = tmp_path / "journal.db"
+        initialize_journal(journal_path, "platform:kraken")
+        monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal_path))
+
+    archive = snapshot.create_snapshot(source, tmp_path / "exports")
+    assert reporter.main([
+        "--archive", archive["archive"], "--expected-sha256", archive["sha256"],
+    ]) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["submission_journal_present_in_archive"] is include_journal
+    assert output["submission_journal_verified"] is False
+    assert output["backup_restore_verified"] is False
+    assert output["production_readiness_changed"] is False
+
+
 def test_configured_missing_submission_journal_cannot_produce_backup(tmp_path, monkeypatch):
     source = tmp_path / "live.db"
     _ledger(source)
@@ -285,6 +346,71 @@ def test_configured_missing_submission_journal_cannot_produce_backup(tmp_path, m
     with pytest.raises(FileNotFoundError):
         snapshot.create_snapshot(source, tmp_path / "exports")
     assert not list((tmp_path / "exports").glob("*.tar.gz"))
+
+
+@pytest.mark.parametrize("index_definition, valid", [
+    ("", False),
+    ("CREATE INDEX order_ids ON submission(broker_order_id)", False),
+    ("CREATE UNIQUE INDEX order_ids ON submission(broker_order_id) WHERE reserved_at > 0", False),
+    ("CREATE UNIQUE INDEX order_ids ON submission(broker_order_id, reserved_at)", False),
+    ("CREATE UNIQUE INDEX order_ids ON submission(broker_order_id)", True),
+])
+def test_strict_backup_requires_a_complete_broker_order_uniqueness_constraint(
+    tmp_path, monkeypatch, index_definition, valid,
+):
+    from contextlib import closing
+
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    canonical = tmp_path / "canonical.db"
+    fixture = tmp_path / "journal.db"
+    _ledger(source)
+    initialize_journal(canonical, "platform:kraken")
+    with closing(sqlite3.connect(canonical)) as db:
+        schema = "\n".join(db.iterdump()).replace("broker_order_id TEXT UNIQUE", "broker_order_id TEXT")
+    with closing(sqlite3.connect(fixture)) as db:
+        db.executescript(schema)
+        if index_definition:
+            db.execute(index_definition)
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(fixture))
+    report = snapshot.create_snapshot(source, tmp_path / "generic")
+    archive = Path(report["archive"])
+    if valid:
+        assert journal_backup.restore(archive, expected_sha256=report["sha256"])["submission_journal_verified"]
+    else:
+        with pytest.raises(ValueError, match="broker order uniqueness"):
+            journal_backup.restore(archive, expected_sha256=report["sha256"])
+        with pytest.raises(ValueError, match="broker order uniqueness"):
+            journal_backup.capture(source, tmp_path / "strict")
+        assert not list((tmp_path / "strict").glob("*.tar.gz"))
+
+
+@pytest.mark.parametrize("with_orphan", [False, True])
+def test_strict_backup_requires_resolution_foreign_key(tmp_path, monkeypatch, with_orphan):
+    from contextlib import closing
+
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    canonical = tmp_path / "canonical.db"
+    journal = tmp_path / "journal.db"
+    _ledger(source)
+    initialize_journal(canonical, "platform:kraken")
+    with closing(sqlite3.connect(canonical)) as db:
+        schema = "\n".join(db.iterdump()).replace(" REFERENCES submission(intent_id)", "")
+    with closing(sqlite3.connect(journal)) as db, db:
+        db.executescript(schema)
+        if with_orphan:
+            db.execute("INSERT INTO submission_resolution VALUES (?, ?, ?, ?, ?)",
+                       ("unreserved-intent", 1, "closed", "a" * 64, "b" * 64))
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal))
+    report = snapshot.create_snapshot(source, tmp_path / "generic")
+    with pytest.raises(ValueError, match="resolution foreign key"):
+        journal_backup.restore(Path(report["archive"]), expected_sha256=report["sha256"])
+    with pytest.raises(ValueError, match="resolution foreign key"):
+        journal_backup.capture(source, tmp_path / "strict")
+    assert not list((tmp_path / "strict").glob("*.tar.gz"))
 
 
 def test_journal_required_for_strict_capture_and_restore(tmp_path, monkeypatch):
@@ -362,6 +488,32 @@ def test_strict_restore_rejects_malformed_digest_before_archive_check(tmp_path, 
     monkeypatch.setattr(journal_backup, "_verify_account_journal", unexpected_archive_access)
     with pytest.raises(ValueError, match="64 hex characters"):
         journal_backup.restore(tmp_path / "unused.tar.gz", expected_sha256=digest)
+
+
+@pytest.mark.parametrize("field", ["expected_archive_sha256_matched", "isolated_restore_test_verified"])
+@pytest.mark.parametrize("replacement", [None, False, 1])
+def test_strict_restore_requires_explicit_integrity_and_restore_proof(tmp_path, monkeypatch, field, replacement):
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    journal = tmp_path / "journal.db"
+    _ledger(source)
+    initialize_journal(journal, "platform:kraken")
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal))
+    report = journal_backup.capture(source, tmp_path / "exports")
+    verify_snapshot = journal_backup.snapshot.verify_snapshot
+
+    def incomplete_proof(*args, **kwargs):
+        result = verify_snapshot(*args, **kwargs)
+        if replacement is None:
+            del result[field]
+        else:
+            result[field] = replacement
+        return result
+
+    monkeypatch.setattr(journal_backup.snapshot, "verify_snapshot", incomplete_proof)
+    with pytest.raises(ValueError, match="incomplete.*proof"):
+        journal_backup.restore(Path(report["archive"]), expected_sha256=report["sha256"])
 
 
 def test_strict_restore_cli_redacts_integrity_failure(tmp_path, monkeypatch, capsys):

@@ -4,7 +4,10 @@
 Run ONLY against a previously transferred off-host archive. The v436 archive
 verification pins source bytes, checks the supplied source checksum and exercises
 an isolated restore. This tool does not attest the location or custody of the
-archive and never authorizes trading.
+archive and never authorizes trading. Journal inclusion in a generic archive
+is not Kraken account-scope or terminal-evidence verification. For the latter,
+use `python -m scripts.nija_kraken_journal_backup restore-test` with the
+independently retained archive hash.
 """
 from __future__ import annotations
 
@@ -40,6 +43,8 @@ def main(argv=None) -> int:
         print(json.dumps({
             "verification": "failed",
             "error_type": type(exc).__name__,
+            "submission_journal_present_in_archive": None,
+            "submission_journal_verified": False,
             "backup_restore_verified": False,
             "production_readiness_changed": False,
         }, sort_keys=True))
@@ -48,6 +53,8 @@ def main(argv=None) -> int:
         "verification": "archive_integrity_and_isolated_restore_passed",
         "off_host_custody_independently_established": False,
         "historical_reconciliation_verified": False,
+        "submission_journal_present_in_archive": "submission_journal_sqlite_tables" in result,
+        "submission_journal_verified": False,
         "backup_restore_verified": False,
         "production_readiness_changed": False,
         "sqlite_tables": result.get("sqlite_tables", {}),

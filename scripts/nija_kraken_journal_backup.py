@@ -42,6 +42,10 @@ def _verify_account_journal(archive: Path, *, expected_sha256: str, exercise_res
         manifest = snapshot.verify_snapshot(
             pinned, expected_sha256=expected_sha256, exercise_restore=exercise_restore,
         )
+        if manifest.get("expected_archive_sha256_matched") is not True:
+            raise ValueError("incomplete archive checksum proof")
+        if exercise_restore and manifest.get("isolated_restore_test_verified") is not True:
+            raise ValueError("incomplete isolated restore proof")
         if "submission_journal_sqlite_tables" not in manifest:
             raise ValueError("required submission journal is missing from archive")
         snapshot._unpack_bounded_archive(pinned, stage)
@@ -49,6 +53,23 @@ def _verify_account_journal(archive: Path, *, expected_sha256: str, exercise_res
         with closing(sqlite3.connect(journal.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             if db.execute("SELECT scope FROM account LIMIT 2").fetchall() != [("platform:kraken",)]:
                 raise ValueError("submission journal account scope mismatch")
+            if db.execute(
+                """SELECT 1 FROM pragma_index_list('submission') AS candidate
+                   WHERE candidate."unique" = 1 AND candidate.partial = 0
+                     AND (SELECT count(*) = 1 AND max(name) = 'broker_order_id'
+                          FROM pragma_index_info(candidate.name))
+                   LIMIT 1"""
+            ).fetchone() is None:
+                raise ValueError("submission journal is missing a complete broker order uniqueness constraint")
+            if db.execute(
+                """SELECT 1 FROM pragma_foreign_key_list('submission_resolution') AS fk
+                   WHERE fk."table" = 'submission' AND fk."from" = 'intent_id'
+                     AND fk."to" = 'intent_id'
+                     AND (SELECT count(*) FROM pragma_foreign_key_list('submission_resolution')
+                          WHERE id = fk.id) = 1
+                   LIMIT 1"""
+            ).fetchone() is None:
+                raise ValueError("submission journal is missing the resolution foreign key")
             if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise ValueError("submission journal contains invalid references")
             # A structurally valid backup must also satisfy the runtime journal's
@@ -77,7 +98,13 @@ def capture(source: Path, output_dir: Path) -> dict:
         _verify_account_journal(staged, expected_sha256=report["sha256"], exercise_restore=False)
         archive = output_dir / staged.name
         # Publish only verified bytes. An existing backup with this name wins.
-        os.link(staged, archive)
+        directory = os.open(output_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.link(staged, archive.name, dst_dir_fd=directory)
+            # The file is already synced. Persist its new directory entry.
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     return {**report, "archive": str(archive), "submission_journal_verified": True, "live_trading_eligible": False}
 
 
