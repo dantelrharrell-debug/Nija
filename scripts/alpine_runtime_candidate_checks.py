@@ -63,13 +63,6 @@ SQLITE_SOURCE_ID = "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6
 PIP_VERSION = "26.3"
 PIP_SHA256 = "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
 PIP_URL = "https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl"
-SETUPTOOLS_CANDIDATE_VERSION = "84.2.1"
-SETUPTOOLS_CANDIDATE_SHA256 = "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"
-SETUPTOOLS_CANDIDATE_URL = (
-    "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/"
-    "setuptools-84.2.1-py3-none-any.whl"
-)
-RUNTIME_PIN_OVERRIDES = {"setuptools": ("84.1.0", SETUPTOOLS_CANDIDATE_VERSION)}
 XGBOOST_DIRECTORY = Path("/opt/nija-xgboost-backport")
 XGBOOST_MEMBER = "xgboost-2.0.3/cpp_src/src/common/io.cc"
 XGBOOST_ORIGINAL_MEMBER_SHA256 = "22f56516c3a69a417b5308022a5ef031944065b20691193dbe8abc2cbbb4790f"
@@ -241,11 +234,9 @@ def _site_packages() -> None:
             sys.path.append(path)
 
 
-def verify_pins(requirements: Path,
-                candidate_overrides: dict[str, tuple[str, str]] | None = None) -> dict[str, str]:
-    """Verify direct runtime pins, allowing only explicitly reviewed candidate overrides."""
+def verify_pins(requirements: Path) -> dict[str, str]:
+    """Verify every direct runtime pin is present at its unchanged version."""
     installed = {}
-    candidate_overrides = candidate_overrides or {}
     for line in requirements.read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
         if not line:
@@ -253,40 +244,11 @@ def verify_pins(requirements: Path,
         match = re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\[[^]]+\])?==([^\s]+)", line)
         _require(match is not None, "runtime requirement is not an exact pin")
         name, expected = match.groups()
-        canonical = _canonical(name)
-        override = candidate_overrides.get(canonical)
-        if override is not None:
-            _require(expected == override[0], "candidate override does not match the requirements pin: " + name)
-            expected = override[1]
         actual = importlib.metadata.version(name)
         _require(actual == expected, "installed runtime dependency differs from its pin: " + name)
-        installed[canonical] = actual
+        installed[_canonical(name)] = actual
     _require(bool(installed), "runtime pin inventory is empty")
     return installed
-
-
-def verify_candidate_setuptools(report: dict, requirements: str, installed_version: str) -> dict[str, str]:
-    """Bind the candidate-only setuptools fix to its exact wheel and hash."""
-    rows = report.get("install")
-    _require(isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict),
-             "setuptools security-upgrade report is missing or ambiguous")
-    row = rows[0]
-    metadata, download = row.get("metadata", {}), row.get("download_info", {})
-    _require(metadata.get("name") == "setuptools" and
-             metadata.get("version") == SETUPTOOLS_CANDIDATE_VERSION and
-             installed_version == SETUPTOOLS_CANDIDATE_VERSION,
-             "candidate setuptools version differs from its reviewed pin")
-    _require(download.get("url") == SETUPTOOLS_CANDIDATE_URL and
-             download.get("archive_info", {}).get("hashes", {}).get("sha256") == SETUPTOOLS_CANDIDATE_SHA256,
-             "candidate setuptools archive URL or checksum changed")
-    expected = "setuptools @ " + SETUPTOOLS_CANDIDATE_URL + " --hash=sha256:" + SETUPTOOLS_CANDIDATE_SHA256 + "\n"
-    _require(requirements == expected, "candidate setuptools hash requirement changed")
-    return {
-        "requirements_pin": RUNTIME_PIN_OVERRIDES["setuptools"][0],
-        "installed_version": SETUPTOOLS_CANDIDATE_VERSION,
-        "url": SETUPTOOLS_CANDIDATE_URL,
-        "sha256": SETUPTOOLS_CANDIDATE_SHA256,
-    }
 
 
 def verify_pip_bootstrap(report: dict, requirements: str, installed_version: str) -> dict[str, str]:
@@ -582,13 +544,8 @@ def verify_runtime() -> dict:
                      "KRAKEN_PLATFORM_API_KEY", "KRAKEN_PLATFORM_API_SECRET", "REDIS_URL"):
         _require(not os.environ.get(variable), "production credential was supplied to an isolated probe")
     _site_packages()
-    pins = verify_pins(Path("/app/requirements.txt"), RUNTIME_PIN_OVERRIDES)
+    pins = verify_pins(Path("/app/requirements.txt"))
     pip_installer = installed_pip_bootstrap()
-    setuptools_upgrade = verify_candidate_setuptools(
-        json.loads(Path("/opt/nija-setuptools-security-upgrade.json").read_text()),
-        Path("/opt/nija-setuptools-security-upgrade-requirements.txt").read_text(),
-        importlib.metadata.version("setuptools"),
-    )
 
     import numpy as np
     import pandas as pd
@@ -721,7 +678,6 @@ def verify_runtime() -> dict:
         "native_library_sha256": native_libraries,
         "runtime_pin_count": len(pins),
         "pip_installer": pip_installer,
-        "candidate_runtime_overrides": {"setuptools": setuptools_upgrade},
         "requirements_sha256": hashlib.sha256(Path("/app/requirements.txt").read_bytes()).hexdigest(),
         "native_model_tests": "passed with synthetic arrays; no strategy or exchange invoked",
         "xgboost_library_sha256": xgboost_digest,

@@ -6,7 +6,6 @@ on:
       - '.github/workflows/kraken-alpine-runtime-candidate.yml'
       - 'scripts/prepare_alpine_runtime_candidate.py'
       - 'scripts/alpine_runtime_candidate_checks.py'
-      - 'scripts/alpine_runtime_candidate_vex.json'
       - 'scripts/sqlite_backport_candidate.py'
       - 'tests/test_alpine_runtime_candidate.py'
       - 'tests/test_sqlite_backport_candidate.py'
@@ -38,7 +37,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/nija-alpine"
-          cp scripts/alpine_runtime_candidate_vex.json "$RUNNER_TEMP/nija-alpine/"
           # The production context deliberately omits CI-only helpers. Supply
           # these two reviewed helpers through a distinct, otherwise empty context.
           mkdir "$RUNNER_TEMP/nija-alpine-support"
@@ -134,8 +132,7 @@ jobs:
             nija-source-build-verification.json nija-source-constraints.txt nija-build-apk-installed.txt \
             nija-runtime-apk-installed.txt nija-metadata-apk-installed.txt nija-build-constraints.txt \
             nija-build-tool-versions.txt nija-cryptography-linkage.txt nija-sqlite-build-apk-installed.txt \
-            nija-psycopg-linkage.txt nija-libpq-linkage.txt \
-            nija-setuptools-security-upgrade.json nija-setuptools-security-upgrade-requirements.txt; do
+            nija-psycopg-linkage.txt nija-libpq-linkage.txt; do
             docker cp "$container:/opt/$file" "$evidence/$file"
             test -s "$evidence/$file"
           done
@@ -199,7 +196,6 @@ jobs:
           fail-build: true
           severity-cutoff: high
           cache-db: false
-          vex: scripts/alpine_runtime_candidate_vex.json
       - name: Generate the exact-image software bill of materials
         if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
         env:
@@ -219,8 +215,6 @@ jobs:
           evidence="$RUNNER_TEMP/nija-alpine"
           jq -e '.runtime_pin_count > 0 and .live_orders_enabled == false and
             .pip_installer.version == "26.3" and
-            .candidate_runtime_overrides.setuptools.requirements_pin == "84.1.0" and
-            .candidate_runtime_overrides.setuptools.installed_version == "84.2.1" and
             .python_openssl_version_info == [3,5,0,10,0] and
             (.openssl_apk_versions.libssl3 | startswith("3.5.10-r")) and
             (.openssl_apk_versions.libcrypto3 | startswith("3.5.10-r")) and
@@ -253,8 +247,6 @@ jobs:
             .pkginfo.pkgver == ["3.54.1-r100"]' "$evidence/nija-sqlite-backport/package-verification.json" >/dev/null
           test -n "$GRYPE_SARIF" && test -s "$GRYPE_SARIF"
           jq -e '.version == "2.1.0" and (.runs | length > 0)' "$GRYPE_SARIF" >/dev/null
-          jq -e 'all(.runs[]?.results[]?; .ruleId != "CVE-2026-119586-sqlite-libs")' \
-            "$evidence/grype.sarif" >/dev/null
           cp "$GRYPE_SARIF" "$evidence/grype.sarif"
           git diff --exit-code -- Dockerfile requirements.txt
       - name: Hash retained evidence including unsuccessful build output

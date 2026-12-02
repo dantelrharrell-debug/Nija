@@ -303,29 +303,6 @@ fi
         self.assertIn("scripts/*", (ROOT / ".dockerignore").read_text())
         self.assertNotIn("!scripts/alpine_runtime_candidate_checks.py", (ROOT / ".dockerignore").read_text())
 
-    def test_candidate_refreshes_vulnerable_setuptools_vendor_bundle(self) -> None:
-        candidate = prepare.prepare_candidate(self.source)
-        self.assertIn("setuptools-84.2.1-py3-none-any.whl", candidate)
-        self.assertIn("ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2", candidate)
-        self.assertIn("--no-deps --force-reinstall", candidate)
-        self.assertIn("/opt/nija-setuptools-security-upgrade.json", candidate)
-        self.assertIn("RUNTIME_PIN_OVERRIDES", (ROOT / "scripts/alpine_runtime_candidate_checks.py").read_text())
-
-    def test_sqlite_shell_vex_is_exact_and_backed_by_package_boundary(self) -> None:
-        vex = json.loads((ROOT / "scripts/alpine_runtime_candidate_vex.json").read_text())
-        self.assertEqual(len(vex["statements"]), 1)
-        statement = vex["statements"][0]
-        self.assertEqual(statement["vulnerability"]["name"], "CVE-2026-119586")
-        self.assertEqual(statement["status"], "not_affected")
-        self.assertEqual(statement["justification"], "vulnerable_code_not_present")
-        self.assertEqual(
-            statement["products"][0]["identifiers"]["purl"],
-            "pkg:apk/alpine/sqlite-libs@3.54.1-r100?arch=x86_64&distro=alpine-3.24.4&upstream=sqlite",
-        )
-        self.assertIn("sqlite3 executable", statement["impact_statement"])
-        workflow = (ROOT / ".github/workflows/kraken-alpine-runtime-candidate.yml").read_text()
-        self.assertIn("vex: scripts/alpine_runtime_candidate_vex.json", workflow)
-
     def test_private_signer_is_mounted_only_after_compilation_and_regressions(self) -> None:
         candidate = prepare.prepare_candidate(self.source)
         sqlite_stage = candidate.split("FROM ${PYTHON_BASE} AS sqlite-backport-builder\n", 1)[1]
@@ -629,38 +606,6 @@ class SourceArchiveEvidenceTests(unittest.TestCase):
             requirements.write_text("example-package>=1.2.3\n", encoding="utf-8")
             with self.assertRaises(RuntimeError):
                 check.verify_pins(requirements)
-
-    def test_candidate_setuptools_override_is_hash_and_report_bound(self) -> None:
-        requirements = (
-            "setuptools @ " + check.SETUPTOOLS_CANDIDATE_URL
-            + " --hash=sha256:" + check.SETUPTOOLS_CANDIDATE_SHA256 + "\n"
-        )
-        report = {"install": [{
-            "metadata": {"name": "setuptools", "version": check.SETUPTOOLS_CANDIDATE_VERSION},
-            "download_info": {
-                "url": check.SETUPTOOLS_CANDIDATE_URL,
-                "archive_info": {"hashes": {"sha256": check.SETUPTOOLS_CANDIDATE_SHA256}},
-            },
-        }]}
-        result = check.verify_candidate_setuptools(
-            report, requirements, check.SETUPTOOLS_CANDIDATE_VERSION,
-        )
-        self.assertEqual(result["requirements_pin"], "84.1.0")
-        self.assertEqual(result["installed_version"], check.SETUPTOOLS_CANDIDATE_VERSION)
-        with tempfile.TemporaryDirectory() as directory:
-            pins = Path(directory) / "requirements.txt"
-            pins.write_text("setuptools==84.1.0\n")
-            with patch.object(check.importlib.metadata, "version", return_value="84.2.1"):
-                self.assertEqual(
-                    check.verify_pins(pins, check.RUNTIME_PIN_OVERRIDES),
-                    {"setuptools": "84.2.1"},
-                )
-                with self.assertRaises(RuntimeError):
-                    check.verify_pins(pins)
-            pins.write_text("setuptools==84.0.0\n")
-            with patch.object(check.importlib.metadata, "version", return_value="84.2.1"):
-                with self.assertRaises(RuntimeError):
-                    check.verify_pins(pins, check.RUNTIME_PIN_OVERRIDES)
 
     def test_final_apk_inventory_records_both_system_openssl_packages(self) -> None:
         installed = "P:libcrypto3\nV:3.5.10-r0\n\nP:libssl3\nV:3.5.10-r0\n\nP:other\nV:1\n"

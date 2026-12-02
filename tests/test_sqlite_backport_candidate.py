@@ -124,11 +124,14 @@ class PackageMetadataTests(unittest.TestCase):
         self.library = b"synthetic-shared-library-bytes"
 
     def package_bytes(self, metadata: bytes | None = None, signature_name: str | None = None,
-                      signature_size: int = 512, *, link_target: str = "libsqlite3.so.3.54.1") -> bytes:
+                      signature_size: int = 512, *, link_target: str = "libsqlite3.so.3.54.1",
+                      payload: bytes | None = None) -> bytes:
+        if payload is None:
+            payload = (_tar_member("usr/lib/libsqlite3.so.0", b"", link_target=link_target)
+                       + _tar_member("usr/lib/libsqlite3.so.3.54.1", self.library))
         return (_tar_member(signature_name or self.signature_name, b"s" * signature_size)
                 + _tar_member(".PKGINFO", metadata if metadata is not None else self.metadata)
-                + _tar_member("usr/lib/libsqlite3.so.0", b"", link_target=link_target)
-                + _tar_member("usr/lib/libsqlite3.so.3.54.1", self.library))
+                + payload)
 
     def inspect(self, content: bytes) -> dict:
         with tempfile.TemporaryDirectory() as directory:
@@ -142,6 +145,7 @@ class PackageMetadataTests(unittest.TestCase):
         self.assertEqual(result["signature_members"], [self.signature_name])
         self.assertEqual(result["library_sha256"],
                          {"usr/lib/libsqlite3.so.3.54.1": hashlib.sha256(self.library).hexdigest()})
+        self.assertEqual(result["payload_files"], ["usr/lib/libsqlite3.so.0", "usr/lib/libsqlite3.so.3.54.1"])
         self.assertFalse(result["vendor_binary"])
         self.assertFalse(result["independent_certification"])
 
@@ -167,10 +171,28 @@ class PackageMetadataTests(unittest.TestCase):
     def test_rejects_duplicate_metadata_and_library_inventory(self) -> None:
         for extra in (_tar_member(".PKGINFO", self.metadata),
                       _tar_member("usr/lib/libsqlite3.so.3.54.1", self.library),
+                      _tar_member("usr/lib/libsqlite3.so.0", b"", link_target="libsqlite3.so.3.54.1"),
                       _tar_member("usr/lib/libsqlite3.so.other", self.library),
                       _tar_member("usr/bin/sqlite3", b"unreviewed shell")):
             with self.subTest(extra_size=len(extra)), self.assertRaises(RuntimeError):
                 self.inspect(self.package_bytes() + extra)
+
+    def test_rejects_missing_or_misdirected_library_links_and_unexpected_payload_types(self) -> None:
+        library = _tar_member("usr/lib/libsqlite3.so.3.54.1", self.library)
+        link = _tar_member("usr/lib/libsqlite3.so.0", b"", link_target="libsqlite3.so.3.54.1")
+        payloads = (
+            library,
+            link,
+            _tar_member("usr/lib/libsqlite3.so.0.8.6", self.library) + link,
+            _tar_member("usr/lib/extra/libsqlite3.so.3.54.1", self.library) + link,
+            _tar_member("usr/lib/libsqlite3.so.3.54.1", b"", link_target="../../bin/sqlite3") + link,
+            library + _tar_member("usr/lib/libsqlite3.so.0", self.library),
+            library + _tar_member("usr/lib/libsqlite3.so.0", b"", link_target="../../bin/sqlite3"),
+            library + _tar_member("usr/lib/libsqlite3.so.0", b"", link_target="/usr/lib/libsqlite3.so.3.54.1"),
+        )
+        for index, payload in enumerate(payloads):
+            with self.subTest(case=index), self.assertRaises(RuntimeError):
+                self.inspect(self.package_bytes(payload=payload))
 
 
 if __name__ == "__main__":
