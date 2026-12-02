@@ -117,8 +117,9 @@ def test_partial_history_is_failure_not_certificate_and_no_automatic_retry(root)
     assert "private upstream" not in output
     assert json.loads(output) == dict(
         request_id=ID, collection_succeeded=False,
-        error_type="RuntimeError", trading_authorized=False,
+        error_type="IncompleteHistory", trading_authorized=False,
         transport_mode_label="transport_mode_unverified",
+        error_code="private_read_raised", error_endpoint="Balance",
     )
     assert not run(root, [broker])
 

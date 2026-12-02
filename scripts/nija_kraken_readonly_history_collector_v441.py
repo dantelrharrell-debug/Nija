@@ -86,6 +86,8 @@ def history_failure_diagnostic(exc: BaseException) -> dict[str, str]:
         return {}
     reasons = {
         "API failure": "api_failure",
+        "private read timed out": "private_read_timeout",
+        "private read raised": "private_read_raised",
         "malformed result": "malformed_result",
         "invalid amount": "invalid_amount",
         "invalid asset or amount": "invalid_balance",
@@ -492,19 +494,18 @@ def collect_from_existing_broker(broker: Any, *, account_scope: str,
         require_matching_scope()
         # The serializer returns a fresh dict: nonce stamping must not leak into
         # the next cursor page. Call the existing client exactly once per read.
+        wire_params = cursor_read_params(broker, endpoint, params)
         if on_private_read is not None:
             on_private_read(endpoint, "started")
         started = time.time() if on_private_response is not None else None
         try:
-            payload = private_call(
-                endpoint, cursor_read_params(broker, endpoint, params),
-                category=monitoring_category,
-            )
-            finished = time.time() if on_private_response is not None else None
-        except Exception:
+            payload = private_call(endpoint, wire_params, category=monitoring_category)
+        except Exception as exc:
             if on_private_read is not None:
                 on_private_read(endpoint, "raised")
-            raise
+            reason = "private read timed out" if isinstance(exc, TimeoutError) else "private read raised"
+            raise IncompleteHistory(f"{endpoint}: {reason}") from None
+        finished = time.time() if on_private_response is not None else None
         if on_private_read is not None:
             # Returned describes transport completion, never broker acceptance.
             on_private_read(endpoint, "returned")
