@@ -87,20 +87,24 @@ RUN set -eu; \\
     done; \\
     sha256sum testfixture sqlite3.c > /opt/nija-sqlite-backport/testfixture-sha256.txt
 # This ephemeral CI key authenticates build origin only, never source approval.
+# abuild's index verifies each signed APK through its command-local APK value.
+# Prepare that private keyring first; never add this key to system trust.
 RUN --mount=type=secret,id=nija-sqlite-ci-key,target=/run/secrets/nija-sqlite-ci.rsa,required=true,mode=0400 \\
     set -eu; \\
     openssl pkey -in /run/secrets/nija-sqlite-ci.rsa -pubout \\
       -out /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub; \\
+    mkdir -m 700 /tmp/nija-sqlite-trust; \\
+    trap 'rm -rf /tmp/nija-sqlite-trust' EXIT; \\
+    cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \\
     export ABUILD_CONF=/dev/null ABUILD_USERCONF=/dev/null JOBS=2 \\
       PACKAGER_PRIVKEY=/run/secrets/nija-sqlite-ci.rsa \\
       PACKAGER_PUBKEY=/opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub sigtype=RSA256 \\
       PACKAGER='NIJA isolated CI experiment; not an Alpine release or independent approval'; \\
     abuild-sign --installed; \\
-    abuild -F -K -P /opt/nija-sqlite-backport/packages -s /opt/nija-sqlite-backport/sources \\
-      rootpkg index 2>&1 | tee /opt/nija-sqlite-backport/abuild-package.log; \\
-    mkdir /tmp/nija-sqlite-trust; \\
-    cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \\
-    apk --keys-dir /tmp/nija-sqlite-trust verify \\
+    APK='apk --no-network --keys-dir /tmp/nija-sqlite-trust' \\
+      abuild -F -K -P /opt/nija-sqlite-backport/packages -s /opt/nija-sqlite-backport/sources \\
+        rootpkg index 2>&1 | tee /opt/nija-sqlite-backport/abuild-package.log; \\
+    apk --no-network --keys-dir /tmp/nija-sqlite-trust verify \\
       /opt/nija-sqlite-backport/packages/nija-experimental/x86_64/sqlite-libs-3.54.1-r100.apk \\
       2>&1 | tee /opt/nija-sqlite-backport/apk-signature-verification.log; \\
     rm -rf /tmp/nija-sqlite-trust

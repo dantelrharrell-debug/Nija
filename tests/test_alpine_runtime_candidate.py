@@ -108,6 +108,33 @@ class AlpineRecipeTests(unittest.TestCase):
         self.assertIn('--secret "id=nija-sqlite-ci-key,src=$signer_file"', workflow)
         self.assertIn('trap \'rm -f "$signer_file"; rmdir "$signer_directory"\' EXIT', workflow)
 
+    def test_sqlite_index_receives_its_isolated_public_key_before_verification(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        signing = candidate.split("RUN --mount=type=secret,id=nija-sqlite-ci-key,", 1)[1]
+        signing = signing.split("\nRUN python -I -S /opt/sqlite_backport_candidate.py package", 1)[0]
+        keyring = "mkdir -m 700 /tmp/nija-sqlite-trust;"
+        public_key = "cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/;"
+        invocation = "APK='apk --no-network --keys-dir /tmp/nija-sqlite-trust'"
+        self.assertLess(signing.index(keyring), signing.index(public_key))
+        self.assertLess(signing.index(public_key), signing.index(invocation))
+        self.assertLess(signing.index(invocation), signing.index("rootpkg index"))
+        self.assertIn("apk --no-network --keys-dir /tmp/nija-sqlite-trust verify", signing)
+        self.assertIn("trap 'rm -rf /tmp/nija-sqlite-trust' EXIT;", signing)
+        self.assertEqual(signing.count("APK="), 1)
+        self.assertNotIn("cp /etc/apk/keys", signing)
+        self.assertNotIn(" /etc/apk/keys/", signing)
+        self.assertNotIn("--allow-untrusted", signing)
+
+    def test_sqlite_index_keyring_override_does_not_escape_the_signing_command(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        self.assertNotIn("ENV APK=", candidate)
+        self.assertNotIn("export APK=", candidate)
+        self.assertIn("APK='apk --no-network --keys-dir /tmp/nija-sqlite-trust' \\\n"
+                      "      abuild -F -K", candidate)
+        builder = candidate.split("FROM ${PYTHON_BASE} AS alpine-dependencies\n", 1)[1]
+        self.assertNotIn("APK=", builder)
+        self.assertNotIn("COPY --from=sqlite-backport-builder /tmp/nija-sqlite-trust", candidate)
+
     def test_native_crypto_build_keeps_backend_pins_separate_from_runtime(self) -> None:
         candidate = prepare.prepare_candidate(self.source)
         self.assertIn("--build-constraint /opt/nija-build-constraints.txt", candidate)
