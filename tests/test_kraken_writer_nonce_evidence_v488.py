@@ -60,16 +60,64 @@ class Broker:
         self.api = types.SimpleNamespace(key=KEY, _nonce=self._kraken_private_call_nonce)
 
 
-def build(broker):
+def build(broker, *, clock=lambda: 1000.0):
     return make_kraken_writer_nonce_providers(
         broker, account_scope=SCOPE,
         approved_api_key_sha256=hashlib.sha256(KEY.encode()).hexdigest(),
         reviewed_provider_ids=IDS, independently_reviewed=True,
-        clock=lambda: 1000.0,
+        clock=clock,
     )
 
 
 class TestWriterNonceEvidence(unittest.TestCase):
+    def setUp(self):
+        from bot import writer_generation_handoff_v45_patch as process_source
+
+        self.process_source = process_source
+        self.process_ttl = 25000
+        self.process_runtime = types.SimpleNamespace(
+            acquired=True, lost=False, _local_fallback=False,
+            _generation=11, _token="offline-process-token",
+            _lock_key="offline:process-lock", _lock_value="offline-owner:offline-process-token",
+        )
+        self.process_reads = []
+
+        def get(key):
+            self.process_reads.append(("get", key))
+            if key == self.process_runtime._lock_key:
+                return self.process_runtime._lock_value
+            self.assertEqual(key, "offline:process-generation")
+            return self.process_runtime._generation
+
+        def pttl(key):
+            self.process_reads.append(("pttl", key))
+            self.assertEqual(key, self.process_runtime._lock_key)
+            return self.process_ttl
+
+        self.process_runtime._client = types.SimpleNamespace(get=get, pttl=pttl)
+        patches = (
+            patch.object(process_source, "_runtime", side_effect=lambda: (self.process_runtime, "")),
+            patch("bot.writer_authority_generation_convergence_v57_patch._v45_module",
+                  return_value=process_source),
+            patch.dict("os.environ", {
+                "NIJA_WRITER_FENCING_TOKEN": self.process_runtime._token,
+                "NIJA_LEASE_GENERATION_KEY": "offline:process-generation",
+            }),
+        )
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def lease_statuses(broker, lifetimes):
+        status = broker._distributed_nonce_manager.get_writer_lease_status
+        remaining = iter(lifetimes)
+
+        def read(key):
+            return {**status(key), "ttl_remaining_ms": next(remaining)}
+
+        broker._distributed_nonce_manager.get_writer_lease_status = read
+
     def test_valid_runtime_yields_only_two_diagnostic_fields(self):
         broker = Broker()
         with patch("bot.execution_authority_context.assert_distributed_writer_authority"):
@@ -140,6 +188,106 @@ class TestWriterNonceEvidence(unittest.TestCase):
         with patch("bot.execution_authority_context.assert_distributed_writer_authority"):
             with self.assertRaisesRegex(KrakenWriterEvidenceDenied, "writer_evidence_changed_or_stale"):
                 build(broker)["writer_lease"]()
+
+    def test_nonce_lease_expiry_is_preserved_for_both_observations(self):
+        for field in IDS:
+            with self.subTest(field=field):
+                broker = Broker()
+                self.lease_statuses(broker, [8000, 25000])
+                with patch("bot.execution_authority_context.assert_distributed_writer_authority"):
+                    row = build(broker)[field]()
+                self.assertEqual(row["observed_at_epoch"], 1000.0)
+                self.assertEqual(row["expires_at_epoch"], 1008.0)
+                cert = evaluate_pretrade_certificate(
+                    {field: row}, account=SCOPE,
+                    trusted_provider_ids={name: IDS.get(name, "approved-" + name) for name in REQUIRED},
+                    now_epoch=1008.0,
+                )
+                self.assertEqual(cert["failure_reasons"][field], "observation_expired")
+
+    def test_process_lease_expiry_is_preserved_for_both_observations(self):
+        self.process_ttl = 7000
+        for field in IDS:
+            with self.subTest(field=field), patch(
+                    "bot.execution_authority_context.assert_distributed_writer_authority"):
+                row = build(Broker())[field]()
+                self.assertEqual(row["expires_at_epoch"], 1007.0)
+        self.assertEqual(sum(command == "pttl" for command, _ in self.process_reads), 4)
+
+    def test_process_renewal_does_not_extend_original_evidence(self):
+        lifetimes = iter([7000, 25000])
+        self.process_runtime._client.pttl = lambda _key: next(lifetimes)
+        with patch("bot.execution_authority_context.assert_distributed_writer_authority"):
+            row = build(Broker())["writer_lease"]()
+        self.assertEqual(row["expires_at_epoch"], 1007.0)
+
+    def test_read_elapsed_time_cannot_extend_either_lease(self):
+        for limiting_lease in ("nonce", "process"):
+            for field in IDS:
+                with self.subTest(limiting_lease=limiting_lease, field=field):
+                    broker = Broker()
+                    self.process_ttl = 7000 if limiting_lease == "process" else 25000
+                    if limiting_lease == "nonce":
+                        self.lease_statuses(broker, [7000, 25000])
+                    ticks = iter([1000.0, 1008.0])
+                    with patch("bot.execution_authority_context.assert_distributed_writer_authority"):
+                        with self.assertRaises(KrakenWriterEvidenceDenied):
+                            build(broker, clock=lambda: next(ticks))[field]()
+
+    def test_frozen_wall_clock_cannot_extend_a_lease(self):
+        self.process_ttl = 7000
+        with patch("bot.execution_authority_context.assert_distributed_writer_authority"), patch(
+                "bot.kraken_writer_nonce_evidence_v488.time.monotonic", side_effect=[1000.0, 1008.0]):
+            with self.assertRaises(KrakenWriterEvidenceDenied):
+                build(Broker())["writer_lease"]()
+
+    def test_monotonic_clock_regression_denied(self):
+        with patch("bot.execution_authority_context.assert_distributed_writer_authority"), patch(
+                "bot.kraken_writer_nonce_evidence_v488.time.monotonic", side_effect=[1000.0, 999.0]):
+            with self.assertRaises(KrakenWriterEvidenceDenied):
+                build(Broker())["writer_lease"]()
+
+    def test_invalid_process_lease_cannot_certify(self):
+        for lifetime in (-2, -1, 0):
+            with self.subTest(lifetime=lifetime), patch(
+                    "bot.execution_authority_context.assert_distributed_writer_authority"):
+                self.process_ttl = lifetime
+                with self.assertRaises(KrakenWriterEvidenceDenied):
+                    build(Broker())["writer_lease"]()
+
+    def test_process_generation_change_during_read_is_rejected(self):
+        broker = Broker()
+        original = broker._distributed_nonce_manager.get_writer_lease_status
+
+        def changed_generation(key):
+            self.process_runtime._generation += 1
+            return original(key)
+
+        broker._distributed_nonce_manager.get_writer_lease_status = changed_generation
+        with patch("bot.execution_authority_context.assert_distributed_writer_authority"):
+            with self.assertRaises(KrakenWriterEvidenceDenied):
+                build(broker)["nonce_sequence"]()
+
+    def test_process_runtime_replacement_cannot_reuse_old_identity(self):
+        broker = Broker()
+        original = broker._distributed_nonce_manager.get_writer_lease_status
+
+        def replace_runtime(key):
+            self.process_runtime = types.SimpleNamespace(**vars(self.process_runtime))
+            return original(key)
+
+        broker._distributed_nonce_manager.get_writer_lease_status = replace_runtime
+        with patch("bot.execution_authority_context.assert_distributed_writer_authority"):
+            with self.assertRaises(KrakenWriterEvidenceDenied):
+                build(broker)["writer_lease"]()
+
+    def test_long_leases_do_not_extend_sixty_second_maximum(self):
+        self.process_ttl = 120000
+        broker = Broker()
+        self.lease_statuses(broker, [120000, 120000])
+        with patch("bot.execution_authority_context.assert_distributed_writer_authority"):
+            row = build(broker)["writer_lease"]()
+        self.assertEqual(row["expires_at_epoch"], 1060.0)
 
 
 if __name__ == "__main__":

@@ -305,7 +305,7 @@ class TestKillSwitchPropagation:
         mock_ks = MagicMock()
         mock_factory = MagicMock(return_value=mock_ks)
 
-        with patch("portfolio_kill_switch.PortfolioKillSwitch._propagate_to_kill_switch") as mock_prop:
+        with patch("bot.portfolio_kill_switch.PortfolioKillSwitch._propagate_to_kill_switch") as mock_prop:
             pks_manual.trigger("Propagation test", source="TEST")
             mock_prop.assert_called_once()
             args = mock_prop.call_args[0]

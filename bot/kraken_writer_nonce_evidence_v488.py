@@ -7,6 +7,8 @@ changes ledger state, registers a collector, or grants execution authority.
 
 Both observations are v452 single-field diagnostics. A separately approved
 account/key inventory and real runtime integration review are required.
+Their lifetimes cannot outlast either observed process or nonce lease, and
+later lease renewals cannot extend the original collection's expiration.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ FIELDS = ("writer_lease", "nonce_sequence")
 _MAX_AGE_S = 60.0
 _MIN_TTL_MS = 5000
 _MISSING = object()
+_PROCESS_IDENTITY = ("generation", "token", "lock_key", "lock_value", "generation_key")
 
 
 class KrakenWriterEvidenceDenied(ValueError):
@@ -58,6 +61,28 @@ def _nonce_bindings(broker: Any, api: Any) -> tuple[Any, Any, Any]:
     return manager, key_id, generator
 
 
+def _process_writer_lease() -> tuple[Any, Any, dict[str, Any]]:
+    """Read the canonical process proof without acquiring or renewing authority."""
+    # Use the same active prebot/canonical module selected by the existing
+    # assertion. Its proof reader only reads the existing runtime and Redis;
+    # unlike the generation-repair wrapper, it does not republish local state.
+    from bot.writer_authority_generation_convergence_v57_patch import _v45_module
+
+    source = _v45_module()
+    prove = getattr(source, "_prove_process_writer", None)
+    if not callable(prove):
+        raise KrakenWriterEvidenceDenied("process_writer_lease_unavailable")
+    proof, reason = prove()
+    if (not isinstance(proof, Mapping) or reason != ""
+            or proof.get("runtime") is None or proof.get("client") is None
+            or not _positive_int(proof.get("generation"))
+            or not _positive_int(proof.get("pttl_ms"))
+            or any(not isinstance(proof.get(name), str) or not proof[name].strip()
+                   for name in _PROCESS_IDENTITY if name != "generation")):
+        raise KrakenWriterEvidenceDenied("process_writer_lease_unverified")
+    return source, prove, dict(proof)
+
+
 def make_kraken_writer_nonce_providers(
     broker: Any, *, account_scope: str, approved_api_key_sha256: str,
     reviewed_provider_ids: Mapping[str, str],
@@ -86,8 +111,10 @@ def make_kraken_writer_nonce_providers(
 
     def read(field: str) -> Mapping[str, Any]:
         try:
+            monotonic_started = time.monotonic()
             started = clock()
-            if not _finite_nonnegative(started) or started <= 0:
+            if (not _finite_nonnegative(started) or started <= 0
+                    or not _finite_nonnegative(monotonic_started)):
                 raise KrakenWriterEvidenceDenied("observation_clock_invalid")
             if getattr(broker, "connected", False) is not True:
                 raise KrakenWriterEvidenceDenied("broker_disconnected")
@@ -122,6 +149,7 @@ def make_kraken_writer_nonce_providers(
             # that method may invoke ensure_writer_lease() and mutate Redis.
             from bot.execution_authority_context import assert_distributed_writer_authority
             assert_distributed_writer_authority()
+            process_first = _process_writer_lease()
 
             def status() -> tuple[str, int, int, float]:
                 row = manager.get_writer_lease_status(expected_key_id)
@@ -154,9 +182,13 @@ def make_kraken_writer_nonce_providers(
                 nonce_counter = right
             second = status()
             assert_distributed_writer_authority()
+            process_second = _process_writer_lease()
             finished = clock()
+            monotonic_finished = time.monotonic()
             if (not _finite_nonnegative(finished)
                     or not 0 <= finished - started <= _MAX_AGE_S
+                    or not _finite_nonnegative(monotonic_finished)
+                    or not 0 <= monotonic_finished - monotonic_started <= _MAX_AGE_S
                     or first[:2] != second[:2]
                     or second[2] < _MIN_TTL_MS
                     or not _finite_nonnegative(second[3])
@@ -172,6 +204,26 @@ def make_kraken_writer_nonce_providers(
             if (current_manager is not manager or current_key_id != expected_key_id
                     or current_generator is not generator):
                 raise KrakenWriterEvidenceDenied("writer_evidence_changed_or_stale")
+            if (process_first[0] is not process_second[0]
+                    or process_first[1] is not process_second[1]
+                    or any(process_first[2][name] is not process_second[2][name]
+                           for name in ("runtime", "client"))
+                    or any(process_first[2][name] != process_second[2][name]
+                           for name in _PROCESS_IDENTITY)):
+                raise KrakenWriterEvidenceDenied("process_writer_lease_changed")
+
+            # Anchor every lifetime at collection start, before any TTL read.
+            # This is conservative even if a lease renews between observations;
+            # later reads never extend the first proof's lifetime. Monotonic
+            # elapsed time also prevents a stalled wall clock retaining proof.
+            lifetime = min(
+                _MAX_AGE_S, first[2] / 1000.0, second[2] / 1000.0,
+                process_first[2]["pttl_ms"] / 1000.0,
+                process_second[2]["pttl_ms"] / 1000.0,
+            )
+            if (finished - started >= lifetime
+                    or monotonic_finished - monotonic_started >= lifetime):
+                raise KrakenWriterEvidenceDenied("writer_lease_expired_during_read")
 
             digest = hashlib.sha256(json.dumps(
                 [field, account_scope, first[0], first[1], nonce_counter, repr(started)],
@@ -186,6 +238,7 @@ def make_kraken_writer_nonce_providers(
                 "read_only": True,
                 "scope_verified": True,
                 "observed_at_epoch": started,
+                "expires_at_epoch": started + lifetime,
                 "authorizes_orders": False,
                 "provenance": {
                     "account_scope_verified": True,
