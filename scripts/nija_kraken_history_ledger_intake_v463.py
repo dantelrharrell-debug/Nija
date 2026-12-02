@@ -220,6 +220,20 @@ def _exact_ledger_references(
             or not isinstance(trades, Mapping) or not 1 <= len(trades) <= 50):
         raise IntakeFailure("exact_receipt_pending_scope_invalid")
 
+    # Check both directions before counting gaps. Iterating only returned fills
+    # would silently omit an order-listed fill missing from the exact receipt.
+    for order_id, order in orders.items():
+        fill_ids = order.get("trades") if isinstance(order, Mapping) else None
+        if (not isinstance(fill_ids, list)
+                or any(not isinstance(fill_id, str) or not fill_id
+                       or any(c.isspace() for c in fill_id) for fill_id in fill_ids)
+                or len(fill_ids) != len(set(fill_ids))):
+            raise IntakeFailure("exact_receipt_order_link_invalid")
+        for fill_id in fill_ids:
+            fill = trades.get(fill_id)
+            if not isinstance(fill, Mapping) or fill.get("ordertxid") != order_id:
+                raise IntakeFailure("exact_receipt_order_link_invalid")
+
     result = {
         "matching": 0, "missing": 0, "conflicting": 0,
         "fills_absent_from_history": 0, "fills_without_ledger_references": 0,
