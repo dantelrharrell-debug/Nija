@@ -58,6 +58,14 @@ Optional features require accurate disclosures and appropriate choices for their
 
 Before making a statement about personal-data sale, advertising sharing, cross-app tracking, AI training, or complete anonymity, NIJA must verify the enabled integrations and their applicable terms. This draft makes no unsupported blanket promise about those matters. New AI processing must have documented data categories, recipients, activation conditions, retention, and deletion treatment before release.
 
+### Google Analytics and Google Ads — proposed disclosure for verified deployments
+
+Where enabled, NIJA uses Google Analytics to understand website usage and Google Ads to measure advertising performance. Depending on the enabled configuration and applicable choices, Google may process IP addresses, device and browser details, website activity, cookies and advertising identifiers. Beginning February 1, 2027, where a Google Analytics property is linked to Google Ads, Google may use IP-address signals from visitors in the European Economic Area, United Kingdom and Switzerland for advertising measurement and, only where separately authorized and valid consent obtained, advertising personalization. Google's Analytics-specific handling remains unchanged: individual IP addresses are not logged or stored in Analytics after geolocation processing.
+
+Learn more about [how Google uses information from sites and apps that use its services](https://policies.google.com/technologies/partner-sites). Where applicable, visitors can manage or withdraw their choices through the website's Privacy choices control.
+
+**Internal publication gate (remove from public copy):** Verify the actual Google property links, regional advertising settings, browser/server-side data flows and operation of the Privacy choices control before publishing. The notice does not grant any new consent or authorize additional sharing or personalization. Retain the current public effective date until actual approved publication.
+
 ## 5. Security
 
 NIJA's architecture includes authentication, access controls, password hashing, and encrypted storage in supported credential and device-token components. Each deployed service still requires verification of configuration, permissions, transport protections, storage controls, logging, and recovery. Encryption in one component does not establish encryption or access protection everywhere.

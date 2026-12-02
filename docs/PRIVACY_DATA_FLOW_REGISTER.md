@@ -195,6 +195,23 @@ permission to pay, cancel, activate hibernation, change retention or delete data
 | **Medium — Rights and incident operations** | NIJA owner; designated support/security operator | Verified request intake, identity checks, response/escalation responsibilities, processor coordination, incident contacts and a documented exercise. Render's incident terms do not replace NIJA's application incident process. |
 | **Before enabling — AI, analytics or additional providers** | NIJA owner with engineering | Exact enabled implementation, minimized payload trace, provider settings/terms, required notices/choices, retention/deletion and isolation tests; reconcile website and mobile disclosures against the actual release. |
 
+## A16 targeted follow-up — Google advertising IP signals (December 2, 2026)
+
+**Status: source/documentation review only; deployment and consent certification open.** A dated provider announcement states that from February 1, 2027, linked Google Analytics properties can supply IP signals to Google Ads for measurement and personalization for the EEA, UK and Switzerland. Google Analytics IP handling itself is unchanged. Do not infer a property link, active personalization or lawful consent from account existence or analytics reports.
+
+Public website review found Google Analytics/Ads measurement disclosures and a Privacy choices footer link, but did not establish the required prominent Google data-processing link or functional consent behavior. The public website and repository source are separate publication surfaces. The proposed amendment in the privacy policy is not a published change.
+
+Targeted acceptance gates (reuse existing A16 and conversion-attribution work, including #3320 and #3921):
+
+- [ ] Read the actual GA4 property-to-Ads links, destination settings, advertising personalization, Google signals and applicable regional controls; record current state and scope without changing settings.
+- [ ] Inspect exact published IONOS tag wiring, consent UI and any Shopify/mobile/server-side integrations in scope; verify actual network behavior rather than inferred reporting status.
+- [ ] Add a prominent Google data-use link and accurate disclosures for verified routes; distinguish measurement from personalization and obtain valid consent where required. Retain consent records and provide clear withdrawal instructions.
+- [ ] Where a gap is confirmed, stage privacy-first Basic Consent Mode: denied defaults for analytics_storage, ad_storage, ad_user_data and ad_personalization; block optional tags before consent and on rejection; permit only separately approved purposes after valid consent. Do not enable personalization or expand data sharing. No new destination, enhanced conversions or audience upload.
+- [ ] Test synthetic clean sessions in EEA/UK/Switzerland: no choice, reject, analytics-only choice, withdrawal, reload and navigation. Capture sanitized consent state, tag requests, storage behavior and persistence; ensure no duplicate conversion, no sensitive form/financial data, and no disruption of essential site or checkout functionality. Compare a non-regional control session. Do not submit live leads or make charges.
+- [ ] Review any required jurisdiction-specific consent language, record retention, and actual publication date. Require owner approval, exact deployed readback and evidence before marking certified. Do not publish or change live settings under this review.
+
+Official references: [Google EU User Consent Policy](https://www.google.com/about/company/user-consent-policy/), [Consent Mode setup](https://developers.google.com/tag-platform/security/guides/consent), [Basic versus Advanced Consent Mode](https://developers.google.com/tag-platform/security/concepts/consent-mode), and [Google partner-site data use](https://policies.google.com/technologies/partner-sites). Preserve account-specific evidence privately; no private correspondence, account IDs, customer data or raw logs in the repository.
+
 ## Evidence acceptance and update procedure
 
 For each completed item, record the row ID, date/time, exact reviewed commit or
