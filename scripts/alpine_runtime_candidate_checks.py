@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import _ssl
 import argparse
 import ast
 import difflib
@@ -62,6 +63,13 @@ SQLITE_SOURCE_ID = "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6
 PIP_VERSION = "26.3"
 PIP_SHA256 = "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
 PIP_URL = "https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl"
+SETUPTOOLS_CANDIDATE_VERSION = "84.2.1"
+SETUPTOOLS_CANDIDATE_SHA256 = "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"
+SETUPTOOLS_CANDIDATE_URL = (
+    "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/"
+    "setuptools-84.2.1-py3-none-any.whl"
+)
+RUNTIME_PIN_OVERRIDES = {"setuptools": ("84.1.0", SETUPTOOLS_CANDIDATE_VERSION)}
 XGBOOST_DIRECTORY = Path("/opt/nija-xgboost-backport")
 XGBOOST_MEMBER = "xgboost-2.0.3/cpp_src/src/common/io.cc"
 XGBOOST_ORIGINAL_MEMBER_SHA256 = "22f56516c3a69a417b5308022a5ef031944065b20691193dbe8abc2cbbb4790f"
@@ -233,9 +241,11 @@ def _site_packages() -> None:
             sys.path.append(path)
 
 
-def verify_pins(requirements: Path) -> dict[str, str]:
-    """Verify every direct runtime pin is present at its unchanged version."""
+def verify_pins(requirements: Path,
+                candidate_overrides: dict[str, tuple[str, str]] | None = None) -> dict[str, str]:
+    """Verify direct runtime pins, allowing only explicitly reviewed candidate overrides."""
     installed = {}
+    candidate_overrides = candidate_overrides or {}
     for line in requirements.read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
         if not line:
@@ -243,11 +253,40 @@ def verify_pins(requirements: Path) -> dict[str, str]:
         match = re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\[[^]]+\])?==([^\s]+)", line)
         _require(match is not None, "runtime requirement is not an exact pin")
         name, expected = match.groups()
+        canonical = _canonical(name)
+        override = candidate_overrides.get(canonical)
+        if override is not None:
+            _require(expected == override[0], "candidate override does not match the requirements pin: " + name)
+            expected = override[1]
         actual = importlib.metadata.version(name)
         _require(actual == expected, "installed runtime dependency differs from its pin: " + name)
-        installed[_canonical(name)] = actual
+        installed[canonical] = actual
     _require(bool(installed), "runtime pin inventory is empty")
     return installed
+
+
+def verify_candidate_setuptools(report: dict, requirements: str, installed_version: str) -> dict[str, str]:
+    """Bind the candidate-only setuptools fix to its exact wheel and hash."""
+    rows = report.get("install")
+    _require(isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict),
+             "setuptools security-upgrade report is missing or ambiguous")
+    row = rows[0]
+    metadata, download = row.get("metadata", {}), row.get("download_info", {})
+    _require(metadata.get("name") == "setuptools" and
+             metadata.get("version") == SETUPTOOLS_CANDIDATE_VERSION and
+             installed_version == SETUPTOOLS_CANDIDATE_VERSION,
+             "candidate setuptools version differs from its reviewed pin")
+    _require(download.get("url") == SETUPTOOLS_CANDIDATE_URL and
+             download.get("archive_info", {}).get("hashes", {}).get("sha256") == SETUPTOOLS_CANDIDATE_SHA256,
+             "candidate setuptools archive URL or checksum changed")
+    expected = "setuptools @ " + SETUPTOOLS_CANDIDATE_URL + " --hash=sha256:" + SETUPTOOLS_CANDIDATE_SHA256 + "\n"
+    _require(requirements == expected, "candidate setuptools hash requirement changed")
+    return {
+        "requirements_pin": RUNTIME_PIN_OVERRIDES["setuptools"][0],
+        "installed_version": SETUPTOOLS_CANDIDATE_VERSION,
+        "url": SETUPTOOLS_CANDIDATE_URL,
+        "sha256": SETUPTOOLS_CANDIDATE_SHA256,
+    }
 
 
 def verify_pip_bootstrap(report: dict, requirements: str, installed_version: str) -> dict[str, str]:
@@ -398,8 +437,15 @@ def prepare_startup_probe(output: Path) -> None:
 
 
 def verify_system_openssl(version: tuple[int, ...]) -> None:
-    """Accept only the reviewed, patched 3.5 branch, not a newer vulnerable branch."""
-    _require(len(version) >= 3 and version[:2] == (3, 5) and version[2] >= 10,
+    """Accept only the reviewed, patched 3.5 branch from either supported tuple format."""
+    if len(version) == 3:
+        major, minor, patch = version
+    elif len(version) == 5:
+        major, minor, fix, patch, status = version
+        _require(fix == 0 and status == 0, "OpenSSL version tuple is not a final 3-part release")
+    else:
+        raise RuntimeError("OpenSSL version tuple format is unrecognized")
+    _require((major, minor) == (3, 5) and patch >= 10,
              "reviewed OpenSSL 3.5 security update is absent or its branch changed")
 
 
@@ -440,6 +486,23 @@ def verify_libpq_versions(compiled: int, runtime: int) -> None:
     """Require headers and actual libpq to match the reviewed signed package."""
     _require(type(compiled) is int and type(runtime) is int and compiled == runtime == 180007,
              "psycopg libpq headers/runtime differ from the reviewed PostgreSQL 18.7 package")
+
+
+def installed_apk_package_versions(installed_db: str, package_names: set[str]) -> dict[str, str]:
+    """Read exact installed APK versions from the final image package database."""
+    versions = {}
+    for block in installed_db.split("\n\n"):
+        fields = {}
+        for line in block.splitlines():
+            if line.startswith(("P:", "V:")):
+                fields[line[:1]] = line[2:]
+        name = fields.get("P")
+        if name in package_names:
+            _require(name not in versions and bool(fields.get("V")),
+                     "installed APK package record is missing or duplicated: " + name)
+            versions[name] = fields["V"]
+    _require(set(versions) == package_names, "required installed APK package is absent")
+    return versions
 
 
 def verify_runtime_openssl_text(version: str) -> tuple[int, int, int]:
@@ -500,6 +563,12 @@ def verify_runtime() -> dict:
     _require(sys.version_info[:3] == (3, 11, 18), "candidate interpreter changed")
     _require(Path(sys.executable).resolve() == Path("/usr/local/bin/python3.11"), "canonical interpreter path changed")
     python_openssl = verify_python_openssl(ssl.OPENSSL_VERSION, ssl.OPENSSL_VERSION_INFO)
+    openssl_apk_versions = installed_apk_package_versions(
+        Path("/lib/apk/db/installed").read_text(encoding="utf-8"), {"libcrypto3", "libssl3"},
+    )
+    _require(all(version.startswith("3.5.10-r") for version in openssl_apk_versions.values()),
+             "final-stage OpenSSL APK packages differ from the reviewed 3.5.10 release")
+    _require(shutil.which("sqlite3") is None, "SQLite CLI entered the candidate runtime")
     _require(not any(Path("/app").rglob(".render-*")), "protected artifact entered the candidate")
     _require(not Path("/opt/nija-build-tools").exists(), "build-tool environment entered the runtime")
     for binary in ("gcc", "g++", "cmake", "ninja", "git", "cargo", "rustc", "abuild", "pg_config"):
@@ -513,8 +582,13 @@ def verify_runtime() -> dict:
                      "KRAKEN_PLATFORM_API_KEY", "KRAKEN_PLATFORM_API_SECRET", "REDIS_URL"):
         _require(not os.environ.get(variable), "production credential was supplied to an isolated probe")
     _site_packages()
-    pins = verify_pins(Path("/app/requirements.txt"))
+    pins = verify_pins(Path("/app/requirements.txt"), RUNTIME_PIN_OVERRIDES)
     pip_installer = installed_pip_bootstrap()
+    setuptools_upgrade = verify_candidate_setuptools(
+        json.loads(Path("/opt/nija-setuptools-security-upgrade.json").read_text()),
+        Path("/opt/nija-setuptools-security-upgrade-requirements.txt").read_text(),
+        importlib.metadata.version("setuptools"),
+    )
 
     import numpy as np
     import pandas as pd
@@ -555,6 +629,10 @@ def verify_runtime() -> dict:
     # names. Looking only for "libssl.so" would miss "libssl-<hash>.so.1.1".
     native_libraries = {name: loaded_library_hashes(maps, name) for name in
                         ("libsqlite3.so", "libssl.so", "libcrypto.so", "libpq.so")}
+    python_ssl_linkage = {
+        "libssl": native_libraries["libssl.so"],
+        "libcrypto": native_libraries["libcrypto.so"],
+    }
     sqlite_package = json.loads(Path("/opt/nija-sqlite-backport/package-verification.json").read_text())
     with sqlite3.connect(":memory:") as identity_db:
         sqlite_source_id = identity_db.execute("SELECT sqlite_source_id()").fetchone()[0]
@@ -624,6 +702,10 @@ def verify_runtime() -> dict:
         "scope": "isolated native-library, identity, TLS and synthetic SQLite compatibility",
         "python": sys.version,
         "openssl": ssl.OPENSSL_VERSION,
+        "python_openssl_version_info": ssl.OPENSSL_VERSION_INFO,
+        "openssl_apk_versions": openssl_apk_versions,
+        "python_ssl_extension": str(Path(_ssl.__file__).resolve()),
+        "python_ssl_linkage": python_ssl_linkage,
         "cryptography_openssl": crypto_openssl,
         "both_openssl_implementations_checked": True,
         "cryptography_extension_sha256": crypto_digest,
@@ -639,6 +721,7 @@ def verify_runtime() -> dict:
         "native_library_sha256": native_libraries,
         "runtime_pin_count": len(pins),
         "pip_installer": pip_installer,
+        "candidate_runtime_overrides": {"setuptools": setuptools_upgrade},
         "requirements_sha256": hashlib.sha256(Path("/app/requirements.txt").read_bytes()).hexdigest(),
         "native_model_tests": "passed with synthetic arrays; no strategy or exchange invoked",
         "xgboost_library_sha256": xgboost_digest,

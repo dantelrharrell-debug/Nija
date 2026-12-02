@@ -156,7 +156,8 @@ class PackageMetadataTests(unittest.TestCase):
     def test_rejects_duplicate_metadata_and_library_inventory(self) -> None:
         for extra in (_tar_member(".PKGINFO", self.metadata),
                       _tar_member("usr/lib/libsqlite3.so.0.8.6", self.library),
-                      _tar_member("usr/lib/libsqlite3.so.other", self.library)):
+                      _tar_member("usr/lib/libsqlite3.so.other", self.library),
+                      _tar_member("usr/bin/sqlite3", b"unreviewed shell")):
             with self.subTest(extra_size=len(extra)), self.assertRaises(RuntimeError):
                 self.inspect(self.package_bytes() + extra)
 

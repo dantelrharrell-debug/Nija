@@ -225,6 +225,13 @@ RUN set -eu; \\
     apk info -vv > /opt/nija-runtime-apk-installed.txt; \\
     (cd /opt/nija-runtime-apk-evidence && find . -type f ! -name SHA256SUMS.txt \\
       -exec sha256sum '{}' ';' > SHA256SUMS.txt)
+RUN set -eu; \\
+    printf '%s\\n' \\
+      'setuptools @ https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2' \\
+      > /opt/nija-setuptools-security-upgrade-requirements.txt; \\
+    python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --force-reinstall \\
+      --only-binary=:all: --require-hashes --report /opt/nija-setuptools-security-upgrade.json \\
+      -r /opt/nija-setuptools-security-upgrade-requirements.txt
 """
 
 

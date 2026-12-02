@@ -164,6 +164,7 @@ def inspect_signed_package(package: Path) -> dict:
     signatures = []
     metadata = None
     libraries = {}
+    payload_files = set()
     with tarfile.open(package, mode="r:gz", ignore_zeros=True) as archive:
         for member in archive:
             name = member.name.removeprefix("./")
@@ -174,12 +175,19 @@ def inspect_signed_package(package: Path) -> dict:
                 _require(metadata is None and member.isfile() and member.size < 64 * 1024,
                          "duplicate or invalid APK metadata")
                 metadata = archive.extractfile(member).read().decode("utf-8")
-            elif name.startswith("usr/lib/libsqlite3.so") and member.isfile():
-                _require(member.size < 16 * 1024 * 1024 and name not in libraries,
-                         "duplicate or invalid SQLite library")
-                libraries[name] = hashlib.sha256(archive.extractfile(member).read()).hexdigest()
+            elif not member.isdir():
+                payload_files.add(name)
+                if name.startswith("usr/lib/libsqlite3.so") and member.isfile():
+                    _require(member.size < 16 * 1024 * 1024 and name not in libraries,
+                             "duplicate or invalid SQLite library")
+                    libraries[name] = hashlib.sha256(archive.extractfile(member).read()).hexdigest()
     _require(signatures == [".SIGN.RSA256.nija-sqlite-ci.rsa.pub"], "APK lacks the expected SHA256 CI signature")
     _require(metadata is not None and len(libraries) == 1, "APK metadata/library inventory is incomplete")
+    allowed_library_names = {"libsqlite3.so", "libsqlite3.so.0", "libsqlite3.so.0.8.6"}
+    _require(payload_files and all(
+        name.startswith("usr/lib/") and name.rsplit("/", 1)[-1] in allowed_library_names
+        for name in payload_files
+    ), "SQLite runtime package contains non-library payload")
     fields = {}
     for line in metadata.splitlines():
         if " = " in line and not line.startswith("#"):
@@ -193,6 +201,7 @@ def inspect_signed_package(package: Path) -> dict:
         "package_sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
         "pkginfo": fields,
         "signature_members": signatures,
+        "payload_files": sorted(payload_files),
         "library_sha256": libraries,
         "signature_verification_scope": "Actual apk verify and apk add steps must succeed using the retained CI public key.",
         "vendor_binary": False,
