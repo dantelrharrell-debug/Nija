@@ -18,7 +18,6 @@ import stat
 import io
 import json
 import os
-import shutil
 import sqlite3
 import sys
 import tarfile
@@ -112,20 +111,29 @@ def _snapshot_sqlite(
 def _copy_companion(source: Path, destination: Path) -> bool:
     if not source.is_file() or source.is_symlink():
         return False
-    before = source.stat()
-    if before.st_size > MAX_COMPANION_BYTES:
-        raise ValueError("companion file exceeds maximum safe snapshot size")
-    with source.open("rb") as incoming, destination.open("xb") as outgoing:
-        shutil.copyfileobj(incoming, outgoing, length=CHUNK_SIZE)
-        outgoing.flush()
-        os.fsync(outgoing.fileno())
-    after = source.stat()
-    # A changing JSONL/journal requires a further quiescent backup. We still
-    # preserve the copied evidence but must NOT mark the set fully consistent.
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(source, flags), "rb") as incoming:
+        before = os.fstat(incoming.fileno())
+        if not stat.S_ISREG(before.st_mode):
+            return False
+        if before.st_size > MAX_COMPANION_BYTES:
+            raise ValueError("companion file exceeds maximum safe snapshot size")
+        copied = 0
+        with destination.open("xb") as outgoing:
+            while chunk := incoming.read(min(CHUNK_SIZE, MAX_COMPANION_BYTES - copied + 1)):
+                if len(chunk) > MAX_COMPANION_BYTES - copied:
+                    raise ValueError("companion file exceeds maximum safe snapshot size")
+                outgoing.write(chunk)
+                copied += len(chunk)
+            outgoing.flush()
+            os.fsync(outgoing.fileno())
+        after = os.fstat(incoming.fileno())
+    # An append or path replacement after opening requires a quiescent backup.
+    current = source.lstat()
     return (
-        before.st_size == after.st_size
-        and before.st_mtime_ns == after.st_mtime_ns
-        and destination.stat().st_size == before.st_size
+        (before.st_dev, before.st_ino) == (current.st_dev, current.st_ino)
+        and before.st_size == after.st_size == current.st_size == copied
+        and before.st_mtime_ns == after.st_mtime_ns == current.st_mtime_ns
     )
 
 
