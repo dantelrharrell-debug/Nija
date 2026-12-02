@@ -113,6 +113,35 @@ class ApiFailureDiagnosticsTests(unittest.TestCase):
                 with self.assertRaises(TRIAGE["TriageFailure"]):
                     TRIAGE["inspect_failure"](root, request_id)
 
+    def test_raised_private_read_keeps_only_fixed_diagnostics(self):
+        class Broker:
+            broker_type = "kraken"
+            account_type = "platform"
+            user_id = None
+
+            def _kraken_private_call(self, endpoint, params, *, category):
+                self.calls.append(endpoint)
+                raise self.failure
+
+        for failure, code in [(TimeoutError("private diagnostic canary"), "private_read_timeout"),
+                              (RuntimeError("private diagnostic canary"), "private_read_raised")]:
+            with self.subTest(code=code):
+                broker = Broker()
+                broker.failure = failure
+                broker.calls = []
+                progress = []
+                with self.assertRaises(COLLECTOR["IncompleteHistory"]) as caught:
+                    COLLECTOR["collect_from_existing_broker"](
+                        broker, account_scope="platform:kraken", monitoring_category=object(),
+                        include_balance=True, on_private_read=lambda *stage: progress.append(stage),
+                    )
+                report = COLLECTOR["history_failure_diagnostic"](caught.exception)
+                self.assertEqual(report, {"error_endpoint": "Balance", "error_code": code})
+                self.assertIn(code, TRIAGE["FAILURE_CODES"])
+                self.assertNotIn("private diagnostic canary", str(caught.exception))
+                self.assertEqual(broker.calls, ["Balance"])
+                self.assertEqual(progress, [("Balance", "started"), ("Balance", "raised")])
+
 
 if __name__ == "__main__":
     unittest.main()

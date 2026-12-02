@@ -33,7 +33,8 @@ TRANSPORT_MODE_LABELS = frozenset({
     "direct_krakenex_configured", "gateway_configured", "transport_mode_unverified",
 })
 FAILURE_CODES = frozenset({
-    "api_failure", "malformed_result", "invalid_amount", "invalid_balance",
+    "api_failure", "private_read_timeout", "private_read_raised",
+    "malformed_result", "invalid_amount", "invalid_balance",
     "invalid_count", "oversized_page", "pagination_count_changed",
     "invalid_record", "duplicate_record", "non_json_record",
     "empty_page_before_completion", "page_limit", "record_count_mismatch",
