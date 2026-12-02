@@ -467,3 +467,21 @@ def test_temporary_s3_failure_does_not_report_missing_lesson(context, monkeypatc
     paid.clear()
     assert client.get(LESSON, base_url=BASE).status_code == 403
     assert len(calls) == 3
+
+
+def test_readiness_distinguishes_valid_catalog_from_buyer_certification(context, monkeypatch):
+    client, *_ = context
+    valid = client.get("/course-portal/readyz", base_url=BASE)
+    assert valid.status_code == 200
+    assert valid.json["video_catalog_entries"] == 1
+    assert "Lesson" not in valid.get_data(as_text=True)
+    assert "manifest" not in valid.get_data(as_text=True)
+    assert client.get(LESSON, base_url=BASE).status_code == 403
+
+    monkeypatch.setenv("NIJA_COURSE_VIDEO_MANIFEST_SHA256", "0" * 64)
+    invalid = client.get("/course-portal/readyz", base_url=BASE)
+    assert invalid.status_code == 200
+    assert invalid.json["video_catalog_entries"] == 0
+    for key, value in valid.json.items():
+        if key != "video_catalog_entries":
+            assert invalid.json[key] == value
