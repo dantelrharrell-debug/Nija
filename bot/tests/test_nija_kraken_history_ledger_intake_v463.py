@@ -130,6 +130,44 @@ def test_payload_tamper_does_not_gain_identity_or_proof(sample):
     assert report["execution_authority"] is False
 
 
+def test_exact_receipt_reports_matching_and_missing_ledger_references(sample, tmp_path):
+    source, ledger, _ = sample
+    exact = tmp_path / "exact.evidence.json"
+    _rewrite(exact, {
+        "account_scope": "platform:kraken", "collection_succeeded": True, "trading_authorized": False,
+        "evidence": {
+            "exact_trade_links_read": True,
+            "orders": {"CLOSE-1": {"trades": ["trade-1", "trade-later", "trade-no-refs"]}},
+            "trades": {
+                "trade-1": {"ordertxid": "CLOSE-1", "ledgers": ["ledger-1", "ledger-missing"]},
+                "trade-later": {"ordertxid": "CLOSE-1", "ledgers": ["ledger-1"]},
+                "trade-no-refs": {"ordertxid": "CLOSE-1"},
+            },
+        },
+    })
+    report = inspect_intake(source, ledger, "platform:kraken", exact_receipt_path=exact)
+    assert report["status"] == "READ_ONLY_INTAKE_COMPLETE"
+    assert report["exact_ledger_references"] == {
+        "matching": 1, "missing": 1, "conflicting": 1,
+        "fills_absent_from_history": 2, "fills_without_ledger_references": 1,
+    }
+    assert report["fills_and_fees_reconciled"] is False
+    assert report["authorizes_orders"] is False
+    assert "ledger-missing" not in json.dumps(report)
+
+
+def test_exact_receipt_from_other_scope_is_rejected(sample, tmp_path):
+    source, ledger, _ = sample
+    exact = tmp_path / "exact.evidence.json"
+    _rewrite(exact, {
+        "account_scope": "user:other:kraken", "collection_succeeded": True, "trading_authorized": False,
+        "evidence": {"exact_trade_links_read": True, "orders": {}, "trades": {}},
+    })
+    report = inspect_intake(source, ledger, "platform:kraken", exact_receipt_path=exact)
+    assert report["status"] == "FAILED_CLOSED"
+    assert report["failure_code"] == "exact_receipt_scope_or_outcome_invalid"
+
+
 def test_self_claimed_authenticated_certification_rejected(sample):
     source, ledger, document = sample
     document["evidence"]["ledger_links_verified"] = True
