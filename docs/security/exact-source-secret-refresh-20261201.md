@@ -234,3 +234,58 @@ relabel either earlier failure as a passing scan.
 This static review contains no production credential verification, backup
 decryption result, signed startup receipt, deployment approval or live-order
 authorization.
+
+
+## Observed full-scan metadata correction
+
+The diagnostic added in `8928acf` ran on [PR merge
+`164826f`](https://github.com/dantelrharrell-debug/Nija/commit/164826f7bba28cfccfa14e37100d9e23af979c11).
+[Secret job 143304784762](https://github.com/dantelrharrell-debug/Nija/actions/runs/46836092143/job/143304784762)
+passed 196 regressions, then reported zero new candidates, exit 3,
+497 prior rows, 493 refreshed rows, and no row audit-metadata changes.
+Its value-free before/after diagnostic identifies exactly four removals and
+eight coordinate moves across nine files. None of these source paths differs
+between the published head and that PR merge.
+
+| Source | Observed correction | Reviewed context |
+|---|---|---|
+| `api_server.py` | Remove old keyword row 308 | Registration example credential was removed upstream; the old literal is absent from the complete current file. |
+| `bot/broker_manager.py` | 10044 to 10047 | Existing noncredential connection-status diagnostic; the rejection branch logs a status and returns false. |
+| `bot/tests/test_offhost_ledger_evidence_report_v448.py` | Remove old hex row 72; move 73 to 97 | Obsolete deployment fixture is absent; the other existing fixture still drives source-mismatch rejection. Distinct additions at 95/96 remain unchanged. |
+| `database/db_connection.py` | Remove old Basic Auth row 59 | Generic password component occurred in removed example URI comments/errors. Current URL construction is parameterized; operator credentials remain external. |
+| `game_sandbox/test_v515.py` | Remove old keyword row 89 | Direct keyword context became an indirect reference to a named public placeholder. Its value remains in a public constant; provider transport is mocked. |
+| `render.yaml` | 299 to 301 | Existing public Stripe Price resource identifier. |
+| `scripts/nija_apollo_readonly_probe.py` | 18 to 21 | Existing workspace/team comparison identifier; authentication remains environment-supplied. |
+| `scripts/nija_kraken_instance_diagnostic.py` | 39 to 38; 44 to 43; 46 to 45 | Existing request identifier and two consumer-source pins; explicit publication and replay controls remain intact. |
+| `tests/test_kraken_instance_diagnostic.py` | 225 to 263 | Existing assertion for the diagnostic request identifier in mocked tests. |
+
+The correction removes four obsolete allowances and changes only the eight
+observed coordinates. All 493 surviving identities and their audit flags are
+preserved, including the absence of an `is_secret` field where it was absent.
+Detector settings, thresholds, exclusions and top-level baseline metadata
+remain unchanged. One diagnostic consumer pin had already changed before this
+follow-up; this review preserves its actual prior baseline identity and makes
+no claim that it equals the older initial source's pin.
+
+The current manifest now binds 34 complete file byte sequences. For this
+nine-file follow-up, eight complete files were read (4,406 source lines), and
+the complete affected `KrakenBroker.connect` function was read (1,418 lines,
+9771 through 11188). The broker module's other lines are not claimed as a new
+whole-module security audit. Complete bytes of all nine files were hashed;
+each reconstructed Git blob matched the repository object. These were AI
+source reviews, without provider verification or human release approval.
+
+The four removals and eight moves have separate fixed manifest groups. The
+checker pins the manifest, requires the exact nine source paths, rejects
+restored obsolete identities and stale coordinates, and reverses only the
+enumerated delta in an in-memory historical-comparison copy. Existing
+historical review ledgers remain unchanged. Twenty-two focused adversarial
+cases cover the bounded correction and full-file source drift.
+
+Earlier exit-1 scan evidence must not be read as proof that older coordinates
+were current: pinned detect-secrets returns before trim when new candidates
+exist. This follow-up uses the actual observed temporary result-row delta.
+Local execution remains unavailable; no local execution result is claimed for
+this patch. Fresh hosted regressions and the complete tracked scan are still
+required. No raw image finding, precommit failure, deployment hold or startup
+approval is waived.

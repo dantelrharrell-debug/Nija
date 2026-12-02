@@ -15,7 +15,7 @@ import yaml
 
 from scripts.check_reviewed_secret_context import (
     CURRENT_REVIEW_FILES, CURRENT_REVIEW_MANIFEST, FULL_SCAN_REVIEW_FILES,
-    MANIFEST, RECOVERY_REVIEW_SOURCES,
+    MANIFEST, METADATA_REFRESH_REVIEW_FILES, RECOVERY_REVIEW_SOURCES,
     TIQ72_MANIFEST, check_context, check_all_context,
     normalize_current_review_for_historical_comparison,
 )
@@ -394,7 +394,7 @@ def test_full_scan_review_is_a_separate_fixed_delta(current_review_fixture):
     additions = review["full_scan_additions"]
     assert len(additions) == 36
     assert {item["path"] for item in additions} == FULL_SCAN_REVIEW_FILES
-    assert len(FULL_SCAN_REVIEW_FILES) == 10 and len(CURRENT_REVIEW_FILES) == 26
+    assert len(FULL_SCAN_REVIEW_FILES) == 10 and len(CURRENT_REVIEW_FILES) == 34
     evidence = review["full_scan_followup"]
     assert evidence["tracked_file_count"] == 4340
     assert evidence["absent_tracked_file_count"] == 0
@@ -405,7 +405,7 @@ def test_full_scan_review_is_a_separate_fixed_delta(current_review_fixture):
     assert evidence["scanner_exit_code"] == 1
     assert evidence["outcome"] == "unbaselined_candidates"
     assert evidence["inventory_index_tree"] != evidence["reviewed_source_index_tree"]
-    assert sum(len(rows) for rows in baseline["results"].values()) == 497
+    assert sum(len(rows) for rows in baseline["results"].values()) == 493
     comparison = normalize_current_review_for_historical_comparison(root, baseline)
     for item in additions:
         row = current_review_row(baseline, item)
@@ -464,7 +464,7 @@ def test_ci_merge_coordinate_refresh_is_exact(current_review_fixture):
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == (
         evidence["current_source_sha256"].replace(":", "")
     )
-    assert sum(len(items) for items in baseline["results"].values()) == 497
+    assert sum(len(items) for items in baseline["results"].values()) == 493
     comparison = normalize_current_review_for_historical_comparison(root, baseline)
     for item in rows:
         assert current_review_row(baseline, item)["line_number"] == item["current_line"]
@@ -777,3 +777,65 @@ def test_mandatory_workflow_and_precommit_validate_context():
     hook = next(h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "reviewed-secret-context")
     assert hook["always_run"] is True and hook["pass_filenames"] is False
     assert hook["entry"] == "python3 -S scripts/check_reviewed_secret_context.py"
+
+
+def test_observed_full_scan_metadata_delta_is_fixed_and_nonmutating(current_review_fixture):
+    root, baseline, review = current_review_fixture
+    removed = review["full_scan_metadata_removals"]
+    moved = review["full_scan_metadata_moves"]
+    assert len(removed) == 4 and len(moved) == 8
+    assert {item["path"] for item in removed + moved} == METADATA_REFRESH_REVIEW_FILES
+    assert len(METADATA_REFRESH_REVIEW_FILES) == 9 and len(CURRENT_REVIEW_FILES) == 34
+    evidence = review["full_scan_metadata_followup"]
+    assert evidence["scanner_exit_code"] == 3
+    assert evidence["unbaselined_candidate_count"] == evidence["added_row_count"] == 0
+    assert (evidence["before_row_count"], evidence["after_row_count"]) == (497, 493)
+    assert (evidence["removed_row_count"], evidence["moved_row_count"]) == (4, 8)
+    assert evidence["row_metadata_changed"] is False
+    assert evidence["temporary_result_delta_read"] is True
+    assert sum(len(rows) for rows in baseline["results"].values()) == 493
+    original = copy.deepcopy(baseline)
+    comparison = normalize_current_review_for_historical_comparison(root, baseline)
+    assert baseline == original
+    for item in removed:
+        assert not any(row["hashed_secret"] == item["detector_sha1"].replace(":", "")
+                       for row in baseline["results"].get(item["path"], []))
+        restored = current_review_row(comparison, item)
+        assert restored["line_number"] == item["line"]
+        assert {key: value for key, value in restored.items()
+                if key in {"is_verified", "is_secret"}} == item["audit_flags"]
+    for item in moved:
+        current = current_review_row(baseline, item)
+        assert current["line_number"] == item["current_line"]
+        assert current_review_row(comparison, item) == {**current, "line_number": item["historical_line"]}
+
+
+@pytest.mark.parametrize("row_index", range(4))
+def test_full_scan_metadata_review_rejects_restored_obsolete_allowance(current_review_fixture, row_index):
+    root, baseline, review = current_review_fixture
+    item = review["full_scan_metadata_removals"][row_index]
+    baseline["results"].setdefault(item["path"], []).append({
+        "type": item["type"], "filename": item["path"],
+        "hashed_secret": item["detector_sha1"].replace(":", ""),
+        "line_number": item["line"], **item["audit_flags"],
+    })
+    with pytest.raises(ValueError, match="current_source_review_invalid"):
+        normalize_current_review_for_historical_comparison(root, baseline)
+
+
+@pytest.mark.parametrize("row_index", range(8))
+def test_full_scan_metadata_review_rejects_stale_coordinate(current_review_fixture, row_index):
+    root, baseline, review = current_review_fixture
+    item = review["full_scan_metadata_moves"][row_index]
+    current_review_row(baseline, item)["line_number"] = item["previous_baseline_line"]
+    with pytest.raises(ValueError, match="current_source_review_invalid"):
+        normalize_current_review_for_historical_comparison(root, baseline)
+
+
+@pytest.mark.parametrize("source_path", sorted(METADATA_REFRESH_REVIEW_FILES))
+def test_full_scan_metadata_review_rejects_complete_source_drift(current_review_fixture, source_path):
+    root, baseline, _ = current_review_fixture
+    source = root / source_path
+    source.write_bytes(source.read_bytes() + b"\n# unreviewed metadata source change\n")
+    with pytest.raises(ValueError, match="current_source_review_invalid"):
+        normalize_current_review_for_historical_comparison(root, baseline)

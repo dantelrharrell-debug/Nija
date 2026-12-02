@@ -56,8 +56,8 @@ CURRENT_REVIEW_MANIFEST = "docs/security/exact-source-secret-refresh-20261201.js
 # This versioned review binds the exact identities, reasons and complete source
 # pins. Editing a baseline AND its review metadata cannot invent another delta.
 CURRENT_REVIEW_SHA256 = (
-    "7b:51:6f:76:2a:8d:72:0b:93:5d:29:8a:be:92:17:a6:"
-    "b0:dd:05:cb:9c:52:b4:55:49:87:9e:89:60:fe:b6:7c"
+    "52:88:e3:14:b5:36:3d:fe:e2:19:dd:71:dd:8f:e8:62:"
+    "06:62:e0:06:bf:2e:9f:ba:4a:64:9d:0b:af:5f:38:9a"
 )
 FULL_SCAN_REVIEW_FILES = frozenset({
     "bot/kraken_identity_read_timing.py",
@@ -70,6 +70,17 @@ FULL_SCAN_REVIEW_FILES = frozenset({
     "tests/test_render_runtime_build_sources.py",
     "tests/test_tiq72_real_postgres18_schema_ci.py",
     "web/trading-challenge/v515/server/tiq72-test-offer.mjs",
+})
+METADATA_REFRESH_REVIEW_FILES = frozenset({
+    "api_server.py",
+    "bot/broker_manager.py",
+    "bot/tests/test_offhost_ledger_evidence_report_v448.py",
+    "database/db_connection.py",
+    "game_sandbox/test_v515.py",
+    "render.yaml",
+    "scripts/nija_apollo_readonly_probe.py",
+    "scripts/nija_kraken_instance_diagnostic.py",
+    "tests/test_kraken_instance_diagnostic.py",
 })
 CURRENT_REVIEW_FILES = frozenset({
     "course_portal.py",
@@ -88,7 +99,7 @@ CURRENT_REVIEW_FILES = frozenset({
     "web/trading-challenge/v515/approved-source-hashes.json",
     "web/trading-challenge/v515/server/v515-sandbox-http-adapter.mjs",
     "web/trading-challenge/v515/server/verified-report-service.mjs",
-}) | FULL_SCAN_REVIEW_FILES
+}) | FULL_SCAN_REVIEW_FILES | METADATA_REFRESH_REVIEW_FILES
 RECOVERY_REVIEW_SOURCES = frozenset({
     "bot/kraken_live_history_recovery.py", "bot/broker_manager.py", "start.sh",
 })
@@ -151,6 +162,7 @@ def _load_current_review(root: Path, baseline: dict) -> dict:
         _review_file(root, name, digest)
     seen = set()
     for group, count in (("additions", 8), ("full_scan_additions", 36),
+                         ("full_scan_metadata_removals", 4), ("full_scan_metadata_moves", 8),
                          ("removals", 5), ("line_moves", 8),
                          ("historical_coordinate_corrections", 8),
                          ("ci_merge_coordinate_corrections", 2),
@@ -164,19 +176,22 @@ def _load_current_review(root: Path, baseline: dict) -> dict:
             identity = (item["path"], item["type"], _review_digest(item["detector_sha1"], 20))
             _require_review(identity not in seen)
             seen.add(identity)
-            if group == "removals":
+            if group in {"removals", "full_scan_metadata_removals"}:
                 _require_review(type(item["line"]) is int and item["line"] > 0
                                 and not _review_rows(baseline, item))
             elif group in {"additions", "full_scan_additions"}:
                 _review_current_row(baseline, item, item["line"],
                                     {"is_secret": False, "is_verified": False})
             elif group in {"line_moves", "historical_coordinate_corrections",
-                           "ci_merge_coordinate_corrections"}:
+                           "ci_merge_coordinate_corrections", "full_scan_metadata_moves"}:
                 _require_review(all(type(item[key]) is int and item[key] > 0
                                     for key in ("previous_baseline_line", "historical_line")))
                 _review_current_row(baseline, item, item["current_line"], item["audit_flags"])
             else:
                 _review_current_row(baseline, item, item["line"], item["audit_flags"])
+
+    _require_review({item["path"] for item in review["full_scan_metadata_removals"]
+                     + review["full_scan_metadata_moves"]} == METADATA_REFRESH_REVIEW_FILES)
 
     template_name = "ops/recovery/render_readonly_baseline.json"
     template = json.loads((root / template_name).read_text(), object_pairs_hook=_unique)
@@ -213,14 +228,14 @@ def normalize_current_review_for_historical_comparison(root: Path, baseline: dic
         rows.remove(_review_rows(comparison, item)[0])
         if not rows:
             del comparison["results"][item["path"]]
-    for item in review["removals"]:
+    for item in review["removals"] + review["full_scan_metadata_removals"]:
         comparison["results"].setdefault(item["path"], []).append({
             "type": item["type"], "filename": item["path"],
             "hashed_secret": _review_digest(item["detector_sha1"], 20),
             "line_number": item["line"], **item["audit_flags"],
         })
     for item in (review["line_moves"] + review["historical_coordinate_corrections"]
-                 + review["ci_merge_coordinate_corrections"]):
+                 + review["ci_merge_coordinate_corrections"] + review["full_scan_metadata_moves"]):
         _review_rows(comparison, item)[0]["line_number"] = item["historical_line"]
     return comparison
 
