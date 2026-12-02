@@ -37,9 +37,51 @@ def priority_review_locations(findings: list[dict]) -> list[dict]:
     ]
 
 
+def baseline_refresh_diagnostics(before: dict, after: dict) -> dict:
+    """Describe temporary baseline changes without exporting values or fingerprints."""
+    def indexed(data: dict) -> dict:
+        result = {}
+        for path, rows in data["results"].items():
+            for row in rows:
+                identity = (path, row["type"], row["hashed_secret"])
+                if identity in result:
+                    raise ValueError("duplicate_baseline_identity")
+                if type(row["line_number"]) is not int or row["line_number"] <= 0:
+                    raise ValueError("invalid_baseline_coordinate")
+                result[identity] = row
+        return result
+
+    previous, current = indexed(before), indexed(after)
+    locations = []
+    row_metadata_changed = False
+    for identity in sorted(previous.keys() | current.keys()):
+        old, new = previous.get(identity), current.get(identity)
+        old_line = old["line_number"] if old is not None else None
+        new_line = new["line_number"] if new is not None else None
+        if old is None or new is None or old_line != new_line:
+            locations.append({
+                "path": identity[0], "type": identity[1],
+                "kind": "added" if old is None else "removed" if new is None else "moved",
+                "before_line": old_line, "after_line": new_line,
+            })
+        if old is not None and new is not None:
+            row_metadata_changed |= (
+                {key: value for key, value in old.items() if key != "line_number"}
+                != {key: value for key, value in new.items() if key != "line_number"}
+            )
+    return {
+        "locations": locations,
+        "row_counts": {"before": len(previous), "after": len(current)},
+        "row_metadata_changed": row_metadata_changed,
+    }
+
+
 def scan(report_path: Path) -> int:
     """Run the pinned hook without changing or automatically approving the baseline."""
-    report = {"scanner": "detect-secrets", "required_version": "1.5.0", "findings": [], "category_counts": {}, "priority_review_locations": []}
+    report = {
+        "scanner": "detect-secrets", "required_version": "1.5.0", "findings": [],
+        "category_counts": {}, "priority_review_locations": [],
+    }
     status = 2
     try:
         report["version"] = version("detect-secrets")
@@ -91,7 +133,12 @@ def scan(report_path: Path) -> int:
             captured = io.StringIO()
             with redirect_stdout(captured), redirect_stderr(io.StringIO()):
                 status = hook_main(["--json", "--baseline", str(temporary), *paths])
-            report["baseline_would_change"] = temporary.read_bytes() != baseline
+            refreshed = temporary.read_bytes()
+            report["baseline_would_change"] = refreshed != baseline
+            if status == 3 and not context_changed:
+                report["baseline_refresh_diagnostics"] = baseline_refresh_diagnostics(
+                    baseline_data, json.loads(refreshed),
+                )
         if _checkout_revision() != revision:
             raise ValueError("checkout_changed_during_scan")
         if status == 1:
@@ -123,6 +170,15 @@ def scan(report_path: Path) -> int:
     report["exit_code"] = status
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Secret scan: {report['outcome']}; candidates={len(report['findings'])}; exit={status}")
+    diagnostics = report.get("baseline_refresh_diagnostics")
+    if diagnostics is not None:
+        counts = diagnostics["row_counts"]
+        print(
+            f"Baseline refresh: before={counts['before']}; after={counts['after']}; "
+            f"row_metadata_changed={diagnostics['row_metadata_changed']}"
+        )
+        for location in diagnostics["locations"]:
+            print("Baseline refresh location: " + json.dumps(location, sort_keys=True))
     return status
 
 
