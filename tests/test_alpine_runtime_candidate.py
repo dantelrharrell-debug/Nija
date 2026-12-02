@@ -43,6 +43,23 @@ class AlpineRecipeTests(unittest.TestCase):
             prepare._HOME_SETUP,
             "    test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash' && \\\n",
         )
+        expected_tail = expected_tail.replace(
+            "RUN install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh && \\\n",
+            "RUN (install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh "
+            "|| { echo 'candidate_runtime: directory_install_failed' >&2; exit 1; }) && \\\n",
+            1,
+        )
+        for assertion, label in (
+            ("test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash'", "account_home_shell"),
+            ("test -x /bin/bash", "bash_executable"),
+            ("test \"$(stat -c '%a' /home/nija/.ssh)\" = '700'", "ssh_mode"),
+        ):
+            expected_tail = expected_tail.replace(
+                assertion,
+                "(" + assertion + " || { echo 'candidate_runtime: " + label
+                + "_failed' >&2; exit 1; })",
+                1,
+            )
         self.assertEqual(candidate_tail, expected_tail)
         self.assertIn("ARG PYTHON_BASE=" + prepare.PYTHON_BASE, candidate)
         self.assertEqual(candidate.count("        if pip install "), 1)
