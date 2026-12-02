@@ -191,3 +191,17 @@ def test_windowed_receipt_requires_both_bounds(files):
     claim.write_text(json.dumps(request))
     with pytest.raises(api.TriageFailure, match="claim_schema_or_scope_invalid"):
         api.inspect_failure(root, ID)
+
+
+def test_current_uncategorized_failure_remains_unknown(files):
+    root, _, receipt = files
+    data = json.loads(receipt.read_text())
+    for key in ("error_code", "error_endpoint", "requested_pages", "required_pages"):
+        del data[key]
+    data["transport_mode_label"] = "direct_krakenex_configured"
+    receipt.write_text(json.dumps(data))
+    result = api.inspect_failure(root, ID)
+    assert result["failure_code"] == "unknown"
+    assert result["failure_endpoint"] == "unknown"
+    assert result["complete_page_budget_known"] is False
+    assert result["execution_authorized"] is False

@@ -146,12 +146,19 @@ def inspect_failure(root: Path, request_id: str) -> dict[str, Any]:
             or receipt.get("trading_authorized") is not False):
         raise TriageFailure("receipt_identity_or_outcome_invalid")
 
-    code = receipt.get("error_code")
-    endpoint = receipt.get("error_endpoint")
-    if (type(code) is not str or code not in FAILURE_CODES
-            or (endpoint is not None and (type(endpoint) is not str
-                or (endpoint not in ENDPOINTS and endpoint != "history")))):
-        raise TriageFailure("receipt_failure_label_invalid")
+    if "error_code" in receipt:
+        code = receipt["error_code"]
+        endpoint = receipt.get("error_endpoint")
+        if (type(code) is not str or code not in FAILURE_CODES
+                or (endpoint is not None and (type(endpoint) is not str
+                    or (endpoint not in ENDPOINTS and endpoint != "history")))):
+            raise TriageFailure("receipt_failure_label_invalid")
+    else:
+        # The collector emits no reason fields for uncategorized exceptions.
+        # Never render the exception's class or infer an endpoint or budget.
+        if {"error_endpoint", "api_failure_reason", "requested_pages", "required_pages"}.intersection(receipt):
+            raise TriageFailure("receipt_failure_label_invalid")
+        code, endpoint = "unknown", None
     allowed = {"request_id", "collection_succeeded", "trading_authorized",
                "error_type", "error_code", "error_endpoint",
                "requested_pages", "required_pages", "api_failure_reason", "transport_mode_label"}
