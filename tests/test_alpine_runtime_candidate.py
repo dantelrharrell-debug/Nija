@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -77,6 +78,99 @@ class AlpineRecipeTests(unittest.TestCase):
         ):
             with self.subTest(original=original):
                 source = self.source.replace(original, changed, 1)
+                with self.assertRaises(ValueError):
+                    prepare.prepare_candidate(source)
+
+    def test_runtime_shell_block_stops_at_each_failed_assertion(self) -> None:
+        """Execute generated shell logic with disposable account/filesystem stand-ins."""
+        candidate = prepare.prepare_candidate(self.source)
+        runtime = candidate.split("\nFROM ${PYTHON_BASE}\n", 1)[1]
+        command = runtime.split("\nUSER nija\n", 1)[0].rsplit("\nRUN ", 1)[1]
+        # Shell builtins precede PATH commands. Override only the executable
+        # probe for its failure case; delegate other tests to the real builtin.
+        test_wrapper = """\
+test() {
+    if [ "$#" -eq 2 ] && [ "$1" = '-x' ] && [ "$2" = '/bin/bash' ]; then
+        printf '%s\\n' bash >> "$NIJA_RUNTIME_TRACE"
+        if [ "$NIJA_RUNTIME_FAILURE" = 'bash_executable' ]; then return 1; fi
+    fi
+    command test "$@"
+}
+"""
+        stand_ins = {
+            "install": """\
+#!/bin/sh
+[ "$*" = '-d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh' ] || exit 90
+printf '%s\\n' install >> "$NIJA_RUNTIME_TRACE"
+[ "$NIJA_RUNTIME_FAILURE" != 'directory_install' ]
+""",
+            "getent": """\
+#!/bin/sh
+[ "$*" = 'passwd nija' ] || exit 90
+printf '%s\\n' getent >> "$NIJA_RUNTIME_TRACE"
+case "$NIJA_RUNTIME_FAILURE" in
+    account_home) printf '%s\\n' 'nija:x:1000:100:fixture:/wrong:/bin/bash' ;;
+    account_shell) printf '%s\\n' 'nija:x:1000:100:fixture:/home/nija:/bin/false' ;;
+    account_missing) exit 2 ;;
+    *) printf '%s\\n' 'nija:x:1000:100:fixture:/home/nija:/bin/bash' ;;
+esac
+""",
+            "stat": """\
+#!/bin/sh
+[ "$*" = '-c %a /home/nija/.ssh' ] || exit 90
+printf '%s\\n' stat >> "$NIJA_RUNTIME_TRACE"
+if [ "$NIJA_RUNTIME_FAILURE" = 'ssh_mode' ]; then
+    printf '%s\\n' 755
+else
+    printf '%s\\n' 700
+fi
+""",
+        }
+        cases = (
+            ("none", None, ["install", "getent", "bash", "stat"]),
+            ("directory_install", "directory_install", ["install"]),
+            ("account_home", "account_home_shell", ["install", "getent"]),
+            ("account_shell", "account_home_shell", ["install", "getent"]),
+            ("account_missing", "account_home_shell", ["install", "getent"]),
+            ("bash_executable", "bash_executable", ["install", "getent", "bash"]),
+            ("ssh_mode", "ssh_mode", ["install", "getent", "bash", "stat"]),
+        )
+        for failure, label, expected_trace in cases:
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                fixture = Path(directory)
+                trace = fixture / "trace"
+                for name, script in stand_ins.items():
+                    executable = fixture / name
+                    executable.write_text(script, encoding="utf-8")
+                    executable.chmod(0o700)
+                result = subprocess.run(
+                    ["/bin/sh", "-c", test_wrapper + command],
+                    cwd=fixture,
+                    env={"PATH": str(fixture) + ":/usr/bin:/bin", "HOME": directory,
+                         "NIJA_RUNTIME_FAILURE": failure, "NIJA_RUNTIME_TRACE": str(trace)},
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(trace.read_text(encoding="utf-8").splitlines(), expected_trace)
+                self.assertEqual(result.stdout, "")
+                if label is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stderr, "candidate_runtime: " + label + "_failed\n")
+
+    def test_refuses_duplicate_or_altered_runtime_shell_block(self) -> None:
+        """Inline diagnostics must retain the complete reviewed runtime boundary."""
+        block = self.source.split("\nUSER nija\n", 1)[0].rsplit("\nRUN ", 1)[1]
+        changes = (
+            self.source + "\nRUN " + block + "\n",
+            self.source.replace("-m 0700 -o nija", "-m 0755 -o nija", 1),
+            self.source.replace("test -x /bin/bash", "test -e /bin/bash", 1),
+            self.source.replace("/home/nija/.ssh)\" = '700'", "/home/nija/.ssh)\" = '755'", 1),
+        )
+        for source in changes:
+            with self.subTest(source=source[-650:]):
+                self.assertNotEqual(source, self.source)
                 with self.assertRaises(ValueError):
                     prepare.prepare_candidate(source)
 
