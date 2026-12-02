@@ -214,15 +214,19 @@ def make_kraken_writer_nonce_providers(
 
             # Anchor every lifetime at collection start, before any TTL read.
             # This is conservative even if a lease renews between observations;
-            # later reads never extend the first proof's lifetime. Monotonic
-            # elapsed time also prevents a stalled wall clock retaining proof.
+            # later reads never extend the first proof's lifetime. Consume the
+            # larger elapsed duration before translating the remainder back to
+            # epoch time, so a slow wall clock cannot extend a partial read.
             lifetime = min(
                 _MAX_AGE_S, first[2] / 1000.0, second[2] / 1000.0,
                 process_first[2]["pttl_ms"] / 1000.0,
                 process_second[2]["pttl_ms"] / 1000.0,
             )
-            if (finished - started >= lifetime
-                    or monotonic_finished - monotonic_started >= lifetime):
+            elapsed = max(finished - started, monotonic_finished - monotonic_started)
+            if elapsed >= lifetime:
+                raise KrakenWriterEvidenceDenied("writer_lease_expired_during_read")
+            expires_at = min(started + lifetime, finished + (lifetime - elapsed))
+            if expires_at <= finished:
                 raise KrakenWriterEvidenceDenied("writer_lease_expired_during_read")
 
             digest = hashlib.sha256(json.dumps(
@@ -238,7 +242,7 @@ def make_kraken_writer_nonce_providers(
                 "read_only": True,
                 "scope_verified": True,
                 "observed_at_epoch": started,
-                "expires_at_epoch": started + lifetime,
+                "expires_at_epoch": expires_at,
                 "authorizes_orders": False,
                 "provenance": {
                     "account_scope_verified": True,
