@@ -2,11 +2,29 @@
 
 After independent review and controlled provisioning of the existing protected
 Kraken connector files, an authorized operator can run this read-only diagnostic
-from the service checkout in the exact intended Render service/release:
+in the production Docker runtime for the exact intended Render service and release.
+Use the application's fixed checkout and the interpreter's installed libraries
+without executing Python site hooks.
 
 ```sh
-python -B -m bot.kraken_connector_preflight
+NIJA_DEFER_RUNTIME_SITE_HOOKS=1 python -I -S -B - <<'PY'
+import runpy
+import sys
+import sysconfig
+
+sys.path.append("/app")
+for kind in ("purelib", "platlib"):
+    directory = sysconfig.get_path(kind)
+    if directory not in sys.path:
+        sys.path.append(directory)
+runpy.run_module("bot.kraken_connector_preflight", run_name="__main__")
+PY
 ```
+
+`-S` skips system `.pth` files and `sitecustomize`. Those files can initialize
+runtime components during Shell diagnostics. `-I` alone still permits system
+site processing. For file metadata checks that need no receipt verification,
+use native shell tools such as `stat` and `findmnt`.
 
 Run neither the trading bootstrap nor the protected Python to perform this
 check. The command does not launch the application, contact Kraken or Redis,
