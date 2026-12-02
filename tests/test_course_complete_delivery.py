@@ -91,6 +91,7 @@ def test_signed_course_checkout_sends_single_claim_and_revokes_on_refund(monkeyp
             "id": "ch_test_foundations",
             "livemode": True, "paid": True, "status": "succeeded", "currency": "usd",
             "amount": 9900, "payment_intent": "pi_test_foundations",
+            "captured": True, "amount_captured": 9900,
             "refunded": state["refunded"],
             "amount_refunded": 9900 if state["refunded"] else 0,
             "disputed": False,

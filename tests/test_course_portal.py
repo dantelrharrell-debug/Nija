@@ -11,6 +11,75 @@ from sqlalchemy import create_engine
 from course_portal import PortalStore, validate_bundle
 
 
+def test_recovery_requires_the_recipient_reverified_for_the_purchase(tmp_path, monkeypatch):
+    from flask import Flask
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from sqlalchemy import func, select
+    from course_fulfillment import CourseLedger
+    import course_portal as portal
+
+    current = "current@example.invalid"
+    prior = "prior@example.invalid"
+    sid = "cs_test_recipient_recovery"
+    engine = create_engine(f"sqlite:///{tmp_path / 'course.db'}")
+    ledger = CourseLedger(engine)
+    ledger.upsert(sid, prior, None, None, "paid", True)
+    app = Flask(__name__)
+    app.config["COURSE_LEDGER"] = ledger
+    store = portal.register_course_portal(app, SimpleNamespace(engine=engine))
+    client = app.test_client()
+
+    def reverify(session_id):
+        assert session_id == sid
+        ledger.upsert(sid, current, None, None, "paid", True)
+        return ledger.get(sid)
+
+    send = Mock(return_value="offline-provider-fixture")
+    monkeypatch.setattr(portal, "_email_ready", lambda app: True)
+    monkeypatch.setattr(portal, "_valid_paid", reverify)
+    monkeypatch.setattr(portal, "_email_access", send)
+    rejected = client.post("/course-portal/recover", data={"email": prior})
+    assert rejected.status_code == 202
+    assert not send.called
+    with engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(store.tokens)) == 0
+    allowed = client.post("/course-portal/recover", data={"email": current})
+    assert allowed.status_code == 202 and allowed.data == rejected.data
+    assert send.call_count == 1 and send.call_args.args[:2] == (current, sid)
+    with engine.connect() as conn:
+        assert conn.scalar(select(func.count()).select_from(store.tokens)) == 1
+
+
+@pytest.mark.parametrize("recipient", ["stale@example.invalid", None, "current@example.invalid"])
+def test_initial_delivery_requires_reverified_recipient(monkeypatch, recipient):
+    from flask import Flask
+    from unittest.mock import Mock
+    import course_portal as portal
+
+    current = "current@example.invalid"
+    sid = "cs_test_recipient_delivery"
+    app = Flask(__name__)
+    store = Mock()
+    store.mark_sending.return_value = True
+    store.mint_initial.return_value = "local-claim-fixture"
+    app.config["COURSE_PORTAL_STORE"] = store
+    monkeypatch.setattr(portal, "_email_ready", lambda app: True)
+    monkeypatch.setattr(portal, "_valid_paid", lambda sid: {"customer_email": recipient})
+    send = Mock(return_value="offline-provider-fixture")
+    monkeypatch.setattr(portal, "_email_access", send)
+    with app.app_context():
+        portal._dispatch_one(sid, current)
+    if recipient != current:
+        assert not store.mint_initial.called
+        assert not send.called
+        store.mark_mail.assert_called_once_with(sid, "error", error="recipient_not_verified")
+    else:
+        store.mint_initial.assert_called_once_with(sid)
+        send.assert_called_once_with(current, sid, "local-claim-fixture", delivery=True)
+        store.mark_mail.assert_called_once_with(sid, "sent", provider_id="offline-provider-fixture")
+
+
 def test_course_routes_do_not_grant_anonymous_access(tmp_path, monkeypatch):
     import billing_service as billing
     from billing_service_store import BillingServiceStore
@@ -161,6 +230,9 @@ def test_claim_token_survives_disabled_and_unverified_payment(tmp_path, monkeypa
     monkeypatch.setattr(portal, "_valid_paid",
                         lambda query_sid: {"customer_email": "buyer@example.com"}
                         if query_sid == sid else None)
+    probe = client.head(claim_url, base_url="https://localhost")
+    assert probe.status_code == 204 and not probe.data
+    assert "Set-Cookie" not in probe.headers and tokens.inspect_unconsumed(token) == sid
     accepted = client.get(claim_url, base_url="https://localhost")
     assert accepted.status_code == 303
     assert accepted.headers["Location"] == "/course-portal/library"
@@ -261,6 +333,47 @@ def test_chunked_course_detects_corrupt_part_without_serving_private_data(tmp_pa
             store.asset_chunks.c.part_index == 0).values(data=b"corrupted-part"))
     assert store.asset_bytes("unit.pdf") is None
     assert store.asset_bytes("NIJA_Foundations_Customer_Package.zip") is None
+
+
+@pytest.mark.parametrize("corrupt_bytes", [True, False])
+def test_verified_course_archive_retry_repairs_only_the_bad_part(tmp_path, monkeypatch, corrupt_bytes):
+    import course_portal as course
+    from sqlalchemy import event, update
+
+    monkeypatch.setenv("NIJA_COURSE_SANDBOX_MODE", "true")
+    monkeypatch.setenv("NIJA_COURSE_ASSET_CHUNKS", "true")
+    monkeypatch.setattr(course, "CHUNK_BYTES", 512)
+    originals, archive = _synthetic_private_course_bundle(monkeypatch)
+    digest = course.validate_bundle(archive)
+    database_url = f"sqlite:///{tmp_path / 'retry.db'}"
+    engine = create_engine(database_url)
+    store = PortalStore(engine)
+    store.import_bundle(archive, digest)
+    corruption = {"data": b"stale bytes"} if corrupt_bytes else {"part_sha256": "0" * 64}
+    with engine.begin() as conn:
+        conn.execute(update(store.asset_chunks).where(
+            store.asset_chunks.c.part_index == 0).values(**corruption))
+    assert store.asset_bytes("unit.pdf") is None
+
+    writes = []
+
+    def record_chunk_writes(_conn, _cursor, statement, _params, _ctx, _executemany):
+        if statement.startswith(("UPDATE billing_course_private_asset_chunks",
+                                 "INSERT INTO billing_course_private_asset_chunks")):
+            writes.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record_chunk_writes)
+    store.import_bundle(archive, digest)
+    assert len(writes) == 1 and writes[0].startswith("UPDATE")
+    store.import_bundle(archive, digest)
+    assert len(writes) == 1  # exact healthy retries write no chunks
+    engine.dispose()
+    reopened = create_engine(database_url)
+    try:
+        assert PortalStore(reopened).asset_bytes("unit.pdf") == originals["unit.pdf"]
+        assert PortalStore(reopened).asset_bytes("NIJA_Foundations_Customer_Package.zip") == archive
+    finally:
+        reopened.dispose()
 
 
 def test_legacy_assets_remain_compatible_when_chunk_mode_enabled_later(tmp_path, monkeypatch):
@@ -535,3 +648,95 @@ def test_sandbox_course_email_never_leaves_resend_simulated_recipient(monkeypatc
     assert calls[0][1]["headers"]["Idempotency-Key"] == (
         "nija-foundations-delivery-v1-cs_test_paid"
     )
+
+def test_simultaneous_recovery_requests_consume_only_three_slots(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    import course_portal as portal
+
+    monkeypatch.setattr(portal.time, "time", lambda: 1800000000)
+    store = PortalStore(create_engine(f"sqlite:///{tmp_path / 'recovery.db'}"))
+    barrier = Barrier(8)
+
+    def recover(_):
+        barrier.wait(timeout=10)
+        return store.allow_recovery("buyer@example.test", "127.0.0.1")
+
+    with ThreadPoolExecutor(8) as pool:
+        assert sum(pool.map(recover, range(8))) == 3
+    assert not store.allow_recovery("buyer@example.test", "127.0.0.1")
+
+
+def test_expired_course_token_cannot_be_consumed(tmp_path):
+    store = PortalStore(create_engine(f"sqlite:///{tmp_path / 'expired.db'}"))
+    token = store.mint("cs_expired", expiry_hours=-1)
+    assert store.consume(token) is None
+
+
+def test_private_legacy_package_rejects_replaced_bytes_even_for_entitled_reader(tmp_path, monkeypatch):
+    """The fallback must not return bytes that differ from the stored checksum."""
+    import course_portal as course
+    from sqlalchemy import update
+
+    monkeypatch.delenv("NIJA_COURSE_ASSET_CHUNKS", raising=False)
+    _, archive = _synthetic_private_course_bundle(monkeypatch)
+    store = PortalStore(create_engine(f"sqlite:///{tmp_path / 'legacy_integrity.db'}"))
+    store.import_bundle(archive, course.validate_bundle(archive))
+    assert store.asset_bytes("unit.pdf") is not None
+    assert store.verify_bundle_inventory() == {
+        "bundle_sha256": hashlib.sha256(archive).hexdigest(), "package_assets_verified": 2,
+    }
+    with store.engine.begin() as conn:
+        conn.execute(update(store.assets).where(store.assets.c.bundle_id == course.BUNDLE)
+                     .values(data=b"not-a-verified-archive"))
+    assert store.asset_bytes("NIJA_Foundations_Customer_Package.zip") is None
+    assert store.asset_bytes("unit.pdf") is None
+    with pytest.raises(ValueError, match="course_bundle_missing_or_corrupt"):
+        store.verify_bundle_inventory()
+
+
+def test_uninitialized_portal_store_can_inspect_without_creating_tables(tmp_path):
+    """An operator inventory must not create or migrate schema."""
+    from sqlalchemy import inspect
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'readonly_inventory.db'}")
+    PortalStore(engine, initialize=False)
+    assert not inspect(engine).get_table_names()
+
+
+def test_rehashed_archive_cannot_supply_unreviewed_private_bytes(tmp_path, monkeypatch):
+    """A stored archive digest alone cannot replace the independent member hashes."""
+    import course_portal as course
+    from sqlalchemy import update
+
+    monkeypatch.delenv("NIJA_COURSE_ASSET_CHUNKS", raising=False)
+    _, archive = _synthetic_private_course_bundle(monkeypatch)
+    store = PortalStore(create_engine(f"sqlite:///{tmp_path / 'legacy_member_integrity.db'}"))
+    store.import_bundle(archive, course.validate_bundle(archive))
+    changed = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive)) as original, zipfile.ZipFile(changed, "w") as replacement:
+        for name in original.namelist():
+            replacement.writestr(name, b"%PDF-1.6\nDifferent fixture bytes" if name == "unit.pdf"
+                                  else original.read(name))
+    payload = changed.getvalue()
+    with store.engine.begin() as conn:
+        conn.execute(update(store.assets).where(store.assets.c.bundle_id == course.BUNDLE)
+                     .values(data=payload, sha256=hashlib.sha256(payload).hexdigest()))
+    assert store.asset_bytes("unit.pdf") is None
+    assert store.asset_bytes("NIJA_Foundations_Customer_Package.zip") is None
+
+
+def test_preserved_package_rejects_duplicate_declarations(monkeypatch):
+    import course_portal as course
+
+    _, archive = _synthetic_private_course_bundle(monkeypatch)
+    changed = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive)) as original, zipfile.ZipFile(changed, "w") as replacement:
+        for name in original.namelist():
+            data = original.read(name)
+            if name == "file_manifest.json":
+                declarations = json.loads(data)
+                data = json.dumps([*declarations, declarations[0]])
+            replacement.writestr(name, data)
+    with pytest.raises(ValueError, match="manifest_mismatch"):
+        course.validate_bundle(changed.getvalue())

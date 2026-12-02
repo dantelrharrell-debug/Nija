@@ -17,6 +17,15 @@ COURSE_LINK = "plink_1UEtWDI0gfJjTf3E5L0wb3K9"
 SANDBOX_COURSE_LINK = "plink_1USrBiRS5Ezp77RQDmNYULEA"
 SANDBOX_COURSE_PRICE = "price_1U018cRS5Ezp77RQj9SttnhQ"
 SANDBOX_COURSE_PRODUCT = "prod_V01AbvtwLMQPkn"
+SANDBOX_COURSE_ORIGIN = "https://nija-course-sandbox.onrender.com"
+
+
+def sandbox_course_origin():
+    """Return only the existing isolated host, with no path or URL credentials."""
+    origin = os.getenv("NIJA_COURSE_PUBLIC_URL", "")
+    if origin in (SANDBOX_COURSE_ORIGIN, SANDBOX_COURSE_ORIGIN + "/"):
+        return SANDBOX_COURSE_ORIGIN
+    return None
 
 
 def expected_course_identity():
@@ -26,7 +35,6 @@ def expected_course_identity():
 
     key = os.getenv("STRIPE_SECRET_KEY", "")
     db = os.getenv("BILLING_DATABASE_URL", "")
-    origin = os.getenv("NIJA_COURSE_PUBLIC_URL", "")
     # Explicit sandbox-only account, storage, origin and owner attestation.
     # Do not accept a sandbox event into the production customer ledger.
     if not key.startswith(("sk_test_", "rk_test_")):
@@ -35,7 +43,7 @@ def expected_course_identity():
         return None
     if "nija_course_sandbox" not in urlsplit(db).path.lower():
         return None
-    if not (origin.startswith("https://") and "sandbox" in urlsplit(origin).netloc.lower()):
+    if sandbox_course_origin() is None:
         return None
     return (SANDBOX_COURSE_LINK, SANDBOX_COURSE_PRICE, SANDBOX_COURSE_PRODUCT, False)
 
@@ -121,9 +129,12 @@ def reconcile_session(stripe, ledger, session_id):
     breakdown = session.get("total_details") or {}
     tax = breakdown.get("amount_tax")
     discount = breakdown.get("amount_discount", 0)
-    if (subtotal != 9900 or not isinstance(total, int) or total < 9900
-            or discount not in (None, 0)
-            or (tax is not None and total != subtotal + tax)):
+    if (type(subtotal) is not int or subtotal != 9900
+            or type(total) is not int or total < subtotal
+            or (discount is not None and (type(discount) is not int or discount != 0))
+            or (tax is None and total != subtotal)
+            or (tax is not None and (type(tax) is not int or tax < 0
+                                     or total != subtotal + tax))):
         return None
     email = ((session.get("customer_details") or {}).get("email") or "").strip().lower()
     if not email or "@" not in email:
@@ -149,6 +160,8 @@ def reconcile_session(stripe, ledger, session_id):
                 and charge.get("status") == "succeeded"
                 and charge.get("currency") == "usd"
                 and charge.get("amount") == total
+                and charge.get("captured") is True
+                and charge.get("amount_captured") == total
                 and not charge.get("refunded")
                 and charge.get("amount_refunded", 0) == 0
                 and not charge.get("disputed")

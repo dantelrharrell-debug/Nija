@@ -27,6 +27,7 @@ def test_valid_paid_course(tmp_path):
         "livemode": True, "status": "succeeded", "amount_received": 9900, "currency": "usd", "latest_charge": "ch_test",
     }
     stripe.Charge.retrieve.return_value = {"livemode": True, "paid": True, "status": "succeeded", "amount": 9900,
+                                           "captured": True, "amount_captured": 9900,
                                            "currency": "usd", "payment_intent": "pi_test",
                                            "refunded": False, "amount_refunded": 0, "disputed": False}
     result = reconcile_session(stripe, ledger, "cs_test_paid")
@@ -87,6 +88,7 @@ def test_refunded_charge_cannot_grant(tmp_path):
         "latest_charge": "ch_refunded",
     }
     stripe.Charge.retrieve.return_value = {"livemode": True, "paid": True, "status": "succeeded", "amount": 9900,
+                                           "captured": True, "amount_captured": 9900,
                                            "currency": "usd", "payment_intent": "pi_refunded",
                                            "refunded": True, "amount_refunded": 9900, "disputed": False}
     assert reconcile_session(stripe, ledger, "cs_refunded")["paid"] is False
@@ -135,6 +137,7 @@ def test_tax_inclusive_course_payment_succeeds(tmp_path):
     }
     stripe.Charge.retrieve.return_value = {
         "livemode": True, "paid": True, "status": "succeeded", "currency": "usd", "amount": 10800,
+        "captured": True, "amount_captured": 10800,
         "payment_intent": "pi_tax", "refunded": False, "amount_refunded": 0, "disputed": False,
     }
     assert reconcile_session(stripe, ledger, "cs_tax")["paid"] is True
@@ -235,7 +238,36 @@ def _live_course_provider():
     }
     stripe.Charge.retrieve.return_value = {
         "livemode": True, "paid": True, "status": "succeeded", "amount": 9900,
+        "captured": True, "amount_captured": 9900,
         "currency": "usd", "payment_intent": "pi_test_foundations",
         "refunded": False, "amount_refunded": 0, "disputed": False,
     }
     return stripe
+
+
+@pytest.mark.parametrize(("captured", "amount"), [(False, 9900), (None, 9900), (True, 9800), (True, None)])
+def test_charge_requires_full_capture(tmp_path, captured, amount):
+    ledger = CourseLedger(create_engine("sqlite:///" + str(tmp_path / "capture.db")))
+    stripe = _live_course_provider()
+    charge = stripe.Charge.retrieve.return_value
+    charge.update(captured=captured, amount_captured=amount)
+    assert reconcile_session(stripe, ledger, "cs_capture")["paid"] is False
+    assert ledger.get("cs_capture")["granted"] is False
+
+
+@pytest.mark.parametrize(("total", "breakdown"), [
+    (10900, {}),
+    (10900, {"amount_tax": None}),
+    (9900, {"amount_tax": False}),
+    (9900, {"amount_tax": 0.0}),
+    (9900, {"amount_tax": "0"}),
+    (9900, {"amount_tax": 0, "amount_discount": False}),
+    (9900, {"amount_tax": 0, "amount_discount": 0.0}),
+])
+def test_course_denies_unexplained_or_malformed_total(tmp_path, total, breakdown):
+    ledger = CourseLedger(create_engine("sqlite:///" + str(tmp_path / "total.db")))
+    stripe = _live_course_provider()
+    stripe.checkout.Session.retrieve.return_value.update(amount_total=total, total_details=breakdown)
+    assert reconcile_session(stripe, ledger, "cs_bad_total") is None
+    assert ledger.get("cs_bad_total") is None
+    stripe.PaymentIntent.retrieve.assert_not_called()
