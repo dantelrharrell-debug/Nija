@@ -377,3 +377,64 @@ def test_strict_restore_cli_redacts_integrity_failure(tmp_path, monkeypatch, cap
     output = capsys.readouterr()
     assert output.out == ""
     assert json.loads(output.err) == {"status": "FAILED_CLOSED", "error_type": "RuntimeError"}
+
+
+def test_companion_replaced_by_symlink_after_initial_check(tmp_path, monkeypatch):
+    source = tmp_path / "journal.jsonl"
+    source.write_bytes(b"journal")
+    other = tmp_path / "different.jsonl"
+    other.write_bytes(b"unrelated")
+    destination = tmp_path / "copy.jsonl"
+    original = Path.is_symlink
+
+    def replace_after_check(path):
+        result = original(path)
+        if path == source and not result:
+            path.unlink()
+            path.symlink_to(other)
+        return result
+
+    monkeypatch.setattr(Path, "is_symlink", replace_after_check)
+    with pytest.raises(OSError):
+        snapshot._copy_companion(source, destination)
+    assert not destination.exists()
+    assert other.read_bytes() == b"unrelated"
+
+
+def test_companion_growth_cannot_exceed_copy_budget(tmp_path, monkeypatch):
+    source = tmp_path / "journal.jsonl"
+    source.write_bytes(b"size")
+    destination = tmp_path / "copy.jsonl"
+    original = Path.open
+
+    def grow_after_source_opened(path, *args, **kwargs):
+        if path == destination:
+            with original(source, "ab") as stream:
+                stream.write(b"-beyond-limit")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(snapshot, "MAX_COMPANION_BYTES", 8)
+    monkeypatch.setattr(Path, "open", grow_after_source_opened)
+    with pytest.raises(ValueError, match="maximum safe snapshot size"):
+        snapshot._copy_companion(source, destination)
+    assert not destination.exists() or destination.stat().st_size <= 8
+
+
+def test_restore_rejects_fifo_swapped_in_at_open(tmp_path, monkeypatch):
+    os = snapshot.os
+    if not hasattr(os, "mkfifo") or not hasattr(os, "O_NONBLOCK"):
+        pytest.skip("requires Unix FIFO and nonblocking file open support")
+    archive = tmp_path / "restore.tar.gz"
+    archive.write_bytes(b"regular archive placeholder")
+    original_open = os.open
+
+    def replace_at_open(path, flags, *args, **kwargs):
+        if Path(path) == archive:
+            archive.unlink()
+            os.mkfifo(archive)
+            assert flags & os.O_NONBLOCK, "opening a FIFO without a writer must never block"
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", replace_at_open)
+    with pytest.raises(ValueError, match="unsafe or oversized source archive"):
+        snapshot.verify_snapshot(archive)

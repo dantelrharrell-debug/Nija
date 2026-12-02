@@ -18,7 +18,6 @@ import stat
 import io
 import json
 import os
-import shutil
 import sqlite3
 import sys
 import tarfile
@@ -112,20 +111,29 @@ def _snapshot_sqlite(
 def _copy_companion(source: Path, destination: Path) -> bool:
     if not source.is_file() or source.is_symlink():
         return False
-    before = source.stat()
-    if before.st_size > MAX_COMPANION_BYTES:
-        raise ValueError("companion file exceeds maximum safe snapshot size")
-    with source.open("rb") as incoming, destination.open("xb") as outgoing:
-        shutil.copyfileobj(incoming, outgoing, length=CHUNK_SIZE)
-        outgoing.flush()
-        os.fsync(outgoing.fileno())
-    after = source.stat()
-    # A changing JSONL/journal requires a further quiescent backup. We still
-    # preserve the copied evidence but must NOT mark the set fully consistent.
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(source, flags), "rb") as incoming:
+        before = os.fstat(incoming.fileno())
+        if not stat.S_ISREG(before.st_mode):
+            return False
+        if before.st_size > MAX_COMPANION_BYTES:
+            raise ValueError("companion file exceeds maximum safe snapshot size")
+        copied = 0
+        with destination.open("xb") as outgoing:
+            while chunk := incoming.read(min(CHUNK_SIZE, MAX_COMPANION_BYTES - copied + 1)):
+                if len(chunk) > MAX_COMPANION_BYTES - copied:
+                    raise ValueError("companion file exceeds maximum safe snapshot size")
+                outgoing.write(chunk)
+                copied += len(chunk)
+            outgoing.flush()
+            os.fsync(outgoing.fileno())
+        after = os.fstat(incoming.fileno())
+    # An append or path replacement after opening requires a quiescent backup.
+    current = source.lstat()
     return (
-        before.st_size == after.st_size
-        and before.st_mtime_ns == after.st_mtime_ns
-        and destination.stat().st_size == before.st_size
+        (before.st_dev, before.st_ino) == (current.st_dev, current.st_ino)
+        and before.st_size == after.st_size == current.st_size == copied
+        and before.st_mtime_ns == after.st_mtime_ns == current.st_mtime_ns
     )
 
 
@@ -376,42 +384,39 @@ def verify_snapshot(
             raise ValueError("expected archive SHA-256 must be 64 hex characters")
 
     # Checksum and parsing operate on the SAME private immutable staged bytes.
-    # Open once with O_NOFOLLOW so a symlink swap cannot redirect the source.
+    # O_NOFOLLOW rejects symlinks and O_NONBLOCK lets fstat reject a FIFO
+    # before any read can wait for a writer.
     with tempfile.TemporaryDirectory(prefix="nija-ledger-verify-") as stage:
         stage_dir = Path(stage)
         staged_archive = stage_dir / "_pinned_source.tar.gz"
-        fd = os.open(str(archive_path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(str(archive_path), flags)
         try:
-            with os.fdopen(fd, "rb") as original, staged_archive.open("xb") as output:
-                source_stat = os.fstat(original.fileno())
-                max_compressed = (
-                    MAX_SQLITE_BYTES + MAX_MANIFEST_BYTES
-                    + (len(OPTIONAL_FILES) + 1) * MAX_COMPANION_BYTES + 2 * 1024 * 1024
-                )
-                if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_size > max_compressed:
-                    raise ValueError("unsafe or oversized source archive")
-                digest = hashlib.sha256()
-                total = 0
-                while True:
-                    chunk = original.read(CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    if total > max_compressed:
-                        raise ValueError("archive compressed-size limit exceeded")
-                    digest.update(chunk)
-                    output.write(chunk)
-                if total != source_stat.st_size:
-                    raise ValueError("source archive changed during snapshot")
+            original = os.fdopen(fd, "rb")
         except BaseException:
-            # os.fdopen owns the descriptor once opened; close only if
-            # construction failed before ownership was transferred.
-            if not staged_archive.exists():
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
+            os.close(fd)
             raise
+        with original, staged_archive.open("xb") as output:
+            source_stat = os.fstat(original.fileno())
+            max_compressed = (
+                MAX_SQLITE_BYTES + MAX_MANIFEST_BYTES
+                + (len(OPTIONAL_FILES) + 1) * MAX_COMPANION_BYTES + 2 * 1024 * 1024
+            )
+            if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_size > max_compressed:
+                raise ValueError("unsafe or oversized source archive")
+            digest = hashlib.sha256()
+            total = 0
+            while True:
+                chunk = original.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_compressed:
+                    raise ValueError("archive compressed-size limit exceeded")
+                digest.update(chunk)
+                output.write(chunk)
+            if total != source_stat.st_size:
+                raise ValueError("source archive changed during snapshot")
         if expected is not None and digest.hexdigest() != expected:
             raise ValueError("off-host archive SHA-256 does not match source")
 

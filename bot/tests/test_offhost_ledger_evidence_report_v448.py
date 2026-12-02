@@ -62,7 +62,6 @@ def test_incomplete_or_non_boolean_restore_proof_is_rejected(capsys, proof):
 # module to preserve NIJA's stable, 25-file CI partition grouping.
 import hashlib
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -93,7 +92,7 @@ MANIFESTS = (
     "EVIDENCE_SHA256SUMS",
     "VERIFIERS_SHA256SUMS",
 )
-CURRENT_DEPLOY = "f7ffa0692c8c00466a8a58587aa186a63b74687b"
+HISTORICAL_DEPLOY = "f7ffa0692c8c00466a8a58587aa186a63b74687b"
 OTHER_DEPLOY = "12a9b0b2bfbfa559dc77553a0a98c09e3f82be64"
 
 
@@ -114,7 +113,11 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         verifiers = self.capture / "verifiers"
         verifiers.mkdir(mode=0o700)
         for name in VERIFIERS:
-            shutil.copyfile(ROOT / "scripts" / name, verifiers / name)
+            historical_source = subprocess.run(
+                ["git", "show", f"{HISTORICAL_DEPLOY}:scripts/{name}"],
+                cwd=ROOT, capture_output=True, check=True, timeout=10,
+            ).stdout
+            (verifiers / name).write_bytes(historical_source)
 
         # These archives deliberately are NOT valid recovery data. A matching
         # deployment pin may reach isolated restore validation, never pass it.
@@ -124,7 +127,7 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         payloads = {
             EVIDENCE[0]: {
                 "source_service_id": "srv-d98dsr5aeets73fpbaqg",
-                "source_deployed_sha": CURRENT_DEPLOY,
+                "source_deployed_sha": HISTORICAL_DEPLOY,
                 "executed_on_existing_instance": True,
                 "deployment_authorized": False,
                 "trading_authorized": False,
@@ -158,7 +161,7 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         )
 
     def test_matching_independently_supplied_sha_reaches_restore_check(self) -> None:
-        result = self.run_verifier(CURRENT_DEPLOY)
+        result = self.run_verifier(HISTORICAL_DEPLOY)
         # Identity and manifests pass, but deliberately corrupted synthetic
         # archives MUST fail. This never fabricates a successful restore.
         self.assertNotEqual(result.returncode, 0)
