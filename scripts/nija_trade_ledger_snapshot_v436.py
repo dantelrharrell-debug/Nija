@@ -128,13 +128,14 @@ def _copy_companion(source: Path, destination: Path) -> bool:
             outgoing.flush()
             os.fsync(outgoing.fileno())
         after = os.fstat(incoming.fileno())
-    # An append or path replacement after opening requires a quiescent backup.
-    current = source.lstat()
-    return (
-        (before.st_dev, before.st_ino) == (current.st_dev, current.st_ino)
-        and before.st_size == after.st_size == current.st_size == copied
-        and before.st_mtime_ns == after.st_mtime_ns == current.st_mtime_ns
-    )
+        # Keep the original inode pinned until path identity is checked. Once
+        # the descriptor closes, a replacement may reuse its inode number.
+        current = source.lstat()
+        return (
+            (before.st_dev, before.st_ino) == (current.st_dev, current.st_ino)
+            and before.st_size == after.st_size == current.st_size == copied
+            and before.st_mtime_ns == after.st_mtime_ns == current.st_mtime_ns
+        )
 
 
 def create_snapshot(source: Path, output_dir: Path) -> dict[str, Any]:

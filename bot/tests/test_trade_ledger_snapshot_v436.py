@@ -420,6 +420,52 @@ def test_companion_growth_cannot_exceed_copy_budget(tmp_path, monkeypatch):
     assert not destination.exists() or destination.stat().st_size <= 8
 
 
+@pytest.mark.parametrize("replace_source", [False, True])
+def test_companion_replacement_cannot_reuse_closed_source_identity(tmp_path, monkeypatch, replace_source):
+    from types import SimpleNamespace
+
+    source = tmp_path / "journal.jsonl"
+    source.write_bytes(b"journal")
+    original_stat = source.stat()
+    destination = tmp_path / "copy.jsonl"
+    original_fdopen = snapshot.os.fdopen
+    original_lstat = Path.lstat
+    opened = []
+    replacements = []
+
+    def track_source_descriptor(*args, **kwargs):
+        incoming = original_fdopen(*args, **kwargs)
+        opened.append(incoming)
+        return incoming
+
+    def replace_at_identity_check(path):
+        if path != source or not opened or not replace_source:
+            return original_lstat(path)
+        if not replacements:
+            source.unlink()
+            source.write_bytes(b"changed")
+            snapshot.os.utime(source, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+            replacements.append(True)
+        current = original_lstat(path)
+        if opened[0].closed:
+            # Model legal inode reuse after the last descriptor is closed,
+            # without depending on the test filesystem's inode allocator.
+            return SimpleNamespace(
+                st_dev=original_stat.st_dev,
+                st_ino=original_stat.st_ino,
+                st_size=current.st_size,
+                st_mtime_ns=current.st_mtime_ns,
+            )
+        return current
+
+    monkeypatch.setattr(snapshot.os, "fdopen", track_source_descriptor)
+    monkeypatch.setattr(Path, "lstat", replace_at_identity_check)
+    assert snapshot._copy_companion(source, destination) is (not replace_source)
+    assert destination.read_bytes() == b"journal"
+    assert source.read_bytes() == (b"changed" if replace_source else b"journal")
+    assert opened[0].closed
+
+
 def test_restore_rejects_fifo_swapped_in_at_open(tmp_path, monkeypatch):
     os = snapshot.os
     if not hasattr(os, "mkfifo") or not hasattr(os, "O_NONBLOCK"):
