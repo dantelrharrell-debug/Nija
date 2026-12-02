@@ -16,14 +16,11 @@ import json
 import os
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
 from render_outreach_routes import (
-    JUSTCALL_API_BASE,
     OutreachConfigurationError,
     OutreachProviderError,
     _E164_RE,
@@ -33,7 +30,7 @@ from render_outreach_routes import (
     _resolve_agent_id,
     _send_json,
     _service_authorized,
-    _timeout_seconds,
+    _request_provider_json,
 )
 from render_outreach_store import (
     is_suppressed,
@@ -255,29 +252,9 @@ def _justcall_webhook_request(
     *,
     payload: dict[str, Any] | None = None,
 ) -> object:
-    api_key, api_secret = _credentials()
-    body = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        f"{JUSTCALL_API_BASE}{path}",
-        data=body,
-        headers={
-            "Authorization": f"{api_key}:{api_secret}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": "NIJA-Outreach-Webhook-Autoconfig/1.0",
-        },
-        method=method,
+    return _request_provider_json(
+        method, path, payload=payload, user_agent="NIJA-Outreach-Webhook-Autoconfig/1.0",
     )
-    with urllib.request.urlopen(request, timeout=_timeout_seconds()) as response:
-        raw = response.read()
-        if not 200 <= int(response.status) < 300:
-            raise OSError(f"JustCall webhook API returned HTTP {response.status}")
-    if not raw:
-        return {}
-    try:
-        return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise OSError("JustCall webhook API returned invalid JSON") from exc
 
 
 def _ensure_justcall_webhooks_once() -> tuple[int, int, int]:
@@ -298,7 +275,7 @@ def _ensure_justcall_webhooks_once() -> tuple[int, int, int]:
                 payload={"type": event_type, "webhook_url": webhook_url},
             )
             added += 1
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
+        except (OutreachProviderError, OSError):
             failed += 1
     return added, existing, failed
 
