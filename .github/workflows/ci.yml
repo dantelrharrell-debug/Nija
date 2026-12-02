@@ -26,7 +26,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Fetch historical verifier source for offline restore tests
-        run: git fetch --no-tags --depth=1 origin f7ffa0692c8c00466a8a58587aa186a63b74687b
+        run: |
+          git fetch --no-tags --depth=1 origin \
+            f7ffa0692c8c00466a8a58587aa186a63b74687b \
+            9aa8bf33c46d6ba41c1e909b837fcdd1ce6314c8
 
       - name: Start SSH agent and add private key
         if: ${{ env.SSH_PRIVATE_KEY != '' }}
