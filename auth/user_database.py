@@ -9,6 +9,7 @@ import os
 import sqlite3
 import hashlib
 import secrets
+from contextlib import closing
 from typing import Dict, Optional, List
 from datetime import datetime
 from argon2 import PasswordHasher
@@ -371,52 +372,36 @@ class UserDatabase:
             return False
 
     def update_user(self, user_id: str, updates: Dict) -> bool:
-        """Update user profile."""
+        """Update only supported profile fields without logging caller data."""
+        allowed_fields = (
+            "email",
+            "subscription_tier",
+            "enabled",
+            "email_verified",
+            "education_mode",
+            "consented_to_live_trading",
+            "live_trading_consent_at",
+            "risk_acknowledged_at",
+        )
         try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-
-            # Build update query dynamically
-            allowed_fields = [
-                'email',
-                'subscription_tier',
-                'enabled',
-                'email_verified',
-                'education_mode',
-                'consented_to_live_trading',
-                'live_trading_consent_at',
-                'risk_acknowledged_at',
-            ]
-            update_fields = []
-            update_values = []
-
-            for field in allowed_fields:
-                if field in updates:
-                    update_fields.append(f"{field} = ?")
-                    update_values.append(updates[field])
-
-            if not update_fields:
+            fields = [field for field in allowed_fields if field in updates]
+            if not fields:
                 return False
 
-            # Add updated_at timestamp
-            update_fields.append("updated_at = ?")
-            update_values.append(datetime.utcnow().isoformat())
-            update_values.append(user_id)
-
-            query = f"UPDATE users SET {', '.join(update_fields)} WHERE user_id = ?"
-            cursor.execute(query, update_values)
-
-            updated = cursor.rowcount > 0
-            conn.commit()
-            conn.close()
+            # Field names come only from the fixed tuple above; values are bound.
+            assignments = [f"{field} = ?" for field in fields]
+            assignments.append("updated_at = ?")
+            values = [updates[field] for field in fields]
+            values.extend((datetime.utcnow().isoformat(), user_id))
+            query = f"UPDATE users SET {', '.join(assignments)} WHERE user_id = ?"
+            with closing(sqlite3.connect(self.db_path)) as conn, conn:
+                updated = conn.execute(query, values).rowcount > 0
 
             if updated:
-                logger.info(f"Updated user {user_id}: {updates}")
-
+                logger.info("User profile update committed")
             return updated
-
-        except Exception as e:
-            logger.error(f"Failed to update user: {e}")
+        except Exception as exc:
+            logger.error("User profile update failed (%s)", type(exc).__name__)
             return False
 
     def record_live_trading_consent(self, user_id: str) -> bool:

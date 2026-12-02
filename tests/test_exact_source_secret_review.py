@@ -95,9 +95,13 @@ def normalize_reviewed_recovery_pin_replacements(current):
         ("start.sh", 19,
          "32:a7:f6:5b:69:fe:c0:d3:0a:48:45:46:1d:ce:4f:31:ea:90:24:b4"),
     )
+    digests = {source: hashlib.sha256((ROOT / source).read_bytes()).hexdigest()
+               for source, _, _ in replacements}
+    mismatches = [source for source, digest in digests.items() if pins.get(source) != digest]
+    if mismatches:
+        pytest.fail("recovery_source_pin_mismatch: " + ", ".join(mismatches), pytrace=False)
     for source, line, original in replacements:
-        digest = hashlib.sha256((ROOT / source).read_bytes()).hexdigest()
-        assert pins[source] == digest
+        digest = digests[source]
         identity = hashlib.sha1(digest.encode(), usedforsecurity=False).hexdigest()
         matches = [row for row in current["results"][name]
                    if row["type"] == "Hex High Entropy String"
@@ -225,8 +229,12 @@ def normalize_additional_tiq72_review_for_historical_comparison(current):
 
 
 def test_supplemental_tiq72_review_is_source_bound_and_exact():
-    assert check_context(ROOT), "historical_review_source_mismatch"
-    assert check_context(ROOT, TIQ72_MANIFEST), "supplemental_review_source_mismatch"
+    for manifest, reason in ((MANIFEST, "historical_review_source_mismatch"),
+                             (TIQ72_MANIFEST, "supplemental_review_source_mismatch")):
+        if not check_context(ROOT, manifest):
+            review = json.loads((ROOT / manifest).read_text())
+            pytest.fail(reason + ": " + _reviewed_source_drift_summary(ROOT, review),
+                        pytrace=False)
     assert check_all_context(ROOT), "reviewed_candidate_mapping_mismatch"
     baseline = json.loads((ROOT / ".secrets.baseline").read_text())
     review = json.loads((ROOT / TIQ72_MANIFEST).read_text())

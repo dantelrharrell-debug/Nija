@@ -77,7 +77,7 @@ def test_sync_creates_contact_once_without_sequence(monkeypatch, tmp_path):
             {"created_contacts": [{"id": "apollo-1", "email": "qa@example.com"}], "existing_contacts": []}
         )
 
-    monkeypatch.setattr(sync.urllib.request, "urlopen", request)
+    monkeypatch.setattr(sync, "_open_apollo", request)
     assert sync.sync_pending() == {"attempted": 1, "synced": 1, "retry": 0, "waiting": 0}
     assert sync.sync_pending() == {"attempted": 0, "synced": 0, "retry": 0, "waiting": 0}
     assert len(calls) == 1
@@ -86,7 +86,7 @@ def test_sync_creates_contact_once_without_sequence(monkeypatch, tmp_path):
 def test_retry_when_apollo_did_not_acknowledge(monkeypatch, tmp_path):
     create_site_event(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        sync.urllib.request, "urlopen",
+        sync, "_open_apollo",
         lambda req, timeout: FakeHTTP({"created_contacts": [], "existing_contacts": []}),
     )
     assert sync.sync_pending()["retry"] == 1
@@ -104,8 +104,8 @@ def test_retry_when_apollo_did_not_acknowledge(monkeypatch, tmp_path):
 def test_disable_or_missing_key_sends_nothing(monkeypatch, tmp_path):
     create_site_event(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        sync.urllib.request,
-        "urlopen",
+        sync,
+        "_open_apollo",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not call")),
     )
     monkeypatch.delenv("APOLLO_API_KEY")
@@ -117,7 +117,7 @@ def test_disable_or_missing_key_sends_nothing(monkeypatch, tmp_path):
 def test_created_and_existing_both_count_as_acknowledged(monkeypatch, tmp_path):
     create_site_event(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        sync.urllib.request, "urlopen",
+        sync, "_open_apollo",
         lambda req, timeout: FakeHTTP(
             {"created_contacts": [], "existing_contacts": [{"id": "ex1", "email": "qa@example.com"}]}
         ),
@@ -168,7 +168,7 @@ def test_retries_http_errors_without_leaking_key(monkeypatch, tmp_path):
     def blocked(req, timeout):
         raise sync.urllib.error.HTTPError(sync._APOLLO_URL, 403, "secret private-credential", {}, io.BytesIO(b"oops"))
 
-    monkeypatch.setattr(sync.urllib.request, "urlopen", blocked)
+    monkeypatch.setattr(sync, "_open_apollo", blocked)
     assert sync.sync_pending()["retry"] == 1
     with sync._connect() as conn:
         row = conn.execute("SELECT last_error_code FROM website_lead_crm_sync").fetchone()
@@ -439,7 +439,7 @@ def test_validated_website_phone_flows_to_apollo_without_call_authorization(monk
             ],
             "existing_contacts": [],
         })
-    monkeypatch.setattr(sync.urllib.request, "urlopen", request)
+    monkeypatch.setattr(sync, "_open_apollo", request)
     assert sync.sync_pending()["synced"] == 2
     contact = next(c for c in sent if c["email"] == "phone@example.com")
     assert contact["direct_phone"] == "(425) 555-0199"

@@ -7,7 +7,9 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from bot import kraken_collector_composition_v487 as composition
-from bot.kraken_writer_nonce_evidence_v488 import FIELDS as WRITER_NONCE_FIELDS
+from bot.kraken_writer_nonce_evidence_v488 import (
+    FIELDS as WRITER_NONCE_FIELDS, KrakenWriterEvidenceDenied,
+)
 from bot.pretrade_attestation_validation_v452 import (
     PROOF_BY_SOURCE, REQUIRED, SOURCES,
 )
@@ -37,8 +39,32 @@ def _certified_observation(field: str, *, observed_at: float) -> dict:
 
 class TestKrakenCollectorCompositionV487(TestCase):
     def test_composes_existing_kraken_broker_nonce_bindings(self) -> None:
+        from bot import writer_generation_handoff_v45_patch as process_source
+
         key = "synthetic-composition-key"
         key_id = hashlib.sha256(key.encode()).hexdigest()[:16]
+        process_reads = []
+        process_runtime = types.SimpleNamespace(
+            acquired=True, lost=False, _local_fallback=False,
+            _generation=11, _token="offline-composition-process-token",
+            _lock_key="offline:composition-process-lock",
+            _lock_value="offline-composition-process-token:instance=fixture",
+        )
+        process_values = {
+            process_runtime._lock_key: process_runtime._lock_value,
+            "offline:composition-process-generation": process_runtime._generation,
+        }
+
+        def get(key):
+            process_reads.append(("get", key))
+            return process_values.get(key)
+
+        def pttl(key):
+            process_reads.append(("pttl", key))
+            self.assertEqual(key, process_runtime._lock_key)
+            return 15000
+
+        process_runtime._client = types.SimpleNamespace(get=get, pttl=pttl)
 
         class NonceManager:
             _redis = object()
@@ -106,6 +132,14 @@ class TestKrakenCollectorCompositionV487(TestCase):
             patch(
                 "bot.execution_authority_context.assert_distributed_writer_authority"
             ),
+            patch("bot.kraken_writer_nonce_evidence_v488.time.monotonic", return_value=1000.0),
+            patch.object(process_source, "_runtime", return_value=(process_runtime, "")),
+            patch("bot.writer_authority_generation_convergence_v57_patch._v45_module",
+                  return_value=process_source),
+            patch.dict("os.environ", {
+                "NIJA_WRITER_FENCING_TOKEN": process_runtime._token,
+                "NIJA_LEASE_GENERATION_KEY": "offline:composition-process-generation",
+            }),
         ):
             providers = composition.compose_reviewed_kraken_providers(
                 broker=broker,
@@ -121,6 +155,9 @@ class TestKrakenCollectorCompositionV487(TestCase):
             )
             writer_observation = providers["writer_lease"]()
             nonce_observation = providers["nonce_sequence"]()
+            process_runtime.lost = True
+            with self.assertRaises(KrakenWriterEvidenceDenied):
+                providers["writer_lease"]()
 
         self.assertTrue(writer_observation["verified"])
         self.assertTrue(nonce_observation["verified"])
@@ -128,6 +165,9 @@ class TestKrakenCollectorCompositionV487(TestCase):
         self.assertTrue(nonce_observation["read_only"])
         self.assertFalse(writer_observation["authorizes_orders"])
         self.assertFalse(nonce_observation["authorizes_orders"])
+        self.assertEqual(writer_observation["expires_at_epoch"], 1015.0)
+        self.assertEqual(nonce_observation["expires_at_epoch"], 1015.0)
+        self.assertEqual(sum(command == "pttl" for command, _ in process_reads), 4)
 
     def test_composes_all_fields_with_existing_writer_nonce_providers(self) -> None:
         broker = type("Broker", (), {"_kraken_private_call": lambda *args, **kwargs: None})()

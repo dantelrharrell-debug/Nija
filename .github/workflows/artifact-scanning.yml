@@ -2,9 +2,9 @@ name: Artifact Scanning
 
 on:
   push:
-    branches: [ main, develop, release/justcall-handoff-only-20261017 ]
+    branches: [ main, develop, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d, release/billing-profit-isolated-20261129 ]
   pull_request:
-    branches: [ main, release/justcall-handoff-only-20261017 ]
+    branches: [ main, release/billing-profit-isolated-20261129, release/justcall-handoff-only-20261017, sandbox/foundations-video-storage-a28c00d ]
   schedule:
     # Run weekly on Mondays at 3am UTC
     - cron: '0 3 * * 1'
@@ -24,13 +24,13 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Install checksum-pinned Trivy
       run: bash scripts/install_pinned_trivy.sh
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
     - name: Extract image name from dockerfile
       id: image-name
@@ -52,7 +52,7 @@ jobs:
         # A failed pull still fails this job; scanners remain mandatory.
         docker buildx build --load --no-cache --progress=plain \
           --metadata-file "$RUNNER_TEMP/nija-container-build.json" \
-          --build-arg PYTHON_BASE=python:3.11-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 \
+          --build-arg PYTHON_BASE=python:3.11.18-slim-trixie@sha256:139bddfb66e90ab739a881d4ce70cd49c22f57837463fba3cd59639091313df1 \
           -f ${{ matrix.dockerfile }} \
           -t ${{ steps.image-name.outputs.image }} \
           . 2>&1 | tee "$RUNNER_TEMP/nija-container-build.log"
@@ -105,7 +105,7 @@ jobs:
           "${{ steps.scan-target.outputs.id }}"
 
     - name: Upload Trivy results to GitHub Security
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
       if: ${{ always() && hashFiles(format('trivy-results-{0}.sarif', matrix.dockerfile)) != '' }}
       with:
         sarif_file: 'trivy-results-${{ matrix.dockerfile }}.sarif'
@@ -124,7 +124,7 @@ jobs:
     # stale vulnerability database caused scans to error. Keep DB age checks on.
     - name: Run Grype vulnerability scanner
       if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
-      uses: anchore/scan-action@v7.4.0
+      uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
       id: grype-scan
       with:
         image: docker:${{ steps.scan-target.outputs.id }}
@@ -143,19 +143,107 @@ jobs:
         python -m json.tool "$GRYPE_SARIF" > /dev/null
 
     - name: Upload Grype scan results
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
       if: always() && steps.grype-scan.outputs.sarif != ''
       with:
         sarif_file: ${{ steps.grype-scan.outputs.sarif }}
         category: 'grype-${{ matrix.dockerfile }}'
 
+    - name: Verify Kraken inventory source and record Linux package artifacts from the scanned trading image
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' && matrix.dockerfile == 'Dockerfile' }}
+      env:
+        SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+      run: |
+        set -euo pipefail
+        source_path=bot/kraken_current_inventory.py
+        workdir=$(mktemp -d)
+        container_id=
+        cleanup() {
+          if [[ -n "$container_id" ]]; then
+            docker rm "$container_id" >/dev/null
+          fi
+          rm -rf "$workdir"
+        }
+        trap cleanup EXIT
+        git show "HEAD:$source_path" > "$workdir/reviewed.py"
+        container_id=$(docker create --network none --entrypoint /bin/false "$SCAN_IMAGE_ID")
+        docker cp "$container_id:/app/$source_path" "$workdir/image.py"
+        test -f "$workdir/image.py" && test ! -L "$workdir/image.py"
+        cmp "$workdir/reviewed.py" "$workdir/image.py"
+        read -r source_digest _ < <(sha256sum "$workdir/image.py")
+        printf 'kraken_inventory_source_sha256=%s\n' "$source_digest" >> container-scan-target.txt
+        docker cp "$container_id:/opt/nija-pip-install.json" "$workdir/pip-install.json"
+        test -f "$workdir/pip-install.json"
+        test ! -L "$workdir/pip-install.json"
+        python3 -I -S - "$workdir/pip-install.json" <<'PYTHON'
+        import json
+        import re
+        import sys
+        from pathlib import Path
+        from urllib.parse import urlsplit
+
+        report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+        if report.get("version") != "1" or not report.get("install"):
+            raise SystemExit("pip artifact evidence is empty or unsupported")
+        records = []
+        seen = set()
+        for item in report["install"]:
+            name = item["metadata"]["name"]
+            version = item["metadata"]["version"]
+            download = item["download_info"]
+            url = urlsplit(download.get("url", ""))
+            archive = download.get("archive_info", {})
+            digest = archive.get("hashes", {}).get("sha256", "")
+            filename = url.path.rsplit("/", 1)[-1]
+            identity = re.sub(r"[-_.]+", "-", name).lower()
+            if (
+                identity in seen or item.get("is_yanked") is not False
+                or url.scheme != "https" or url.netloc != "files.pythonhosted.org"
+                or url.query or url.fragment
+                or not re.fullmatch(r"[A-Za-z0-9._+!-]+", filename)
+                or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            ):
+                raise SystemExit("pip artifact provenance did not pass validation")
+            seen.add(identity)
+            records.append({"name": name, "version": version, "filename": filename, "sha256": digest})
+
+        target = dict(
+            line.split("=", 1)
+            for line in Path("container-scan-target.txt").read_text(encoding="utf-8").splitlines()
+        )
+        result = {
+            "commit": target["commit"],
+            "image_digest": target["build_manifest_digest"],
+            "pip_install_artifacts": sorted(records, key=lambda row: row["name"].lower()),
+        }
+        Path("trading-pip-install-artifacts.json").write_text(
+            json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+        )
+        PYTHON
+
+    - name: Generate CycloneDX SBOM for the scanned image
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+      env:
+        SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+      run: |
+        set -euo pipefail
+        [[ "$SCAN_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+        trivy image --image-src docker --format cyclonedx \
+          --output container-sbom.cdx.json "$SCAN_IMAGE_ID"
+        jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' \
+          container-sbom.cdx.json >/dev/null
+        read -r sbom_digest _ < <(sha256sum container-sbom.cdx.json)
+        printf 'cyclonedx_sbom_sha256=%s\n' "$sbom_digest" >> container-scan-target.txt
+
     - name: Retain raw container scan evidence
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       if: ${{ always() && steps.scan-target.outcome == 'success' }}
       with:
         name: container-scan-${{ matrix.dockerfile }}
         path: |
           container-scan-target.txt
+          container-sbom.cdx.json
+          trading-pip-install-artifacts.json
           trivy-results-${{ matrix.dockerfile }}.sarif
           ${{ steps.grype-scan.outputs.sarif }}
 
@@ -164,17 +252,23 @@ jobs:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
     name: Python Package Security Scan
     runs-on: ubuntu-latest
+    # GuardDog performs network-backed provenance checks for every pinned
+    # dependency. Bound each matrix job so an unavailable upstream cannot hold
+    # the remaining manifests forever. A timeout remains a hard scan failure.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
+      # Keep PyPI traffic from the runtime and notebook manifests from overlapping.
+      max-parallel: 1
       matrix:
-        requirements: [requirements.txt, requirements-billing.txt, requirements-member-broker.txt]
+        requirements: [requirements.txt, requirements-billing.txt, requirements-member-broker.txt, requirements-notebook.txt]
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: '3.11'
 
@@ -186,18 +280,19 @@ jobs:
         python -m venv "$RUNNER_TEMP/nija-production-deps"
         "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip install --upgrade pip
         "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip install -r "${{ matrix.requirements }}"
+        "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip check
 
     - name: Run pip-audit for vulnerability scanning
       run: |
         set -euo pipefail
         python -m venv "$RUNNER_TEMP/nija-pip-audit"
         "$RUNNER_TEMP/nija-pip-audit/bin/python" -m pip install pip-audit==2.10.1
-        # Audit the exact production manifest, not the mutable runner environment.
+        # Audit the exact selected manifest, not the mutable runner environment.
         # The latter includes scanner tooling and may miss declared pins.
         "$RUNNER_TEMP/nija-pip-audit/bin/pip-audit" -r "${{ matrix.requirements }}" --desc --output pip-audit-report.json --format json
 
     - name: Upload pip-audit report
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       if: always()
       with:
         name: pip-audit-report-${{ matrix.requirements }}
@@ -205,11 +300,14 @@ jobs:
 
     - name: Scan for malicious packages with PyPI Guardian
       if: ${{ !cancelled() && steps.production-deps.outcome == 'success' }}
+      env:
+        GUARDDOG_PARALLELISM: '1'
       run: |
         set -euo pipefail
         python -m venv "$RUNNER_TEMP/nija-guarddog"
         "$RUNNER_TEMP/nija-guarddog/bin/python" -m pip install 'guarddog==3.2.0'
-        if "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
+        if timeout --signal=TERM --kill-after=30s 45m \
+          "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
           guarddog_status=0
         else
           guarddog_status=$?
@@ -217,7 +315,7 @@ jobs:
         python -S scripts/check_guarddog_report.py guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"
 
     - name: Upload GuardDog report
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       if: always()
       with:
         name: guarddog-report-${{ matrix.requirements }}
@@ -229,10 +327,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: '3.11'
 
@@ -259,7 +357,7 @@ jobs:
         cyclonedx-py requirements requirements.txt -o sbom.json --of json
 
     - name: Upload SBOM
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: software-bill-of-materials
         path: sbom.json
@@ -271,7 +369,7 @@ jobs:
       continue-on-error: true
 
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: python-build-artifacts
         path: dist/
@@ -282,10 +380,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: '3.11'
 
@@ -304,7 +402,7 @@ jobs:
         echo "::endgroup::"
 
     - name: Upload license reports
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: license-reports
         path: |

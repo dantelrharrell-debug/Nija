@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import re
+import sys
 import time
 from collections.abc import Callable, Mapping
 from decimal import Decimal, InvalidOperation
@@ -80,12 +81,38 @@ class IncompleteHistory(RuntimeError):
                                    and api_failure_reason in API_FAILURE_REASONS else None)
 
 
+def _private_read_timed_out(exc: BaseException) -> bool:
+    """Recognize timeout types through a bounded explicit transport-cause chain.
+
+    Requests' Timeout is not the built-in TimeoutError. Reuse its already-loaded
+    class when the canonical transport uses Requests; keep this collector
+    importable without optional HTTP dependencies. Never inspect exception
+    messages, request/response objects, or unrelated implicit exception context.
+    """
+    timeout_types = (TimeoutError,)
+    requests_timeout = getattr(sys.modules.get("requests.exceptions"), "Timeout", None)
+    if isinstance(requests_timeout, type) and issubclass(requests_timeout, BaseException):
+        timeout_types += (requests_timeout,)
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    for _ in range(8):
+        if current is None or id(current) in seen:
+            return False
+        seen.add(id(current))
+        if isinstance(current, timeout_types):
+            return True
+        current = current.__cause__
+    return False
+
+
 def history_failure_diagnostic(exc: BaseException) -> dict[str, str]:
     """Return fixed labels for known failures without serializing broker data."""
     if type(exc) is not IncompleteHistory:
         return {}
     reasons = {
         "API failure": "api_failure",
+        "private read timed out": "private_read_timeout",
+        "private read raised": "private_read_raised",
         "malformed result": "malformed_result",
         "invalid amount": "invalid_amount",
         "invalid asset or amount": "invalid_balance",
@@ -314,7 +341,6 @@ def collect_history(
                 output[field] = read_cursor_endpoint(endpoint, field)
                 continue
             records: dict[str, Any] = {}
-            expected: int | None = None
             for index in range(max_pages):
                 params = {"ofs": index * PAGE_SIZE, **_history_read_options(endpoint, include_ledger_links)}
                 if history_window:
@@ -333,18 +359,6 @@ def collect_history(
                     raise IncompleteHistory(f"{endpoint}: invalid count")
                 if len(batch) > PAGE_SIZE:
                     raise IncompleteHistory(f"{endpoint}: oversized page")
-                if expected is None:
-                    expected = count
-                    # Reject an insufficient operator budget before exhausting
-                    # the shared, rate-limited private history API allowance.
-                    if expected > max_pages * PAGE_SIZE:
-                        raise IncompleteHistory(
-                            f"{endpoint}: page limit before all records",
-                            required_pages=(expected + PAGE_SIZE - 1) // PAGE_SIZE,
-                            requested_pages=max_pages,
-                        )
-                elif count != expected:
-                    raise IncompleteHistory(f"{endpoint}: count changed during pagination")
                 for identifier, row in batch.items():
                     if not isinstance(identifier, str) or not identifier or not isinstance(row, Mapping):
                         raise IncompleteHistory(f"{endpoint}: invalid record")
@@ -362,14 +376,15 @@ def collect_history(
                         )
                     except (TypeError, ValueError) as exc:
                         raise IncompleteHistory(f"{endpoint}: non-JSON record") from exc
-                if len(records) >= expected:
+                # Kraken's count is not the total matching history. Offset
+                # pagination ends only at a short page (the default is 50 for
+                # all three endpoints). A full final page still requires a
+                # terminal read within the explicit budget. Never infer a
+                # total or a sufficient page budget from count.
+                if len(batch) < PAGE_SIZE:
                     break
-                if not batch:
-                    raise IncompleteHistory(f"{endpoint}: incomplete empty page")
             else:
                 raise IncompleteHistory(f"{endpoint}: page limit before all records")
-            if len(records) != expected:
-                raise IncompleteHistory(f"{endpoint}: expected count mismatch")
             output[field] = records
         return output
 
@@ -492,19 +507,18 @@ def collect_from_existing_broker(broker: Any, *, account_scope: str,
         require_matching_scope()
         # The serializer returns a fresh dict: nonce stamping must not leak into
         # the next cursor page. Call the existing client exactly once per read.
+        wire_params = cursor_read_params(broker, endpoint, params)
         if on_private_read is not None:
             on_private_read(endpoint, "started")
         started = time.time() if on_private_response is not None else None
         try:
-            payload = private_call(
-                endpoint, cursor_read_params(broker, endpoint, params),
-                category=monitoring_category,
-            )
-            finished = time.time() if on_private_response is not None else None
-        except Exception:
+            payload = private_call(endpoint, wire_params, category=monitoring_category)
+        except Exception as exc:
             if on_private_read is not None:
                 on_private_read(endpoint, "raised")
-            raise
+            reason = "private read timed out" if _private_read_timed_out(exc) else "private read raised"
+            raise IncompleteHistory(f"{endpoint}: {reason}") from None
+        finished = time.time() if on_private_response is not None else None
         if on_private_read is not None:
             # Returned describes transport completion, never broker acceptance.
             on_private_read(endpoint, "returned")

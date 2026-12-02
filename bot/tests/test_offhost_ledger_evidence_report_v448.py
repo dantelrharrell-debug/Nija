@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from scripts import nija_offhost_ledger_evidence_report_v448 as reporter
 
 
@@ -20,7 +22,11 @@ def test_failed_verification_remains_fail_closed(capsys):
 
 
 def test_success_never_certifies_custody_or_trading(capsys):
-    with patch.object(reporter, "verify_snapshot", return_value={"sqlite_tables": {"trade_ledger": 3}}) as mock:
+    with patch.object(reporter, "verify_snapshot", return_value={
+        "sqlite_tables": {"trade_ledger": 3},
+        "expected_archive_sha256_matched": True,
+        "isolated_restore_test_verified": True,
+    }) as mock:
         status = reporter.main(["--archive", "/offline/archive.tar.gz",
                                 "--expected-sha256", "a" * 64])
     output = json.loads(capsys.readouterr().out)
@@ -34,11 +40,28 @@ def test_success_never_certifies_custody_or_trading(capsys):
     assert output["production_readiness_changed"] is False
 
 
-# The following four unittest cases live in an existing unittest-discovered
+@pytest.mark.parametrize("proof", [
+    {},
+    {"expected_archive_sha256_matched": True},
+    {"isolated_restore_test_verified": True},
+    {"expected_archive_sha256_matched": True, "isolated_restore_test_verified": "true"},
+    {"expected_archive_sha256_matched": 1, "isolated_restore_test_verified": True},
+])
+def test_incomplete_or_non_boolean_restore_proof_is_rejected(capsys, proof):
+    with patch.object(reporter, "verify_snapshot", return_value=proof):
+        status = reporter.main(["--archive", "/offline/archive.tar.gz",
+                                "--expected-sha256", "a" * 64])
+    output = json.loads(capsys.readouterr().out)
+    assert status == 1
+    assert output["verification"] == "failed"
+    assert output["backup_restore_verified"] is False
+    assert output["production_readiness_changed"] is False
+
+
+# These cases live in an existing unittest-discovered
 # module to preserve NIJA's stable, 25-file CI partition grouping.
 import hashlib
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -69,7 +92,8 @@ MANIFESTS = (
     "EVIDENCE_SHA256SUMS",
     "VERIFIERS_SHA256SUMS",
 )
-CURRENT_DEPLOY = "f7ffa0692c8c00466a8a58587aa186a63b74687b"
+HISTORICAL_DEPLOY = "f7ffa0692c8c00466a8a58587aa186a63b74687b"
+VERIFIED_RENDER_DEPLOY = "37ec05484334dee23baa3b3b689d9bcf8cecf1fa"
 OTHER_DEPLOY = "12a9b0b2bfbfa559dc77553a0a98c09e3f82be64"
 
 
@@ -90,7 +114,11 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         verifiers = self.capture / "verifiers"
         verifiers.mkdir(mode=0o700)
         for name in VERIFIERS:
-            shutil.copyfile(ROOT / "scripts" / name, verifiers / name)
+            historical_source = subprocess.run(
+                ["git", "show", f"{HISTORICAL_DEPLOY}:scripts/{name}"],
+                cwd=ROOT, capture_output=True, check=True, timeout=10,
+            ).stdout
+            (verifiers / name).write_bytes(historical_source)
 
         # These archives deliberately are NOT valid recovery data. A matching
         # deployment pin may reach isolated restore validation, never pass it.
@@ -100,7 +128,7 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         payloads = {
             EVIDENCE[0]: {
                 "source_service_id": "srv-d98dsr5aeets73fpbaqg",
-                "source_deployed_sha": CURRENT_DEPLOY,
+                "source_deployed_sha": HISTORICAL_DEPLOY,
                 "executed_on_existing_instance": True,
                 "deployment_authorized": False,
                 "trading_authorized": False,
@@ -119,11 +147,14 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         _manifest(
             self.capture, MANIFESTS[2], tuple("verifiers/" + n for n in VERIFIERS)
         )
+        self.seal = self.capture_seal()
+
+    def capture_seal(self) -> str:
         seal_lines = "".join(
             f"{hashlib.sha256((self.capture / name).read_bytes()).hexdigest()}  {name}\n"
             for name in MANIFESTS
         )
-        self.seal = hashlib.sha256(seal_lines.encode("ascii")).hexdigest()
+        return hashlib.sha256(seal_lines.encode("ascii")).hexdigest()
 
     def run_verifier(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
@@ -134,7 +165,7 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         )
 
     def test_matching_independently_supplied_sha_reaches_restore_check(self) -> None:
-        result = self.run_verifier(CURRENT_DEPLOY)
+        result = self.run_verifier(HISTORICAL_DEPLOY)
         # Identity and manifests pass, but deliberately corrupted synthetic
         # archives MUST fail. This never fabricates a successful restore.
         self.assertNotEqual(result.returncode, 0)
@@ -142,6 +173,23 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         self.assertIn("OFF_HOST_ARCHIVE_AND_RECEIPT_HASHES=PASS", result.stdout)
         self.assertIn("OFF_HOST_PINNED_VERIFIERS=PASS", result.stdout)
         self.assertNotIn("OFF_HOST_RESTORE_AND_ARCHIVE_VERIFICATION=PASS", result.stdout)
+
+    def test_reused_verifier_bytes_are_bound_to_exact_render_commit(self) -> None:
+        context = self.capture / EVIDENCE[0]
+        report = json.loads(context.read_text(encoding="utf-8"))
+        for deploy in (VERIFIED_RENDER_DEPLOY, OTHER_DEPLOY):
+            with self.subTest(deploy=deploy):
+                report["source_deployed_sha"] = deploy
+                context.write_text(json.dumps(report), encoding="utf-8")
+                _manifest(self.capture, MANIFESTS[1], EVIDENCE)
+                self.seal = self.capture_seal()
+                result = self.run_verifier(deploy)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("OFF_HOST_RESTORE_AND_ARCHIVE_VERIFICATION=PASS", result.stdout)
+                if deploy == VERIFIED_RENDER_DEPLOY:
+                    self.assertIn("OFF_HOST_PINNED_VERIFIERS=PASS", result.stdout)
+                else:
+                    self.assertIn("STOP: unreviewed verifier source code", result.stderr)
 
     def test_mismatched_deploy_sha_is_denied_even_with_valid_manifests(self) -> None:
         result = self.run_verifier(OTHER_DEPLOY)

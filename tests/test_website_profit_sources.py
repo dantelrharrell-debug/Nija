@@ -59,10 +59,22 @@ class SourceCollectionTests(unittest.TestCase):
         self.assertFalse(result["visitor_counts_verified"])
 
     def test_ga4_does_not_sum_grouped_or_partial_rows(self):
-        for changes in ({"dimensionHeaders": [{"name": "hostName"}]}, {"rowCount": 2},
+        for changes in ({"dimensionHeaders": [{"name": "hostName"}]}, {"dimensionHeaders": {}},
+                        {"dimensionHeaders": None}, {"rowCount": 2}, {"rowCount": True}, {"rowCount": 1.0},
+                        {"rows": [], "rowCount": False},
+                        {"rows": [{"dimensionValues": [{"value": "example"}],
+                                   "metricValues": [{"value": "181"}]}]},
                         {"metricHeaders": [{"name": "activeUsers", "type": "TYPE_INTEGER"}]}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.ga({**self.ga4, **changes})
+
+    def test_ga4_accepts_explicit_empty_dimension_arrays(self):
+        response = {**self.ga4, "dimensionHeaders": [],
+                    "rows": [{"dimensionValues": [], "metricValues": [{"value": "181"}]}]}
+        result = self.ga(response)
+        self.assertEqual(result["observed_total_users"], 181)
+        self.assertEqual(result["verification_status"], "PROVISIONAL")
+        self.assertFalse(result["visitor_counts_verified"])
 
     def test_ga4_requires_matching_timezone_and_quality(self):
         for metadata in ({}, {"timeZone": "UTC"},
@@ -73,9 +85,13 @@ class SourceCollectionTests(unittest.TestCase):
                 self.ga({**self.ga4, "metadata": metadata})
 
     def test_ga4_zero_is_observation_only(self):
-        result = self.ga({**self.ga4, "rows": [], "rowCount": 0})
-        self.assertEqual(result["observed_total_users"], 0)
-        self.assertFalse(result["visitor_counts_verified"])
+        for response in ({**self.ga4, "rows": [], "rowCount": 0},
+                         {key: value for key, value in self.ga4.items() if key not in ("rows", "rowCount")}):
+            with self.subTest(response=response):
+                result = self.ga(response)
+                self.assertEqual(result["observed_total_users"], 0)
+                self.assertEqual(result["verification_status"], "PROVISIONAL")
+                self.assertFalse(result["visitor_counts_verified"])
 
     def test_ga4_rejects_malformed_values(self):
         for value in ("-1", "1.1", "NaN", None, 181):
@@ -185,3 +201,134 @@ class SourceCollectionTests(unittest.TestCase):
 
     def test_credentials_never_follow_redirects(self):
         self.assertIsNone(_NoRedirect().redirect_request(None, None, 302, "redirect", {}, "https://example.com"))
+
+
+class TradingIQStripeAttributionTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.ledger = {"pagination_complete": True, "transactions": [
+            {"id": "txn_Sale", "source": "ch_Sale", "type": "charge", "amount": 100, "currency": "usd"},
+            {"id": "txn_Refund", "source": "re_Refund", "type": "refund", "amount": -25, "currency": "usd"},
+        ]}
+        self.price = {"id": "price_IQ", "product": "prod_IQ", "currency": "usd",
+                      "unit_amount": 100, "livemode": True}
+
+    def get(self, path, query):
+        self.calls.append((path, query))
+        if path == "/v1/charges/ch_Sale":
+            return {"object": "charge", "id": "ch_Sale", "balance_transaction": "txn_Sale",
+                    "currency": "usd", "livemode": True, "paid": True, "captured": True,
+                    "amount_captured": 100, "payment_intent": "pi_Sale", "billing_details": {"email": "omit"}}
+        if path == "/v1/refunds/re_Refund":
+            return {"object": "refund", "id": "re_Refund", "balance_transaction": "txn_Refund",
+                    "charge": "ch_Sale", "currency": "usd", "livemode": True,
+                    "status": "succeeded", "amount": 25}
+        if path == "/v1/checkout/sessions":
+            self.assertEqual(query["payment_intent"], "pi_Sale")
+            rows = [{"object": "checkout.session", "id": "cs_live_Sale", "livemode": True,
+                     "payment_intent": "pi_Sale", "payment_status": "paid", "status": "complete",
+                     "mode": "payment", "currency": "usd", "amount_total": 100}]
+        elif path == "/v1/checkout/sessions/cs_live_Sale/line_items":
+            rows = [{"quantity": 1, "amount_total": 100, "price": self.price}]
+        else:
+            raise AssertionError("Unexpected Stripe read")
+        return {"object": "list", "has_more": False, "data": rows}
+
+    def collect(self, get=None, **kwargs):
+        from website_profit_sources import collect_trading_iq_candidates
+        return collect_trading_iq_candidates(get or self.get, self.ledger, price_id="price_IQ",
+                                             product_id="prod_IQ", **kwargs)
+
+    def test_charge_and_refund_match_existing_balance_rows_without_personal_data(self):
+        evidence = self.collect()
+        self.assertEqual([(row["provider_transaction_id"], row["type"])
+                          for row in evidence["checkout_matches"]],
+                         [("ch_Sale", "revenue"), ("re_Refund", "refund")])
+        self.assertNotIn("omit", str(evidence))
+        self.assertFalse(evidence["trading_iq_product_coverage_verified"])
+
+    def test_one_dollar_alone_cannot_classify_the_sale(self):
+        self.price["id"] = "price_Different"
+        self.assertEqual(self.collect()["checkout_matches"], [])
+
+    def test_budget_and_ambiguous_results_do_not_return_partial_evidence(self):
+        with self.assertRaisesRegex(ValueError, "budget"):
+            self.collect(max_reads=1)
+        def incomplete(path, query):
+            page = self.get(path, query)
+            if path.endswith("/line_items"):
+                page["has_more"] = True
+            return page
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.collect(incomplete)
+
+    def test_test_charge_and_wrong_refund_balance_reference_are_rejected(self):
+        for target, overrides in (
+            ("/v1/charges/ch_Sale", {"livemode": False}),
+            ("/v1/refunds/re_Refund", {"balance_transaction": "txn_Wrong"}),
+        ):
+            def changed(path, query):
+                obj = self.get(path, query)
+                if path == target:
+                    obj.update(overrides)
+                return obj
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "live balance"):
+                self.collect(changed)
+
+
+class InvoiceObservationTests(unittest.TestCase):
+    @staticmethod
+    def invoice(**changes):
+        return {"vendor": "hosting", "invoice_id": "EXAMPLE-1", "currency": "USD", "amount_minor": 1200,
+                "service_start": "2026-10-01", "service_end": "2026-10-31", "issued_on": "2026-11-04",
+                **changes}
+
+    def test_invoice_receipt_and_late_payments_use_separate_views(self):
+        from website_profit_sources import reconcile_invoice_observations
+        records = [self.invoice(), self.invoice(invoice_id="example-1", paid_on="2026-11-11"),
+                   self.invoice(invoice_id="example-2", amount_minor=100, service_start="2025-10-01",
+                                service_end="2025-10-31", paid_on="2026-11-11")]
+        october = reconcile_invoice_observations(records, start="2026-10-01", end="2026-10-31")
+        self.assertEqual(october["in_window_service_observed_minor"], {"USD": 1200})
+        self.assertEqual(october["in_window_cash_observed_minor"], {})
+        november = reconcile_invoice_observations(records, start="2026-11-01", end="2026-11-30")
+        self.assertEqual(november["in_window_service_observed_minor"], {})
+        self.assertEqual(november["in_window_cash_observed_minor"], {"USD": 1300})
+        self.assertFalse(november["costs_complete"])
+        self.assertEqual(len(november["invoices"]), 2)
+
+    def test_partial_period_remains_unallocated(self):
+        from website_profit_sources import reconcile_invoice_observations
+        result = reconcile_invoice_observations(
+            [self.invoice(service_start="2026-10-23", service_end="2026-11-22")],
+            start="2026-10-01", end="2026-10-31",
+        )
+        self.assertEqual(result["in_window_service_observed_minor"], {})
+        self.assertEqual(result["unallocated_overlap"], [{"vendor": "hosting", "invoice_id": "example-1"}])
+
+    def test_inconsistent_duplicate_and_unknown_metadata_fail_closed(self):
+        from website_profit_sources import reconcile_invoice_observations
+        for changes in ({"amount_minor": 900}, {"currency": "EUR"}, {"amount_minor": True},
+                        {"email": "NOT ACCEPTED"}, {"paid_on": "20261111"}):
+            with self.subTest(fields=tuple(changes)), self.assertRaises(ValueError):
+                reconcile_invoice_observations([self.invoice(), self.invoice(**changes)], start="2026-10-01",
+                                               end="2026-10-31")
+
+    def test_invoice_only_mode_has_no_provider_calls_or_profit(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        output = io.StringIO()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "invoices.json"
+            path.write_text(json.dumps([self.invoice()]), encoding="utf-8")
+            with patch("scripts.collect_website_profit_sources._request") as request, redirect_stdout(output):
+                code = main(["--expense-invoices", str(path), "--expenses-only", "--start", "2026-10-01",
+                             "--end", "2026-10-31", "--timezone", "UTC"])
+            request.assert_not_called()
+        self.assertEqual(code, 0)
+        result = json.loads(output.getvalue())
+        self.assertFalse(result["costs_complete"])
+        self.assertIsNone(result["ga4"])
+        self.assertIsNone(result["stripe"])
+        self.assertIsNone(result["net_profit_per_visitor_usd"])
+        self.assertEqual(result["invoice_observations"]["in_window_service_observed_minor"], {"USD": 1200})

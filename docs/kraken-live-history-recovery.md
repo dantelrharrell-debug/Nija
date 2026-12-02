@@ -49,21 +49,26 @@ through the existing broker's private-call controls. Two complete historical
 passes must agree and before/after balances must match. After history collection,
 two complete cursor-paginated OpenOrders reads must agree. The operator-selected
 `max_pages` also bounds each open-order pass (50 orders per page). No symbol,
-client-ID or user-reference filter is applied. A changed count, row,
-balance, incomplete page or API failure produces failure evidence. Output is
+client-ID or user-reference filter is applied. A changed row or balance,
+unexhausted page chain or API failure produces failure evidence. Output is
 atomically committed as mode-0600 `<request_id>.evidence.json`. Error receipts contain exception type and fixed allowlisted failure labels.
-For an insufficient page budget with a broker-provided count, the private
-mode-0600 evidence receipt also records integer `requested_pages` and
-`required_pages` for operator planning. Those counts are NOT logged and do
-not imply authenticated ownership or permission to increase the request.
 Raw history is never emitted to application logs.
 
 These are bounded page reads, not a global hard wall-clock timeout. A currently
 running private read retains the broker transport's timeout. Monitoring reads
 can still consume shared rate capacity; use this one-shot operation deliberately.
-If a broker count shows that the history exceeds the explicit page budget,
-collection fails on its first history page. Never treat partial data as complete
-history, replay a consumed request, or automatically increase its budget.
+Kraken's current documentation says `count` is not the total matching history.
+For offset reads, the collector continues until a page has fewer than 50 records;
+50 is the default TradesHistory limit and the page size for ClosedOrders and
+Ledgers. A full last page requires another read, including an empty terminal
+page when the history length is an exact multiple of 50. If that terminal read
+would exceed the explicit budget, collection fails. The collector cannot infer
+the total or a sufficient `required_pages` value from `count`, and does not
+automatically change pagination mode or increase the budget. These rules follow
+the official [TradesHistory](https://docs.kraken.com/api-reference/account-data/get-trades-history),
+[ClosedOrders](https://docs.kraken.com/api-reference/account-data/get-closed-orders)
+and [Ledgers](https://docs.kraken.com/api-reference/account-data/get-ledgers-info)
+contracts. Never treat partial data as complete history or replay a consumed request.
 Preserve the failed claim and evidence. A new request ID and separately approved
 rate/budget plan are required for a new attempt.
 

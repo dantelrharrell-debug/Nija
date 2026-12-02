@@ -1,16 +1,38 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_render_and_docker_use_self_verifying_entrypoint():
+def test_render_uses_protected_bootstrap_and_docker_keeps_its_default():
     render_yaml = (ROOT / "render.yaml").read_text(encoding="utf-8")
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
-    assert "dockerCommand: bash scripts/render_entrypoint.sh" in render_yaml
+    # Render overrides the image default only for the named production service.
+    services = re.split(r"(?m)^(?=  - type: |\S)", render_yaml)
+    trading_services = [
+        service
+        for service in services
+        if re.search(r"(?m)^    name: nija-trading-bot\s*$", service)
+    ]
+    assert len(trading_services) == 1
+    service = trading_services[0]
+    expected = {
+        "runtime": "docker",
+        "branch": "release/justcall-handoff-only-20261017",
+        "dockerCommand": "python -S /etc/secrets/.render-ledger-bootstrap.py",
+        "autoDeployTrigger": '"off"',
+        "healthCheckPath": "/healthz",
+    }
+    for field, value in expected.items():
+        assert re.findall(rf"(?m)^    {field}:[ \t]*(.*)$", service) == [value]
+    assert re.findall(
+        r'(?m)^      - key: PORT[ \t]*\n        value:[ \t]*(.*)$', service
+    ) == ['"5000"']
+    assert len(re.findall(r"(?m)^      - key: PORT[ \t]*$", service)) == 1
     assert 'CMD ["bash", "scripts/render_entrypoint.sh"]' in dockerfile
     assert "bot/canonical_broker_startup_convergence_v24.py" in dockerfile
     assert "bot/live_broker_profit_exit_convergence_v25.py" in dockerfile

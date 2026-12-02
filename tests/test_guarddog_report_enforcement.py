@@ -36,6 +36,21 @@ def test_clean_complete_report_passes(tmp_path, requirements):
     assert checker.check_report(report(tmp_path, data), 0, requirements) == 0
 
 
+def test_linked_report_is_denied_even_when_target_is_clean(tmp_path, requirements):
+    target = report(tmp_path, [row(), row("other", "4.0")])
+    linked = tmp_path / "linked-report.json"
+    linked.symlink_to(target)
+    assert checker.check_report(linked, 0, requirements) == 2
+
+
+def test_empty_and_oversized_report_are_denied_before_parsing(tmp_path, requirements, monkeypatch):
+    path = report(tmp_path, [row(), row("other", "4.0")])
+    monkeypatch.setattr(checker, "MAX_REPORT_BYTES", path.stat().st_size - 1)
+    assert checker.check_report(path, 0, requirements) == 2
+    path.write_bytes(b"")
+    assert checker.check_report(path, 0, requirements) == 2
+
+
 @pytest.mark.parametrize("status", [1, 2, 42, 183])
 def test_scanner_exit_is_preserved(tmp_path, requirements, status):
     path = report(tmp_path, [row(), row("other", "4.0")])
@@ -109,16 +124,37 @@ def test_invalid_scanner_status_denies(tmp_path, requirements, status):
 
 
 def test_all_ci_requirement_files_are_supported():
-    for filename in ("requirements.txt", "requirements-billing.txt", "requirements-member-broker.txt"):
+    for filename in (
+        "requirements.txt",
+        "requirements-billing.txt",
+        "requirements-member-broker.txt",
+        "requirements-notebook.txt",
+    ):
         assert checker.required_packages(ROOT / filename)
+
+
+def test_notebook_dependencies_remain_pinned_and_scanned_outside_runtime():
+    runtime = checker.required_packages(ROOT / "requirements.txt")
+    notebooks = checker.required_packages(ROOT / "requirements-notebook.txt")
+    notebook_packages = {
+        "gitpython", "gitdb", "smmap", "bleach", "defusedxml", "mistune", "pygments",
+        "tinycss2", "tornado", "webencodings",
+    }
+    assert notebook_packages.isdisjoint(runtime)
+    assert notebook_packages <= notebooks.keys()
 
 
 def test_workflow_preserves_status_and_requires_coverage():
     workflow = yaml.safe_load((ROOT / ".github/workflows/artifact-scanning.yml").read_text())
     job = workflow["jobs"]["python-package-scan"]
     assert job["env"]["NIJA_DEFER_RUNTIME_SITE_HOOKS"] == "1"
+    assert job["timeout-minutes"] == 60
     step = next(s for s in job["steps"] if s.get("name") == "Scan for malicious packages with PyPI Guardian")
+    assert job["strategy"]["max-parallel"] == 1
+    assert "requirements-notebook.txt" in job["strategy"]["matrix"]["requirements"]
+    assert step["env"]["GUARDDOG_PARALLELISM"] == "1"
     assert "guarddog==3.2.0" in step["run"]
+    assert "timeout --signal=TERM --kill-after=30s 45m" in step["run"]
     assert 'else\n  guarddog_status=$?\nfi' in step["run"]
     assert 'guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"' in step["run"]
     assert "--no-sandbox" not in step["run"]

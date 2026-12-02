@@ -23,6 +23,8 @@ on:
       - 'bot/runtime_registered_platform_capital_completeness_v270_patch.py'
       - 'bot/tests/test_capital_v270_evidence_contract_20261019.py'
       - 'bot/kraken_live_history_recovery.py'
+      - 'bot/kraken_ledger_evidence.py'
+      - 'tests/test_kraken_native_collector_rehearsal.py'
       - 'bot/kraken_exact_pending_order_recovery_v466.py'
       - 'bot/kraken_authenticated_key_info_v477.py'
       - 'bot/kraken_authenticated_account_identity_v478.py'
@@ -124,6 +126,8 @@ jobs:
           python-version: '3.11'
       - name: Install offline checks
         run: python -m pip install pytest==8.2.2 cryptography==46.0.3 detect-secrets==1.5.0
+      - name: Fetch historical verifier source for offline restore tests
+        run: git fetch --no-tags --depth=1 origin f7ffa0692c8c00466a8a58587aa186a63b74687b
       - name: Run mandatory commissioning regressions offline
         env:
           NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
@@ -407,4 +411,3 @@ jobs:
       - uses: github/codeql-action/analyze@v3
         with:
           category: '/language:python/recovery-release'
-

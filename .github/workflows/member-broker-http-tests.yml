@@ -2,6 +2,7 @@ name: Secure Member Broker HTTP Isolation Tests
 on:
   pull_request:
     paths:
+      - 'scripts/install_native_wsgi_requirements.sh'
       - 'member_broker_http_api.py'
       - 'member_broker_entitlement.py'
       - 'member_broker_vault.py'
@@ -33,7 +34,7 @@ jobs:
           python-version: '3.11'
       - name: Install isolated requirements
         run: |
-          python -m pip install -r requirements-member-broker.txt
+          bash scripts/install_native_wsgi_requirements.sh member-broker
           python -m pip install pytest==8.2.2
       - name: No-secret safety regressions
         run: |

@@ -25,6 +25,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Fetch historical verifier source for offline restore tests
+        run: |
+          git fetch --no-tags --depth=1 origin \
+            f7ffa0692c8c00466a8a58587aa186a63b74687b \
+            9aa8bf33c46d6ba41c1e909b837fcdd1ce6314c8
+
       - name: Start SSH agent and add private key
         if: ${{ env.SSH_PRIVATE_KEY != '' }}
         uses: webfactory/ssh-agent@v0.10.0
@@ -49,7 +55,7 @@ jobs:
       - name: Install deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt pytest==9.0.3
 
       - name: Remove SSH agent identities before tests
         if: ${{ env.SSH_PRIVATE_KEY != '' }}
@@ -133,6 +139,11 @@ jobs:
           NIJA_DEFER_RUNTIME_SITE_HOOKS: "1"
         run: |
           python -m unittest discover -s tests -p test_lead_payment_attribution.py -v
+
+      - name: Run read-only treasury regressions
+        run: |
+          python -m unittest discover -s tests -p 'test_permanent_capital*.py' -v
+          python -m unittest discover -s tests -p test_treasury_endpoint.py -v
 
       - name: Require isolated Redis tooling before unittest discovery
         run: |

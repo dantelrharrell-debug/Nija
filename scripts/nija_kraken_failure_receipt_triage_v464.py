@@ -29,8 +29,12 @@ REQUEST_ID = re.compile(r"[a-f0-9]{32}\Z")
 MAX_CLAIM_BYTES = 4096
 MAX_RECEIPT_BYTES = 8192
 ENDPOINTS = frozenset({"TradesHistory", "ClosedOrders", "Ledgers", "OpenOrders", "Balance"})
+TRANSPORT_MODE_LABELS = frozenset({
+    "direct_krakenex_configured", "gateway_configured", "transport_mode_unverified",
+})
 FAILURE_CODES = frozenset({
-    "api_failure", "malformed_result", "invalid_amount", "invalid_balance",
+    "api_failure", "private_read_timeout", "private_read_raised",
+    "malformed_result", "invalid_amount", "invalid_balance",
     "invalid_count", "oversized_page", "pagination_count_changed",
     "invalid_record", "duplicate_record", "non_json_record",
     "empty_page_before_completion", "page_limit", "record_count_mismatch",
@@ -94,10 +98,7 @@ def _private_read(path: Path, limit: int) -> dict[str, Any]:
     return data
 
 
-def inspect_failure(root: Path, request_id: str) -> dict[str, Any]:
-    """Validate exactly one existing private claim + failed receipt; no writes."""
-    if not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id):
-        raise TriageFailure("invalid_request_id")
+def _private_directory(root: Path) -> None:
     if not root.is_absolute() or root.is_symlink():
         raise TriageFailure("unsafe_recovery_directory")
     try:
@@ -110,34 +111,58 @@ def inspect_failure(root: Path, request_id: str) -> dict[str, Any]:
             or stat.S_IMODE(info.st_mode) & 0o077):
         raise TriageFailure("unsafe_recovery_directory")
 
-    claim = _private_read(root / (request_id + ".claimed.json"), MAX_CLAIM_BYTES)
-    receipt = _private_read(root / (request_id + ".evidence.json"), MAX_RECEIPT_BYTES)
 
-    if (set(claim) not in (
-            {"request_id", "account_scope", "created_at", "max_pages"},
-            {"request_id", "account_scope", "created_at", "max_pages", "use_cursor"})
+def inspect_failure(root: Path, request_id: str) -> dict[str, Any]:
+    """Validate exactly one existing private claim + failed receipt; no writes."""
+    if not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id):
+        raise TriageFailure("invalid_request_id")
+    _private_directory(root)
+    claim = _private_read(root / (request_id + ".claimed.json"), MAX_CLAIM_BYTES)
+
+    required = {"request_id", "account_scope", "created_at", "max_pages"}
+    window_fields = {"history_start", "history_end"}
+    windowed = bool(window_fields.intersection(claim))
+    if windowed:
+        required |= window_fields
+    if (set(claim) not in (required, required | {"use_cursor"})
             or ("use_cursor" in claim and type(claim["use_cursor"]) is not bool)
             or claim["request_id"] != request_id
             or claim["account_scope"] != "platform:kraken"
             or type(claim["max_pages"]) is not int
             or not 1 <= claim["max_pages"] <= 100
             or type(claim["created_at"]) not in (int, float)
-            or not math.isfinite(claim["created_at"])
-            or claim["created_at"] <= 0):
+            or not 0 < claim["created_at"] < math.inf):
         raise TriageFailure("claim_schema_or_scope_invalid")
+    receipt_dir = root
+    if windowed:
+        start, end = claim["history_start"], claim["history_end"]
+        if (type(start) is not int or type(end) is not int or not 0 < start < end
+                or claim.get("use_cursor", False)):
+            raise TriageFailure("claim_schema_or_scope_invalid")
+        receipt_dir = root / (request_id + ".window")
+        _private_directory(receipt_dir)
+    receipt = _private_read(receipt_dir / (request_id + ".evidence.json"), MAX_RECEIPT_BYTES)
     if (receipt.get("request_id") != request_id
             or receipt.get("collection_succeeded") is not False
             or receipt.get("trading_authorized") is not False):
         raise TriageFailure("receipt_identity_or_outcome_invalid")
 
-    code = receipt.get("error_code")
-    endpoint = receipt.get("error_endpoint")
-    if (type(code) is not str or code not in FAILURE_CODES
-            or (endpoint is not None and endpoint not in ENDPOINTS and endpoint != "history")):
-        raise TriageFailure("receipt_failure_label_invalid")
+    if "error_code" in receipt:
+        code = receipt["error_code"]
+        endpoint = receipt.get("error_endpoint")
+        if (type(code) is not str or code not in FAILURE_CODES
+                or (endpoint is not None and (type(endpoint) is not str
+                    or (endpoint not in ENDPOINTS and endpoint != "history")))):
+            raise TriageFailure("receipt_failure_label_invalid")
+    else:
+        # The collector emits no reason fields for uncategorized exceptions.
+        # Never render the exception's class or infer an endpoint or budget.
+        if {"error_endpoint", "api_failure_reason", "requested_pages", "required_pages"}.intersection(receipt):
+            raise TriageFailure("receipt_failure_label_invalid")
+        code, endpoint = "unknown", None
     allowed = {"request_id", "collection_succeeded", "trading_authorized",
                "error_type", "error_code", "error_endpoint",
-               "requested_pages", "required_pages", "api_failure_reason"}
+               "requested_pages", "required_pages", "api_failure_reason", "transport_mode_label"}
     if set(receipt) - allowed:
         raise TriageFailure("receipt_contains_unexpected_fields")
 
@@ -146,6 +171,10 @@ def inspect_failure(root: Path, request_id: str) -> dict[str, Any]:
             code != "api_failure" or type(api_reason) is not str
             or api_reason not in API_FAILURE_REASONS)):
         raise TriageFailure("receipt_api_failure_reason_invalid")
+    transport_mode = receipt.get("transport_mode_label")
+    if ("transport_mode_label" in receipt
+            and (type(transport_mode) is not str or transport_mode not in TRANSPORT_MODE_LABELS)):
+        raise TriageFailure("receipt_transport_label_invalid")
 
     result: dict[str, Any] = {
         "status": "FAILED_COLLECTION_TRIAGED",
@@ -163,6 +192,10 @@ def inspect_failure(root: Path, request_id: str) -> dict[str, Any]:
     }
     if api_reason is not None:
         result["api_failure_reason"] = api_reason
+    if transport_mode is not None:
+        result["transport_mode_label"] = transport_mode
+    if windowed:
+        result["history_scope"] = "bounded_window"
     requested, required = receipt.get("requested_pages"), receipt.get("required_pages")
     if requested is None and required is None:
         result["complete_page_budget_known"] = False

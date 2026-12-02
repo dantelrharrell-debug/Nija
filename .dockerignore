@@ -3,6 +3,11 @@ __pycache__
 .gitignore
 .env
 .env.build
+# Keep environment files created by local tooling out of every build context.
+**/.env
+**/.env.local
+**/.env.*.local
+**/.env.production
 venv/
 .venv/
 node_modules/
@@ -84,6 +89,8 @@ dist/
 *.sha256
 .railway-*
 .render-*
+# Protected Render files must also stay out of nested local build contexts.
+**/.render-*
 .redeploy*
 
 # Additional Python directories
@@ -94,6 +101,18 @@ pip-wheel-metadata/
 *.db-journal
 vault.db
 users.db
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/*.sqlite-journal
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/*.sqlite3
+**/*.sqlite3-journal
+**/*.sqlite3-wal
+**/*.sqlite3-shm
 
 # State files (generated at runtime)
 .nija_kill_switch_state.json

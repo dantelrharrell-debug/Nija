@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 RULE = re.compile(r"[a-z][a-z0-9_-]{0,127}\Z")
 PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[A-Za-z0-9_,.-]+\])?"
                  r"==([A-Za-z0-9][A-Za-z0-9.!+_-]*)\Z")
+MAX_REPORT_BYTES = 16 * 1024 * 1024
 
 
 def _unique(pairs):
@@ -46,15 +49,30 @@ def required_packages(path: Path) -> dict[str, str]:
     return expected
 
 
+def _read_report(path: Path) -> bytes:
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= MAX_REPORT_BYTES:
+            raise ValueError("unsafe_report")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            document = stream.read(MAX_REPORT_BYTES + 1)
+        after = os.fstat(descriptor)
+        if (len(document) != before.st_size or before.st_size != after.st_size
+                or before.st_mtime_ns != after.st_mtime_ns or before.st_ctime_ns != after.st_ctime_ns):
+            raise ValueError("report_changed_while_reading")
+        return document
+    finally:
+        os.close(descriptor)
+
+
 def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
     """Deny missing/wrong packages, findings, scanner errors and malformed data."""
     try:
         if type(scanner_status) is not int or not 0 <= scanner_status <= 255:
             raise ValueError("invalid_status")
         expected = required_packages(requirements)
-        if path.stat().st_size > 16 * 1024 * 1024:
-            raise ValueError("oversized_report")
-        rows = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+        rows = json.loads(_read_report(path).decode("utf-8"), object_pairs_hook=_unique)
         if not isinstance(rows, list) or not rows:
             raise ValueError("missing_package_results")
         issues = errors = 0

@@ -174,6 +174,8 @@ def _pending_order_ids(database: Path, account_scope: str) -> set[str]:
         raise IntakeFailure("ledger_open_failed") from None
     try:
         conn.execute("PRAGMA query_only=ON")
+        # Keep the integrity result, schema checks and pending rows in one snapshot.
+        conn.execute("BEGIN")
         if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise IntakeFailure("ledger_integrity_unverified")
         tables = {row[0] for row in conn.execute(
@@ -203,7 +205,73 @@ def _pending_order_ids(database: Path, account_scope: str) -> set[str]:
         conn.close()
 
 
-def inspect_intake(receipt_path: Path, ledger_path: Path, account_scope: str) -> dict[str, Any]:
+def _exact_ledger_references(
+    exact: Mapping[str, Any], account_scope: str, pending: set[str], history: Mapping[str, Any],
+) -> dict[str, int]:
+    if (exact.get("account_scope") != account_scope or exact.get("collection_succeeded") is not True
+            or exact.get("trading_authorized") is not False):
+        raise IntakeFailure("exact_receipt_scope_or_outcome_invalid")
+    evidence = exact.get("evidence")
+    if not isinstance(evidence, Mapping) or evidence.get("exact_trade_links_read") is not True:
+        raise IntakeFailure("exact_receipt_evidence_invalid")
+    orders, trades = evidence.get("orders"), evidence.get("trades")
+    if (not isinstance(orders, Mapping) or not 1 <= len(orders) <= 30
+            or not set(orders).issubset(pending)
+            or not isinstance(trades, Mapping) or not 1 <= len(trades) <= 50):
+        raise IntakeFailure("exact_receipt_pending_scope_invalid")
+
+    # Check both directions before counting gaps. Iterating only returned fills
+    # would silently omit an order-listed fill missing from the exact receipt.
+    for order_id, order in orders.items():
+        fill_ids = order.get("trades") if isinstance(order, Mapping) else None
+        if (not isinstance(fill_ids, list)
+                or any(not isinstance(fill_id, str) or not fill_id
+                       or any(c.isspace() for c in fill_id) for fill_id in fill_ids)
+                or len(fill_ids) != len(set(fill_ids))):
+            raise IntakeFailure("exact_receipt_order_link_invalid")
+        for fill_id in fill_ids:
+            fill = trades.get(fill_id)
+            if not isinstance(fill, Mapping) or fill.get("ordertxid") != order_id:
+                raise IntakeFailure("exact_receipt_order_link_invalid")
+
+    result = {
+        "matching": 0, "missing": 0, "conflicting": 0,
+        "fills_absent_from_history": 0, "fills_without_ledger_references": 0,
+    }
+    for fill_id, fill in trades.items():
+        if not isinstance(fill_id, str) or not fill_id or not isinstance(fill, Mapping):
+            raise IntakeFailure("exact_receipt_fill_invalid")
+        order_id = fill.get("ordertxid")
+        order = orders.get(order_id) if isinstance(order_id, str) else None
+        if (not isinstance(order, Mapping) or not isinstance(order.get("trades"), list)
+                or fill_id not in order["trades"]):
+            raise IntakeFailure("exact_receipt_order_link_invalid")
+        refs = fill.get("ledgers", [])
+        if (not isinstance(refs, list)
+                or any(not isinstance(ref, str) or not ref or any(c.isspace() for c in ref) for ref in refs)
+                or len(refs) != len(set(refs))):
+            raise IntakeFailure("exact_receipt_ledger_references_invalid")
+        if not refs:
+            result["fills_without_ledger_references"] += 1
+        old_fill = history["trades"].get(fill_id)
+        if old_fill is None:
+            result["fills_absent_from_history"] += 1
+        elif old_fill.get("ordertxid") != order_id:
+            raise IntakeFailure("exact_receipt_history_order_conflict")
+        for ref in refs:
+            ledger_row = history["ledger"].get(ref)
+            if ledger_row is None:
+                result["missing"] += 1
+            elif ledger_row.get("refid") == fill_id and old_fill is not None:
+                result["matching"] += 1
+            else:
+                result["conflicting"] += 1
+    return result
+
+
+def inspect_intake(
+    receipt_path: Path, ledger_path: Path, account_scope: str, *, exact_receipt_path: Path | None = None,
+) -> dict[str, Any]:
     """Inventory exact pending close IDs; never assert reconciliation or readiness."""
     report: dict[str, Any] = {
         "status": "FAILED_CLOSED",
@@ -240,6 +308,10 @@ def inspect_intake(receipt_path: Path, ledger_path: Path, account_scope: str) ->
             trade_order_ids.add(order_id)
         present_closed = ids & set(closed)
         present_trades = ids & trade_order_ids
+        if exact_receipt_path is not None:
+            report["exact_ledger_references"] = _exact_ledger_references(
+                _private_receipt(exact_receipt_path), account_scope, ids, evidence["history"],
+            )
         report.update({
             "status": "READ_ONLY_INTAKE_COMPLETE",
             "failure_code": None,
@@ -264,8 +336,11 @@ def main() -> int:
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--account-scope", required=True)
+    parser.add_argument("--exact-receipt", type=Path)
     options = parser.parse_args()
-    report = inspect_intake(options.receipt, options.ledger, options.account_scope)
+    report = inspect_intake(
+        options.receipt, options.ledger, options.account_scope, exact_receipt_path=options.exact_receipt,
+    )
     print(json.dumps(report, sort_keys=True, separators=(",", ":")))
     return 0 if report["status"] == "READ_ONLY_INTAKE_COMPLETE" else 1
 

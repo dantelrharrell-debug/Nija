@@ -16,6 +16,8 @@ import time
 import urllib.error
 import urllib.request
 
+from render_apollo_transport import open_apollo_request as _open_apollo
+
 # The Render liveness/frontdoor process runs with python -S. That deliberately
 # skips site initialization and third-party .pth runtime hooks, but also hides
 # pip-installed packages. Expose only the installed package directory, without
@@ -373,21 +375,22 @@ def _contact(name: str, email: str, phone: object = "") -> dict[str, Any]:
 
 def _apollo_error_category(exc: urllib.error.HTTPError) -> str:
     """Return only an allowlisted validation category; never log API response data."""
-    if exc.code != 422:
-        return f"HTTP_{int(exc.code)}"
-    try:
-        response = exc.read(8192).decode("utf-8", errors="replace").lower()
-    except (OSError, UnicodeError):
+    with exc:
+        if exc.code != 422:
+            return f"HTTP_{int(exc.code)}"
+        try:
+            response = exc.read(8192).decode("utf-8", errors="replace").lower()
+        except (OSError, UnicodeError):
+            return "HTTP_422_unknown"
+        if "email" in response:
+            return "HTTP_422_email"
+        if "phone" in response:
+            return "HTTP_422_phone"
+        if "label" in response:
+            return "HTTP_422_label"
+        if "contact" in response:
+            return "HTTP_422_contact"
         return "HTTP_422_unknown"
-    if "email" in response:
-        return "HTTP_422_email"
-    if "phone" in response:
-        return "HTTP_422_phone"
-    if "label" in response:
-        return "HTTP_422_label"
-    if "contact" in response:
-        return "HTTP_422_contact"
-    return "HTTP_422_unknown"
 
 
 def _deliver_batch(rows: list[dict[str, Any]], key: str) -> set[str]:
@@ -412,7 +415,7 @@ def _deliver_batch(rows: list[dict[str, Any]], key: str) -> set[str]:
             "User-Agent": "NIJA-Lead-CRM-Recovery/1.0",
         },
     )
-    with urllib.request.urlopen(req, timeout=12.0) as response:
+    with _open_apollo(req, timeout=12.0) as response:
         if int(response.status) not in (200, 201):
             raise OSError("unexpected_http_status")
         payload = json.loads(response.read(500000).decode("utf-8"))
@@ -453,6 +456,7 @@ def _deliver_batch_isolating_422(
             if category not in {"HTTP_422_email", "HTTP_422_phone"}:
                 raise ValueError("apollo_non_contact_specific_validation_error")
             return set(), {str(rows[0]["event_key"]): category}
+        exc.close()
         middle = len(rows) // 2
         accepted_a, rejected_a = _deliver_batch_isolating_422(rows[:middle], key)
         accepted_b, rejected_b = _deliver_batch_isolating_422(rows[middle:], key)

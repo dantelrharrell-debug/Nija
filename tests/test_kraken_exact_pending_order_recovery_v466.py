@@ -59,6 +59,7 @@ class Broker:
                 trades[trade_id] = {
                     "ordertxid": order_id, "pair": pair, "type": side,
                     "vol": "0.05", "price": "2000", "fee": "0.10",
+                    "ledgers": [trade_id.replace("TABC", "LABC")],
                 }
             if self.fail_trade:
                 trades.pop(next(iter(trades)))
@@ -103,12 +104,14 @@ def test_exact_13_order_26_trade_batched_snapshot_is_diagnostic_only(tmp_path):
     methods = [x[0] for x in broker.calls]
     assert methods == ["QueryOrders", "QueryTrades", "QueryTrades"]
     assert all(len(x[1]["txid"].split(",")) <= 20 for x in broker.calls)
+    assert all(params.get("ledgers") is True for method, params in broker.calls if method == "QueryTrades")
     receipt = root / ("a"*32 + ".exact.evidence.json")
     claim = root / ("a"*32 + ".exact.claimed.json")
     report = json.loads(receipt.read_text())
     assert report["collection_succeeded"] is True
     assert report["evidence"]["order_count"] == 13
     assert report["evidence"]["trade_count"] == 26
+    assert report["evidence"]["trade_fills_with_ledger_references"] == 26
     assert report["trading_authorized"] is False
     assert report["evidence"]["historical_lots_fees_reconciled"] is False
     assert report["evidence"]["protective_exits_verified"] is False
@@ -121,6 +124,40 @@ def test_exact_13_order_26_trade_batched_snapshot_is_diagnostic_only(tmp_path):
     assert len(broker.calls) == 3
     with sqlite3.connect(ledger) as db:
         assert db.execute("SELECT COUNT(*) FROM pending_kraken_closes WHERE state='pending'").fetchone()[0] == 13
+
+
+@pytest.mark.parametrize("direct, expected_wire", [(True, "true"), (False, True)])
+@pytest.mark.parametrize("outcome", ["absent", "malformed"])
+def test_exact_ledger_link_wire_and_omitted_or_invalid_references(tmp_path, direct, expected_wire, outcome):
+    root, ledger, broker = sample(tmp_path, count=1)
+    broker._gateway_url = "" if direct else "https://example.invalid"
+    broker._gateway_only_mode = not direct
+    call = broker._kraken_private_call
+
+    def reply(endpoint, params, *, category):
+        payload = call(endpoint, params, category=category)
+        if endpoint == "QueryTrades":
+            for trade in payload["result"].values():
+                trade.pop("ledgers")
+                if outcome == "malformed":
+                    trade["ledgers"] = ["malformed-redacted-canary"]
+        return payload
+
+    broker._kraken_private_call = reply
+    assert mod.collect_requested_exact_pending_orders(
+        root, [broker], monitoring_category=CATEGORY, ledger_path=ledger, now=NOW)
+    assert broker.calls[-1][1]["ledgers"] == expected_wire
+    report_path = root / ("a"*32 + ".exact.evidence.json")
+    saved = report_path.read_text()
+    report = json.loads(saved)
+    assert report["trading_authorized"] is False
+    if outcome == "absent":
+        assert report["collection_succeeded"] is True
+        assert report["evidence"]["trade_fills_with_ledger_references"] == 0
+    else:
+        assert report["collection_succeeded"] is False
+        assert report["failure_code"] == "trade_ledger_references_invalid"
+        assert "malformed-redacted-canary" not in saved
 
 
 def test_missing_request_never_reads_broker(tmp_path):

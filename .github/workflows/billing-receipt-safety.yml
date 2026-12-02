@@ -2,6 +2,8 @@ name: Verified billing receipt safety tests
 on:
   pull_request:
     paths:
+      - 'scripts/install_native_wsgi_requirements.sh'
+      - 'requirements-billing.txt'
       - 'verified_payment_receipts.py'
       - 'resend_delivery.py'
       - 'tests/test_resend_delivery.py'
@@ -28,7 +30,8 @@ jobs:
           cache-dependency-path: requirements-billing.txt
       - name: Install billing test dependencies
         run: |
-          python -m pip install --disable-pip-version-check -r requirements-billing.txt pytest
+          bash scripts/install_native_wsgi_requirements.sh billing
+          python -m pip install --disable-pip-version-check pytest
       - name: Compile guarded billing modules
         run: |
           python -m compileall -q verified_payment_receipts.py billing_service.py resend_delivery.py

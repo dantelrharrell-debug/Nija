@@ -9,7 +9,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -61,7 +60,11 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         verifiers = self.capture / "verifiers"
         verifiers.mkdir(mode=0o700)
         for name in VERIFIERS:
-            shutil.copyfile(ROOT / "scripts" / name, verifiers / name)
+            source = subprocess.run(
+                ["git", "show", f"{CURRENT_DEPLOY}:scripts/{name}"],
+                cwd=ROOT, capture_output=True, check=True, timeout=10,
+            ).stdout
+            (verifiers / name).write_bytes(source)
 
         # These archives deliberately are NOT valid recovery data. A matching
         # deployment pin may reach isolated restore validation, never pass it.

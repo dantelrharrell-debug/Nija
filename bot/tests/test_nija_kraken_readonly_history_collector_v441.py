@@ -35,6 +35,69 @@ def test_all_pages_retrieved_without_writes():
     assert report["entry_exit_reconciliation_verified"] is False
 
 
+@pytest.mark.parametrize("record_count", [50, 100, 125])
+@pytest.mark.parametrize("count_mode", ["page", "constant", "legacy_total"])
+def test_offset_history_exhausts_pages_without_treating_count_as_total(record_count, count_mode):
+    """An endpoint count must not hide fills beyond its first full page."""
+    calls = []
+    fields = dict(TradesHistory="trades", ClosedOrders="closed", Ledgers="ledger")
+
+    def read(endpoint, params):
+        calls.append((endpoint, dict(params)))
+        offset = params["ofs"]
+        batch = {str(i): {"vol": "1"} for i in range(offset, min(record_count, offset + 50))}
+        count = {"page": len(batch), "constant": 50, "legacy_total": record_count}[count_mode]
+        return {"error": [], "result": {"count": count, fields[endpoint]: batch}}
+
+    report = collect_history(read, account_scope="platform:kraken", max_pages=3)
+    expected_ids = {str(i) for i in range(record_count)}
+    assert all(set(report["history"][field]) == expected_ids for field in fields.values())
+    expected_offsets = list(range(0, (record_count // 50 + 1) * 50, 50))
+    for endpoint in fields:
+        assert [params["ofs"] for name, params in calls if name == endpoint] == expected_offsets * 2
+    assert report["repeat_read_consistent"] is True
+    assert report["trading_authorized"] is False
+    assert report["atomic_broker_snapshot_verified"] is False
+
+
+def test_full_offset_page_at_budget_is_not_completion_evidence():
+    calls = []
+
+    def read(endpoint, params):
+        calls.append((endpoint, dict(params)))
+        offset = params["ofs"]
+        return {"error": [], "result": {
+            "count": 50, "trades": {str(i): {"vol": "1"} for i in range(offset, offset + 50)},
+        }}
+
+    with pytest.raises(IncompleteHistory, match="page limit") as error:
+        collect_history(read, account_scope="platform:kraken", max_pages=2)
+    assert [(endpoint, params["ofs"]) for endpoint, params in calls] == [
+        ("TradesHistory", 0), ("TradesHistory", 50),
+    ]
+    assert error.value.required_pages is None
+
+
+def test_offset_repeat_check_includes_records_after_misleading_count():
+    first_page_reads = 0
+
+    def read(endpoint, params):
+        nonlocal first_page_reads
+        offset = params["ofs"]
+        if endpoint != "TradesHistory":
+            field = {"ClosedOrders": "closed", "Ledgers": "ledger"}[endpoint]
+            return {"error": [], "result": {"count": 0, field: {}}}
+        if offset == 0:
+            first_page_reads += 1
+        batch = {str(i): {"vol": "1"} for i in range(offset, min(125, offset + 50))}
+        if first_page_reads == 2 and "124" in batch:
+            batch["124"] = {"vol": "2"}
+        return {"error": [], "result": {"count": 50, "trades": batch}}
+
+    with pytest.raises(IncompleteHistory, match="changed between verification passes"):
+        collect_history(read, account_scope="platform:kraken", max_pages=3)
+
+
 def test_transport_nonce_mutation_does_not_contaminate_open_order_cursor():
     """krakenex adds nonce to its input dict; cursor state must stay read-only."""
     calls = []

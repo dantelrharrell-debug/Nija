@@ -11,12 +11,15 @@ from unittest.mock import Mock
 
 import pytest
 
+from bot import kraken_authenticated_balance_provider as native_balance
 from bot import kraken_ledger_evidence as native_ledger
 from bot import kraken_native_four_source_binding as four
 from bot import kraken_redis_evidence as redis
 from bot import kraken_startup_evidence_binding as startup
 from bot import kraken_protected_startup_root as root
 from bot import pretrade_independent_attestation as diagnostic
+from bot import writer_authority_generation_convergence_v57_patch as writer_convergence
+from bot import writer_generation_handoff_v45_patch as writer_handoff
 from bot.pretrade_attestation_validation_v452 import REQUIRED
 from bot.startup_two_phase_policy_v8 import evaluate_startup_transition
 from bot.tests import test_kraken_ledger_evidence as ledger_data
@@ -61,8 +64,29 @@ def wire_writer(broker, inventory, monkeypatch):
     values = inventory.redis.values
     key_id = scope.api_key_sha256[:16]
 
+    process_token = scope.process_lock_value.split(":", 1)[0]
+    process_runtime = SimpleNamespace(
+        acquired=True,
+        lost=False,
+        _local_fallback=False,
+        _generation=scope.process_generation,
+        _token=process_token,
+        _lock_key=controls[0],
+        _lock_value=scope.process_lock_value,
+        _client=SimpleNamespace(
+            # The canonical entrypoint Redis client decodes its responses.
+            get=lambda key: values.get(key, b"").decode(),
+            pttl=lambda key: inventory.redis.ttls.get(key, -2),
+        ),
+    )
+    monkeypatch.setenv("NIJA_WRITER_FENCING_TOKEN", process_token)
+    monkeypatch.setenv("NIJA_LEASE_GENERATION_KEY", controls[1])
+    monkeypatch.setattr(writer_convergence, "_v45_module", lambda: writer_handoff)
+    monkeypatch.setattr(writer_handoff, "_runtime", lambda: (process_runtime, ""))
+
     def process_fence():
-        assert values[controls[0]].decode() == scope.process_lock_value
+        proof, reason = writer_handoff._prove_process_writer()
+        assert proof is not None and reason == "", reason
 
     def lease(key):
         assert key == key_id
@@ -85,6 +109,16 @@ def wire_writer(broker, inventory, monkeypatch):
     broker._nonce_lease_version = scope.nonce_lease_version
     broker._kraken_private_call_nonce = Mock(side_effect=AssertionError("nonce write"))
     broker.api = SimpleNamespace(key=broker.key, _nonce=broker._kraken_private_call_nonce)
+    return process_runtime
+
+
+def balance_rows(broker, compact=False):
+    rows = {asset: {"balance": amount, "hold_trade": "0"}
+            for asset, amount in broker.balance.items()}
+    if not compact:
+        for row in rows.values():
+            row.update(credit="0", credit_used="0")
+    return rows
 
 
 def bind_opening(ledger, journal, now, fault):
@@ -116,15 +150,19 @@ def bind_opening(ledger, journal, now, fault):
     history = {key: broker.data[endpoint] for key, endpoint in (
         ("trades", "TradesHistory"), ("closed", "ClosedOrders"), ("ledger", "Ledgers"),
     )}
+    inventory = {
+        "balance": broker.balance, "positions": local["open_positions"], "orders": local["ledger_open_orders"],
+    }
+    if fault != "wallet-legacy-pin":
+        inventory["wallet_snapshot_sha256"] = native_balance._snapshot_digest(
+            balance_rows(broker, compact=fault == "wallet-compact"))
     baseline = native_ledger.ReviewedOpeningBaseline(
         account=ledger.account, account_sha256=ledger.account_sha256, api_key_sha256=ledger.api_key_sha256,
         cutoff_epoch=cutoff, expires_at_epoch=now + 45, history_sha256=native_ledger._digest(history),
         historical_rows_sha256=native_ledger._digest({
             key: local[key] for key in ("trade_ledger", "pending_kraken_closes")
         }),
-        opening_inventory_sha256=native_ledger._digest({
-            "balance": broker.balance, "positions": local["open_positions"], "orders": local["ledger_open_orders"],
-        }),
+        opening_inventory_sha256=native_ledger._digest(inventory),
     )
     journal.update("ledger_evidence_state", "history_from_genesis", 0)
     if fault == "missing":
@@ -176,8 +214,11 @@ def rehearsal(protected, native_position_sources, kill_source, monkeypatch, requ
             result = dict(apiKey=broker.key, iban=broker.iban, validUntil="0", queryFrom="0", queryTo="0",
                           permissions=["query-funds", "query-open-trades", "query-closed-trades", "query-ledger"])
         elif endpoint == "BalanceEx":
-            result = {k: {"balance": v, "hold_trade": "0", "credit": "0", "credit_used": "0"}
-                      for k, v in broker.balance.items()}
+            result = balance_rows(broker, compact=fault == "wallet-compact")
+            if fault == "wallet-unreviewed-hold":
+                result["XXBT"]["hold_trade"] = "1"
+            elif fault == "wallet-credit":
+                result["XXBT"]["credit"] = "1"
         elif endpoint == "OpenPositions":
             result = {"position": {"margin": "1"}} if fault == "margin" else {}
         else:
@@ -187,7 +228,7 @@ def rehearsal(protected, native_position_sources, kill_source, monkeypatch, requ
     broker.hook = extra_read
     inventory = redis_data.RedisEvidenceTests()
     inventory.configure_inventory(trust.api_key_sha256, tuple(ids[k] for k in redis.FIELDS), trust.image_sha256)
-    wire_writer(broker, inventory, monkeypatch)
+    process_runtime = wire_writer(broker, inventory, monkeypatch)
     scope = redis.ScopeObservation(**vars(inventory.scope))
     inventory_binding = redis.ReviewedBinding(**(vars(inventory.binding) | {
         "expected_scope": scope, "observe_scope": lambda: scope,
@@ -217,7 +258,7 @@ def rehearsal(protected, native_position_sources, kill_source, monkeypatch, requ
         trust == w.signed.trust and s.native_four_sources is bundle and s.kill_switch_binding is kill
         and s.broker is broker and s.manager.platform_brokers["kraken"] is broker)
     yield SimpleNamespace(protected=protected, sources=w.sources, broker=broker, journal=journal, inventory=inventory,
-                          network=network)
+                          network=network, process_runtime=process_runtime)
     network.assert_not_called()
     broker._kraken_private_call_nonce.assert_not_called()
     assert all(endpoint in READ_ENDPOINTS for endpoint, _, _ in broker.calls)
@@ -271,7 +312,7 @@ def assert_complete(r):
     r.broker._kraken_private_call_nonce.assert_not_called()
 
 
-@pytest.mark.parametrize("rehearsal", [None, "opening"], indirect=True)
+@pytest.mark.parametrize("rehearsal", [None, "opening", "wallet-compact"], indirect=True)
 def test_native_install_and_restart(rehearsal):
     # Each child inherits the unregistered parent and reopens the same protected files and database.
     assert diagnostic._COLLECTOR is None
@@ -285,7 +326,9 @@ def test_native_install_and_restart(rehearsal):
         assert child.exitcode == 0
 
 
-@pytest.mark.parametrize("fault", ["absent_inventory", "stale_ledger", "wrong_account", "invalid_receipt"])
+@pytest.mark.parametrize("fault", [
+    "absent_inventory", "stale_ledger", "wrong_account", "lost_process_writer", "invalid_receipt",
+])
 def test_reject_incomplete_install(rehearsal, fault):
     r = rehearsal
     if fault == "absent_inventory":
@@ -294,6 +337,9 @@ def test_reject_incomplete_install(rehearsal, fault):
         r.journal.update("ledger_evidence_state", "observed_at_epoch", time.time() - 3600)
     elif fault == "wrong_account":
         r.broker.iban = "different-synthetic-account"
+    elif fault == "lost_process_writer":
+        # A matching Redis lock cannot certify a runtime that has lost authority.
+        r.process_runtime.lost = True
     else:
         r.protected.write(change=lambda m: m["receipts"].update(independent_review="invalid"))
         assert root.register_from_protected_root() == "protected_startup_receipts_denied"
@@ -308,6 +354,7 @@ def test_reject_incomplete_install(rehearsal, fault):
 
 @pytest.mark.parametrize("rehearsal", [
     "missing", "stale", "wrong-account", "holding", "margin", "order", "intent", "exit", "replay", "legacy-change",
+    "wallet-unreviewed-hold", "wallet-credit", "wallet-legacy-pin",
 ], indirect=True)
 def test_opening_denials_through_protected_startup(rehearsal):
     assert boot(rehearsal) == "collector_registration_failed"

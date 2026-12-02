@@ -1,7 +1,7 @@
 import copy
 import io
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -14,6 +14,7 @@ from founding_trial_stripe_test_readback import StripeTestInvoiceReader, VERSION
 
 DUE = datetime(2026, 11, 15, 10, 30, tzinfo=timezone.utc)
 TS = int(DUE.timestamp())
+START = int((DUE - timedelta(days=14)).timestamp())
 RUN = BillingRun(SandboxBillingRehearsal(ACCOUNT, 5000, DUE, "a" * 64),
                  "clock_fixture", "sub_fixture", "in_fixture")
 TEST_KEY = "rk" + "_test_" + "offline_fixture_only"
@@ -58,10 +59,27 @@ def api():
             "livemode": False, "id": RUN.test_clock_id, "status": "ready", "frozen_time": TS + 4000},
         "/v1/subscriptions/sub_fixture": {"object": "subscription", "livemode": False,
             "id": RUN.subscription_id, "customer": "cus_fixture", "test_clock": RUN.test_clock_id,
-            "trial_end": TS},
+            "trial_start": START, "trial_end": TS},
         "/v1/invoices/in_fixture": invoice,
         "/v1/invoices": {"object": "list", "has_more": False,
             "data": [copy.deepcopy(invoice), free_trial_invoice]},
+        "/v1/invoice_payments": {"object": "list", "has_more": False, "data": [{
+            "object": "invoice_payment", "livemode": False, "invoice": RUN.invoice_id,
+            "status": "paid", "currency": "usd", "amount_paid": 5000, "amount_requested": 5000,
+            "status_transitions": {"paid_at": TS + 3700},
+            "payment": {"type": "payment_intent", "payment_intent": "pi_fixture"},
+        }]},
+        "/v1/payment_intents/pi_fixture": {
+            "object": "payment_intent", "id": "pi_fixture", "livemode": False,
+            "customer": "cus_fixture", "status": "succeeded", "currency": "usd",
+            "amount_received": 5000, "latest_charge": "ch_fixture",
+        },
+        "/v1/charges/ch_fixture": {
+            "object": "charge", "id": "ch_fixture", "livemode": False,
+            "customer": "cus_fixture", "status": "succeeded", "currency": "usd",
+            "paid": True, "captured": True, "amount_captured": 5000, "amount_refunded": 0,
+            "refunded": False, "disputed": False, "payment_intent": "pi_fixture",
+        },
     }
 
 
@@ -80,6 +98,8 @@ class Opener:
             assert parse_qs(url.query) == {
                 "customer": ["cus_fixture"], "subscription": [RUN.subscription_id], "limit": ["20"],
             }
+        elif url.path == "/v1/invoice_payments":
+            assert parse_qs(url.query) == {"invoice": [RUN.invoice_id], "status": ["paid"], "limit": ["2"]}
         else:
             assert not url.query
         self.paths.append(url.path)
@@ -125,6 +145,18 @@ def test_incomplete_or_unrelated_provider_data_cannot_certify(api, path, changes
     assert not verify_first_sandbox_invoice(RUN, StripeTestInvoiceReader(TEST_KEY, RUN, opener=Opener(api)))
 
 
+@pytest.mark.parametrize("trial_start", [None, True, str(START), START - 1, START + 1, TS - 86_400])
+def test_provider_trial_duration_must_match_disclosure_before_invoice_read(api, trial_start):
+    api["/v1/subscriptions/sub_fixture"]["trial_start"] = trial_start
+    opener = Opener(api)
+    assert not verify_first_sandbox_invoice(RUN, StripeTestInvoiceReader(TEST_KEY, RUN, opener=opener))
+    assert opener.paths == [
+        "/v1/account",
+        "/v1/test_helpers/test_clocks/clock_fixture",
+        "/v1/subscriptions/sub_fixture",
+    ]
+
+
 def test_competing_positive_invoice_denied(api):
     prior = dict(api["/v1/invoices"]["data"][0], id="in_prior")
     api["/v1/invoices"]["data"].append(prior)
@@ -143,3 +175,33 @@ def test_cli_without_key_reports_only_value_free_failure(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {
         "scope": "isolated_stripe_test_only", "first_invoice_verified": False,
     }
+
+
+def test_paid_status_without_stripe_payment_is_not_provider_proof(api):
+    api["/v1/invoice_payments"] = {"object": "list", "has_more": False, "data": []}
+    assert not verify_first_sandbox_invoice(RUN, StripeTestInvoiceReader(TEST_KEY, RUN, opener=Opener(api)))
+
+
+@pytest.mark.parametrize("path,changes", [
+    ("/v1/invoice_payments", {"has_more": True}),
+    ("/v1/payment_intents/pi_fixture", {"livemode": True}),
+    ("/v1/payment_intents/pi_fixture", {"customer": "cus_wrong"}),
+    ("/v1/payment_intents/pi_fixture", {"status": "requires_payment_method"}),
+    ("/v1/payment_intents/pi_fixture", {"amount_received": 4999}),
+    ("/v1/charges/ch_fixture", {"payment_intent": "pi_wrong"}),
+    ("/v1/charges/ch_fixture", {"amount_refunded": 1}),
+    ("/v1/charges/ch_fixture", {"disputed": True}),
+    ("/v1/charges/ch_fixture", {"captured": False}),
+])
+def test_incomplete_unrelated_or_reversed_tender_cannot_certify(api, path, changes):
+    api[path].update(changes)
+    assert not verify_first_sandbox_invoice(RUN, StripeTestInvoiceReader(TEST_KEY, RUN, opener=Opener(api)))
+
+
+def test_paid_outside_provider_or_duplicate_tenders_cannot_certify(api):
+    payments = api["/v1/invoice_payments"]["data"]
+    payments.append(copy.deepcopy(payments[0]))
+    assert not verify_first_sandbox_invoice(RUN, StripeTestInvoiceReader(TEST_KEY, RUN, opener=Opener(api)))
+    payments.pop()
+    payments[0]["payment"] = {"type": "payment_record", "payment_record": "synthetic"}
+    assert not verify_first_sandbox_invoice(RUN, StripeTestInvoiceReader(TEST_KEY, RUN, opener=Opener(api)))

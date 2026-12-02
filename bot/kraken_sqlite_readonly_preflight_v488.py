@@ -25,6 +25,14 @@ _TABLE_COLUMNS = {
     "strategy_order_intents": {"broker", "account_scope", "order_id"},
     "pending_kraken_closes": {"broker", "account_scope", "state", "order_id"},
 }
+# Fixed SQL statements: table names are never interpolated into a query.
+_TABLE_COUNT_SQL = {
+    "trade_ledger": 'SELECT COUNT(*) FROM "trade_ledger"',
+    "open_positions": 'SELECT COUNT(*) FROM "open_positions"',
+    "completed_trades": 'SELECT COUNT(*) FROM "completed_trades"',
+    "strategy_order_intents": 'SELECT COUNT(*) FROM "strategy_order_intents"',
+    "pending_kraken_closes": 'SELECT COUNT(*) FROM "pending_kraken_closes"',
+}
 _MAX_ROWS = 10000
 
 
@@ -125,14 +133,14 @@ def inspect_kraken_ledger(
             return report
         report["sqlite_integrity_ok"] = True
         for table, required in _TABLE_COLUMNS.items():
-            cols = {str(row[1]) for row in connection.execute(
-                'PRAGMA table_info("' + table + '")'
+            cols = {str(row[0]) for row in connection.execute(
+                "SELECT name FROM pragma_table_info(?)", (table,)
             )}
             if not required.issubset(cols):
                 issues.append("required_table_or_columns_missing:" + table)
                 continue
             counts[table] = int(connection.execute(
-                'SELECT COUNT(*) FROM "' + table + '"'
+                _TABLE_COUNT_SQL[table]
             ).fetchone()[0])
         if any(v > _MAX_ROWS for v in counts.values()):
             issues.append("ledger_audit_row_budget_exceeded")

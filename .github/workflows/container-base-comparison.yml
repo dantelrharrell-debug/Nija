@@ -1,0 +1,163 @@
+name: Container base comparison
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/container-base-comparison.yml'
+      - 'bot/tests/test_production_security_workflows.py'
+      - 'scripts/install_pinned_trivy.sh'
+      - 'scripts/run_trivy_scan.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        dockerfile: [Dockerfile.dashboard, Dockerfile.api, Dockerfile.gateway, Dockerfile]
+        base: [python:3.11.18-slim-bookworm, python:3.11.18-slim-trixie]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install checksum-pinned Trivy
+        run: bash scripts/install_pinned_trivy.sh
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - name: Resolve candidate base to its immutable digest
+        id: base
+        env:
+          BASE_TAG: ${{ matrix.base }}
+        run: |
+          set -euo pipefail
+          case "$BASE_TAG" in
+            python:3.11.18-slim-bookworm|python:3.11.18-slim-trixie) ;;
+            *) echo "Unsupported comparison base" >&2; exit 1 ;;
+          esac
+          docker pull "$BASE_TAG"
+          base=$(docker image inspect --format '{{index .RepoDigests 0}}' "$BASE_TAG")
+          [[ "$base" =~ ^((docker[.]io/)?library/)?python@sha256:[0-9a-f]{64}$ ]]
+          printf 'image=%s\n' "$base" >> "$GITHUB_OUTPUT"
+      - name: Build isolated comparison candidate
+        id: build
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          BASE_IMAGE: ${{ steps.base.outputs.image }}
+          BUILDX_METADATA_PROVENANCE: max
+        run: |
+          set -euo pipefail
+          docker buildx build --load --no-cache --progress=plain \
+            --metadata-file "$RUNNER_TEMP/nija-container-build.json" \
+            --build-arg "PYTHON_BASE=$BASE_IMAGE" \
+            -f "$DOCKERFILE" -t nija-candidate:local . \
+            2>&1 | tee "$RUNNER_TEMP/nija-container-build.log"
+      - name: Bind comparison evidence to the built image
+        id: scan-target
+        env:
+          IMAGE: nija-candidate:local
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          BASE_TAG: ${{ matrix.base }}
+          BASE_IMAGE: ${{ steps.base.outputs.image }}
+        run: |
+          set -euo pipefail
+          image_id=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          metadata="$RUNNER_TEMP/nija-container-build.json"
+          jq -e '."buildx.build.provenance" | type == "object" and length > 0' "$metadata" >/dev/null
+          config_digest=$(jq -r '."containerimage.config.digest" // empty' "$metadata")
+          manifest_digest=$(jq -r '."containerimage.digest" // empty' "$metadata")
+          build_log="$RUNNER_TEMP/nija-container-build.log"
+          test -s "$build_log"
+          if [[ -z "$config_digest" ]]; then
+            config_digest=$(sed -En 's/^#[0-9]+ exporting config (sha256:[0-9a-f]{64})( [0-9]+([.][0-9]+)?s)? done$/\1/p' "$build_log" | sort -u)
+          fi
+          if [[ -z "$manifest_digest" ]]; then
+            manifest_digest=$(sed -En 's/^#[0-9]+ exporting manifest (sha256:[0-9a-f]{64})( [0-9]+([.][0-9]+)?s)? done$/\1/p' "$build_log" | sort -u)
+          fi
+          [[ "$config_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$manifest_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          case "$image_id" in
+            "$config_digest") image_id_kind=config ;;
+            "$manifest_digest") image_id_kind=export_target ;;
+            *) echo "Comparison image does not match the immutable build digests" >&2; exit 1 ;;
+          esac
+          read -r metadata_digest _ < <(sha256sum "$metadata")
+          read -r build_log_digest _ < <(sha256sum "$build_log")
+          commit=$(git rev-parse HEAD)
+          printf 'id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+          printf 'commit=%s\ndockerfile=%s\nbase_tag=%s\nbase_image=%s\nlocal_image_id=%s\nlocal_image_id_kind=%s\nbuild_config_digest=%s\nbuild_manifest_digest=%s\n' \
+            "$commit" "$DOCKERFILE" "$BASE_TAG" "$BASE_IMAGE" "$image_id" "$image_id_kind" \
+            "$config_digest" "$manifest_digest" > container-scan-target.txt
+          printf 'build_metadata_sha256=%s\nbuild_log_sha256=%s\nbuild_provenance_mode=max\n' \
+            "$metadata_digest" "$build_log_digest" >> container-scan-target.txt
+      - name: Check isolated runtime
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 64 --entrypoint python \
+            "$SCAN_IMAGE_ID" -I -S -c \
+            'import os, ssl, sqlite3, sys; assert os.getuid() != 0; assert sys.version_info[:2] == (3, 11); print(sys.version); print(ssl.OPENSSL_VERSION); print(sqlite3.sqlite_version)' \
+            > candidate-runtime.txt
+      - name: Scan exact candidate with Trivy
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          bash scripts/run_trivy_scan.sh image --image-src docker \
+            --format json --output candidate-trivy.json --severity HIGH,CRITICAL "$SCAN_IMAGE_ID"
+      - name: Scan exact candidate with Grype
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2
+        id: grype-scan
+        with:
+          image: docker:${{ steps.scan-target.outputs.id }}
+          fail-build: true
+          severity-cutoff: high
+          cache-db: false
+      - name: Generate and hash exact-image SBOM
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          trivy image --image-src docker --format cyclonedx \
+            --output candidate-sbom.cdx.json "$SCAN_IMAGE_ID"
+          jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' \
+            candidate-sbom.cdx.json >/dev/null
+          read -r sbom_digest _ < <(sha256sum candidate-sbom.cdx.json)
+          printf 'cyclonedx_sbom_sha256=%s\n' "$sbom_digest" >> container-scan-target.txt
+      - name: Retain comparison results even when scans fail
+        if: ${{ always() && steps.scan-target.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: base-comparison-${{ strategy.job-index }}
+          if-no-files-found: error
+          path: |
+            container-scan-target.txt
+            candidate-runtime.txt
+            candidate-trivy.json
+            candidate-sbom.cdx.json
+            ${{ runner.temp }}/nija-container-build.json
+            ${{ runner.temp }}/nija-container-build.log
+            ${{ steps.grype-scan.outputs.sarif }}
+      - name: Require retained scan and runtime evidence
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
+        run: |
+          set -euo pipefail
+          test -s candidate-runtime.txt
+          jq -e '.SchemaVersion and .Results' candidate-trivy.json >/dev/null
+          test -n "$GRYPE_SARIF" && test -s "$GRYPE_SARIF"
+          jq -e '.version == "2.1.0" and (.runs | length > 0)' "$GRYPE_SARIF" >/dev/null
+          grep -Eq '^cyclonedx_sbom_sha256=[0-9a-f]{64}$' container-scan-target.txt
+          jq -e '."buildx.build.provenance" | type == "object" and length > 0' \
+            "$RUNNER_TEMP/nija-container-build.json" >/dev/null
+          read -r metadata_digest _ < <(sha256sum "$RUNNER_TEMP/nija-container-build.json")
+          read -r build_log_digest _ < <(sha256sum "$RUNNER_TEMP/nija-container-build.log")
+          grep -Fxq "build_metadata_sha256=$metadata_digest" container-scan-target.txt
+          grep -Fxq "build_log_sha256=$build_log_digest" container-scan-target.txt

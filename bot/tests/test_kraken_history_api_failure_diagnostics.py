@@ -5,6 +5,8 @@ import runpy
 import tempfile
 import unittest
 
+from requests.exceptions import ConnectTimeout, ConnectionError, ReadTimeout, Timeout
+
 ROOT = Path(__file__).resolve().parents[2]
 COLLECTOR = runpy.run_path(str(ROOT / "scripts/nija_kraken_readonly_history_collector_v441.py"))
 TRIAGE = runpy.run_path(str(ROOT / "scripts/nija_kraken_failure_receipt_triage_v464.py"))
@@ -112,6 +114,79 @@ class ApiFailureDiagnosticsTests(unittest.TestCase):
                 write(".evidence.json", receipt)
                 with self.assertRaises(TRIAGE["TriageFailure"]):
                     TRIAGE["inspect_failure"](root, request_id)
+
+    def diagnose_private_failure(self, failure):
+        class Broker:
+            broker_type = "kraken"
+            account_type = "platform"
+            user_id = None
+
+            def _kraken_private_call(self, endpoint, params, *, category):
+                self.calls.append(endpoint)
+                raise self.failure
+
+        broker = Broker()
+        broker.failure = failure
+        broker.calls = []
+        progress = []
+        with self.assertRaises(COLLECTOR["IncompleteHistory"]) as caught:
+            COLLECTOR["collect_from_existing_broker"](
+                broker, account_scope="platform:kraken", monitoring_category=object(),
+                include_balance=True, on_private_read=lambda *stage: progress.append(stage),
+            )
+        report = COLLECTOR["history_failure_diagnostic"](caught.exception)
+        self.assertEqual(set(report), {"error_endpoint", "error_code"})
+        self.assertEqual(report["error_endpoint"], "Balance")
+        self.assertIn(report["error_code"], TRIAGE["FAILURE_CODES"])
+        self.assertNotIn("private diagnostic canary", str(caught.exception))
+        self.assertEqual(broker.calls, ["Balance"])
+        self.assertEqual(progress, [("Balance", "started"), ("Balance", "raised")])
+        return report["error_code"]
+
+    def test_raised_private_read_keeps_only_fixed_diagnostics(self):
+        for failure, code in [(TimeoutError("private diagnostic canary"), "private_read_timeout"),
+                              (RuntimeError("private diagnostic canary"), "private_read_raised")]:
+            with self.subTest(code=code):
+                self.assertEqual(self.diagnose_private_failure(failure), code)
+
+    def test_real_requests_timeouts_and_subclasses_are_not_generic_failures(self):
+        class TransportTimeout(ReadTimeout):
+            def __str__(self):
+                raise AssertionError("Transport exception text must not be inspected")
+
+        for error_type in (Timeout, ConnectTimeout, ReadTimeout, TransportTimeout):
+            with self.subTest(error_type=error_type.__name__):
+                failure = error_type("private diagnostic canary")
+                self.assertFalse(isinstance(failure, TimeoutError))
+                self.assertEqual(self.diagnose_private_failure(failure), "private_read_timeout")
+
+    def test_gateway_explicit_timeout_cause_keeps_only_fixed_diagnostics(self):
+        for timeout in (TimeoutError, ConnectTimeout, ReadTimeout):
+            with self.subTest(timeout=timeout.__name__):
+                failure = RuntimeError("private diagnostic canary")
+                failure.__cause__ = timeout("private diagnostic canary")
+                wrapped = RuntimeError("private diagnostic canary")
+                wrapped.__cause__ = failure
+                self.assertEqual(self.diagnose_private_failure(wrapped), "private_read_timeout")
+
+    def test_unrelated_connection_errors_and_implicit_context_are_not_timeouts(self):
+        implicit = RuntimeError("private diagnostic canary")
+        implicit.__context__ = ReadTimeout("private diagnostic canary")
+        for failure in (implicit, ConnectionError("timeout: private diagnostic canary"),
+                        RuntimeError("ReadTimeout: private diagnostic canary")):
+            with self.subTest(error_type=type(failure).__name__):
+                self.assertEqual(self.diagnose_private_failure(failure), "private_read_raised")
+
+    def test_cyclic_or_excessive_cause_chains_fail_as_generic_without_retry(self):
+        cycle = RuntimeError("private diagnostic canary")
+        cycle.__cause__ = cycle
+        long_chain = ReadTimeout("private diagnostic canary")
+        for _ in range(40):
+            outer = RuntimeError("private diagnostic canary")
+            outer.__cause__ = long_chain
+            long_chain = outer
+        for failure in (cycle, long_chain):
+            self.assertEqual(self.diagnose_private_failure(failure), "private_read_raised")
 
 
 if __name__ == "__main__":

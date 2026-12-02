@@ -17,6 +17,7 @@ identities, or exchange order IDs. Keep source archives/CSVs in restricted stora
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import csv
 import gzip
 import hashlib
@@ -37,6 +38,13 @@ REQUIRED_TABLES = (
     'trade_ledger','open_positions','completed_trades',
     'strategy_order_intents','pending_kraken_closes',
 )
+_TABLE_COUNT_SQL = {
+    'trade_ledger': 'SELECT count(*) FROM "trade_ledger"',
+    'open_positions': 'SELECT count(*) FROM "open_positions"',
+    'completed_trades': 'SELECT count(*) FROM "completed_trades"',
+    'strategy_order_intents': 'SELECT count(*) FROM "strategy_order_intents"',
+    'pending_kraken_closes': 'SELECT count(*) FROM "pending_kraken_closes"',
+}
 REQUIRED_CSV = (
     'case','nija_order_id','nija_symbol','nija_side',
     'exact_order_id_match','pdf_trade_id_match',
@@ -138,6 +146,7 @@ def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[st
         reader=sqlite3.connect(db_path.resolve().as_uri()+'?mode=ro',uri=True)
         try:
             reader.row_factory=sqlite3.Row
+            reader.execute('PRAGMA trusted_schema=OFF')
             reader.execute('PRAGMA query_only=ON')
             rows=[tuple(row) for row in reader.execute('PRAGMA integrity_check')]
             if rows != [('ok',)]:
@@ -146,7 +155,7 @@ def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[st
             missing=set(REQUIRED_TABLES)-names
             if missing:
                 raise ValueError('required database tables missing')
-            counts={name:int(reader.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0])
+            counts={name:int(reader.execute(_TABLE_COUNT_SQL[name]).fetchone()[0])
                     for name in REQUIRED_TABLES}
             status=reader.execute('SELECT order_id,symbol,side,broker,account_scope,state,verification_level FROM pending_kraken_closes').fetchall()
             pending=[{field:str(x[field]) if x[field] is not None else ''
@@ -160,11 +169,13 @@ def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[st
                 writer.commit()
             finally:
                 writer.close()
-            with sqlite3.connect(restored.resolve().as_uri()+'?mode=ro',uri=True) as check:
+            with closing(sqlite3.connect(restored.resolve().as_uri()+'?mode=ro',uri=True)) as check:
+                check.execute('PRAGMA trusted_schema=OFF')
+                check.execute('PRAGMA query_only=ON')
                 if check.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
                     raise ValueError('isolated restore integrity failed')
                 for name,n in counts.items():
-                    if check.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]!=n:
+                    if check.execute(_TABLE_COUNT_SQL[name]).fetchone()[0]!=n:
                         raise ValueError('isolated restore count mismatch')
             return counts,pending
         finally:
@@ -191,12 +202,16 @@ def audit(archive: Path, crosswalk: Path, expected_archive_sha256: str)->dict[st
     if not isinstance(tracked,dict) or set(tracked)!=set(inner)-{'manifest.json'}:
         raise ValueError('inner manifest file inventory mismatch')
     for name,meta in tracked.items():
-        if not isinstance(meta,dict) or meta.get('bytes')!=len(inner[name]) or meta.get('sha256')!=hash_bytes(inner[name]):
+        if (not isinstance(meta,dict) or type(meta.get('bytes')) is not int
+                or meta['bytes']!=len(inner[name]) or meta.get('sha256')!=hash_bytes(inner[name])):
             raise ValueError('nested file digest/size mismatch')
     counts,pending=database_inventory(inner['trade_ledger.db'])
-    for table,value in counts.items():
-        if manifest.get('sqlite_tables',{}).get(table)!=value:
-            raise ValueError('manifest database counts mismatch')
+    declared_counts = manifest.get('sqlite_tables')
+    if not isinstance(declared_counts, dict) or any(
+        type(declared_counts.get(table)) is not int or declared_counts[table] != value
+        for table, value in counts.items()
+    ):
+        raise ValueError('manifest database counts mismatch')
     if len(pending)!=counts['pending_kraken_closes']:
         raise ValueError('pending count mismatch')
     if any(not x['order_id'].strip() for x in pending) or len({x['order_id'] for x in pending})!=len(pending):
@@ -210,13 +225,16 @@ def audit(archive: Path, crosswalk: Path, expected_archive_sha256: str)->dict[st
             raise ValueError('account JSON not object')
     csv_raw=_pinned_read_file(crosswalk,MAX_CSV_BYTES)
     text=csv_raw.decode('utf-8-sig')
-    rdr=csv.DictReader(io.StringIO(text))
+    rdr=csv.DictReader(io.StringIO(text), strict=True)
     if rdr.fieldnames is None or len(rdr.fieldnames)!=len(set(rdr.fieldnames)) or not set(REQUIRED_CSV).issubset(rdr.fieldnames):
         raise ValueError('crosswalk header invalid')
     records=list(rdr)
-    if any(None in row for row in records):
+    if any(None in row or any(value is None for value in row.values())
+           for row in records):
         raise ValueError('malformed crosswalk CSV')
-    evidence_ids=[str(row['nija_order_id']).strip() for row in records]
+    evidence_ids=[row['nija_order_id'] for row in records]
+    if any(order_id != order_id.strip() for order_id in evidence_ids):
+        raise ValueError('crosswalk order ids must be exact')
     if any(not x for x in evidence_ids) or len(set(evidence_ids))!=len(evidence_ids):
         raise ValueError('crosswalk order ids missing or duplicate')
     by_id={x['order_id']:x for x in pending}
@@ -284,7 +302,8 @@ def main()->int:
     args=p.parse_args()
     try:
         outcome=audit(args.archive,args.crosswalk,args.expected_archive_sha256)
-    except (ValueError,KeyError,TypeError,tarfile.TarError,sqlite3.Error,OSError,UnicodeError,json.JSONDecodeError) as exc:
+    except (ValueError, KeyError, TypeError, tarfile.TarError, sqlite3.Error,
+            OSError, UnicodeError, EOFError, csv.Error, RecursionError) as exc:
         print(json.dumps({'status':'FAILED_CLOSED','reason':type(exc).__name__,
              'live_trading_authorized':False,'source_data_changed':False}))
         return 2
