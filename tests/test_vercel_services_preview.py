@@ -36,6 +36,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(set(config["services"]), {"preview-api", "preview-game", "revenue", "trading-iq"})
         self.assertEqual(config["rewrites"][-1]["destination"]["service"], "trading-iq")
         self.assertFalse(config["git"]["deploymentEnabled"]["preview/ni-vercel-services-20261202"])
+        self.assertFalse(config["git"]["deploymentEnabled"]["feature/ni-vercel-services-20261202"])
         self.assertNotIn("crons", config)
         for service in config["services"].values():
             self.assertTrue((self.payload / service["root"]).is_dir())

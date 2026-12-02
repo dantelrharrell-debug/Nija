@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
-    "deploymentEnabled": { "preview/ni-vercel-services-20261202": false }
+    "deploymentEnabled": { "preview/ni-vercel-services-20261202": false, "feature/ni-vercel-services-20261202": false }
   },
   "services": {
     "preview-api": {
