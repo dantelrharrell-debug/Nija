@@ -46,7 +46,11 @@ pins = {
   'nija_account_state_offhost_evidence_v449.py': 'bab7e59613b3777a803213496021f5eab09731c0',
   'nija_legacy_global_state_evidence_v462.py': '2ae98af7e7edfc4be4be413a46ae2ff877c44726',
 }
-if sys.argv[1] == 'f7ffa0692c8c00466a8a58587aa186a63b74687b':
+# Both exact releases contain the same previously pinned snapshot verifier.
+if sys.argv[1] in {
+    'f7ffa0692c8c00466a8a58587aa186a63b74687b',
+    '37ec05484334dee23baa3b3b689d9bcf8cecf1fa',
+}:
   pins['nija_trade_ledger_snapshot_v436.py'] = '82f58e244733fe2599a5d9a87cdae2fb78ca1737'
 for name, expected in pins.items():
   raw = (Path('/app/scripts') / name).read_bytes()
