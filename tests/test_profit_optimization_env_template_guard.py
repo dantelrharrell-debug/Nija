@@ -52,10 +52,17 @@ def test_alternate_secret_names_rejected(tmp_path):
 
 def test_multiline_private_key_is_rejected_without_disclosure(tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    marker = "synthetic-key-payload-only"
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import serialization
+
+    pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption(),
+    ).decode("ascii")
+    marker = pem.splitlines()[1]
     (tmp_path / ".env.profit_optimized").write_text(
-        "COINBASE_API_SECRET='-----BEGIN EC PRIVATE KEY-----\n"
-        + marker + "\n-----END EC PRIVATE KEY-----'\n",
+        "COINBASE_API_SECRET='" + pem.rstrip("\n") + "'\n",
         encoding="utf-8",
     )
     (tmp_path / ".env").write_text("PRESERVE=original\n", encoding="utf-8")
