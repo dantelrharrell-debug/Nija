@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import secrets
 from pathlib import Path
 import subprocess
 import sys
@@ -17,7 +18,7 @@ class RedisCliRecoveryTransportTests(unittest.TestCase):
         namespace = {}
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch.dict(os.environ, {"NIJA_REDIS_CLI_URL": endpoint,
-                                     "REDISCLI_AUTH": "unrelated-test-value"}, clear=True), \
+                                     "REDISCLI_AUTH": secrets.token_urlsafe(24)}, clear=True), \
              patch.object(sys, "argv", ["-", "PING"]), \
              patch.object(subprocess, "run", return_value=result) as run, \
              contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
@@ -27,13 +28,15 @@ class RedisCliRecoveryTransportTests(unittest.TestCase):
 
     def test_tls_and_auth_stay_out_of_process_arguments(self):
         result = subprocess.CompletedProcess([], 0, "PONG\n", "")
-        code, out, err, run = self.invoke("rediss://tester:d%75mmy@redis.example:6380/2", result)
+        credential = secrets.token_hex(16)
+        encoded = f"%{ord(credential[0]):02x}{credential[1:]}"
+        code, out, err, run = self.invoke(f"rediss://tester:{encoded}@redis.example:6380/2", result)
         self.assertEqual((code, out, err), (0, "PONG\n", ""))
         cmd = run.call_args.args[0]
         self.assertEqual(cmd, ["redis-cli", "-e", "-h", "redis.example", "-p", "6380",
                                "-n", "2", "--user", "tester", "--tls", "--sni",
                                "redis.example", "PING"])
-        self.assertEqual(run.call_args.kwargs["env"]["REDISCLI_AUTH"], "dummy")
+        self.assertEqual(run.call_args.kwargs["env"]["REDISCLI_AUTH"], credential)
         self.assertNotIn("NIJA_REDIS_CLI_URL", run.call_args.kwargs["env"])
 
     def test_plain_private_redis_does_not_inherit_another_password(self):
@@ -44,13 +47,14 @@ class RedisCliRecoveryTransportTests(unittest.TestCase):
         self.assertNotIn("REDISCLI_AUTH", run.call_args.kwargs["env"])
 
     def test_invalid_endpoint_and_provider_error_do_not_echo_credentials(self):
+        credential = secrets.token_hex(16)
         invalid_code, invalid_out, invalid_err, invalid_call = self.invoke(
-            "rediss://tester:dummy@redis.example:bad"
+            f"rediss://tester:{credential}@redis.example:bad"
         )
         self.assertEqual(invalid_code, 1)
         invalid_call.assert_not_called()
-        self.assertNotIn("dummy", invalid_out + invalid_err)
-        failed = subprocess.CompletedProcess([], 1, "dummy", "dummy")
-        code, out, err, _ = self.invoke("rediss://tester:dummy@redis.example:6380", failed)
+        self.assertNotIn(credential, invalid_out + invalid_err)
+        failed = subprocess.CompletedProcess([], 1, credential, credential)
+        code, out, err, _ = self.invoke(f"rediss://tester:{credential}@redis.example:6380", failed)
         self.assertEqual(code, 1)
-        self.assertNotIn("dummy", out + err)
+        self.assertNotIn(credential, out + err)
