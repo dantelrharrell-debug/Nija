@@ -278,6 +278,41 @@ def test_configured_submission_journal_roundtrip_preserves_order_fence(tmp_path,
         reopened.reserve("new-intent")
 
 
+@pytest.mark.parametrize("sync_fails", [False, True])
+def test_strict_capture_flushes_the_published_archive_directory(tmp_path, monkeypatch, sync_fails):
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    journal = tmp_path / "journal.db"
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    _ledger(source)
+    initialize_journal(journal, "platform:kraken")
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal))
+    expected = destination.stat()
+    published = []
+    original_sync = journal_backup.os.fsync
+
+    def inspect_directory_sync(fd):
+        actual = journal_backup.os.fstat(fd)
+        if (actual.st_dev, actual.st_ino) == (expected.st_dev, expected.st_ino):
+            published.extend(destination.glob("*.tar.gz"))
+            if sync_fails:
+                raise OSError("synthetic directory sync failure")
+        original_sync(fd)
+
+    monkeypatch.setattr(journal_backup.os, "fsync", inspect_directory_sync)
+    if sync_fails:
+        with pytest.raises(OSError, match="synthetic directory sync failure"):
+            journal_backup.capture(source, destination)
+    else:
+        report = journal_backup.capture(source, destination)
+        assert report["submission_journal_verified"] is True
+        assert published == [Path(report["archive"])]
+    assert len(published) == 1
+    assert published[0].is_file()
+
+
 @pytest.mark.parametrize("include_journal", [False, True])
 def test_generic_offhost_report_does_not_certify_kraken_journal(
     tmp_path, monkeypatch, capsys, include_journal

@@ -81,7 +81,13 @@ def capture(source: Path, output_dir: Path) -> dict:
         _verify_account_journal(staged, expected_sha256=report["sha256"], exercise_restore=False)
         archive = output_dir / staged.name
         # Publish only verified bytes. An existing backup with this name wins.
-        os.link(staged, archive)
+        directory = os.open(output_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.link(staged, archive.name, dst_dir_fd=directory)
+            # The file is already synced. Persist its new directory entry.
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     return {**report, "archive": str(archive), "submission_journal_verified": True, "live_trading_eligible": False}
 
 
