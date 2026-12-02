@@ -2,9 +2,9 @@
 import copy
 from datetime import datetime, timezone
 import hashlib
-import io
 import json
 import os
+import secrets
 from pathlib import Path
 import subprocess
 import time
@@ -515,26 +515,47 @@ class RecoveryVerificationTests(unittest.TestCase):
                 )
 
     def test_instance_log_api_reads_only_bounded_fixed_scope(self) -> None:
-        import unittest.mock
-        fake = unittest.mock.MagicMock()
-        fake.__enter__.return_value = io.BytesIO(b'{"logs":[]}')
-        with patch.dict(os.environ, {"RENDER_API_KEY": "synthetic-api-key"}), patch(  # pragma: allowlist secret
-            "scripts.nija_render_recovery_verification.urlopen", return_value=fake,
-        ) as opener:
+        api_token = secrets.token_urlsafe(16)
+        with patch.dict(os.environ, {"RENDER_API_KEY": api_token}), patch(
+            "scripts.nija_render_recovery_verification.HTTPSConnection",
+        ) as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"logs":[]}'
             self.assertEqual(
                 _read_render_instance_logs(SERVICE + "-zsc58", 1700000000, 1700000060),
                 [],
             )
-        request = opener.call_args.args[0]
-        q = parse_qs(urlsplit(request.full_url).query)
-        self.assertEqual(urlsplit(request.full_url).netloc, "api.render.com")
+        connect.assert_called_once_with("api.render.com", timeout=15)
+        connection.close.assert_called_once()
+        request = connection.request.call_args
+        self.assertEqual(request.args[0], "GET")
+        self.assertEqual(request.kwargs["headers"]["Authorization"], "Bearer " + api_token)
+        target = urlsplit(request.args[1])
+        self.assertEqual(target.path, "/v1/logs")
+        q = parse_qs(target.query)
         self.assertEqual(q["resource"], [SERVICE])
         self.assertEqual(q["ownerId"], ["tea-d37fhe8gjchc73c8eo0g"])
         self.assertEqual(q["instance"], [SERVICE + "-zsc58"])
         self.assertEqual(q["type"], ["app"])
         self.assertEqual(q["limit"], ["100"])
         self.assertEqual(q["direction"], ["backward"])
-        self.assertNotIn("synthetic-api-key", request.full_url)
+        self.assertNotIn(api_token, request.args[1])
+
+    def test_instance_log_api_rejects_redirect_without_reading_body(self) -> None:
+        with patch.dict(os.environ, {"RENDER_API_KEY": secrets.token_urlsafe(16)}), patch(
+            "scripts.nija_render_recovery_verification.HTTPSConnection",
+        ) as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value
+            response.status = 302
+            with self.assertRaisesRegex(VerificationDenied, "^render_instance_log_api_unavailable$"):
+                _read_render_instance_logs("instance", 1700000000, 1700000060)
+        connect.assert_called_once()
+        connection.request.assert_called_once()
+        response.read.assert_not_called()
+        connection.close.assert_called_once()
 
     def run_synthetic(self, *, runtime=None, command=None, evidence=None) -> dict:
         """Exercise orchestration with an independently reviewed synthetic approval."""
