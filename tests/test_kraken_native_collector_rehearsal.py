@@ -109,6 +109,7 @@ def wire_writer(broker, inventory, monkeypatch):
     broker._nonce_lease_version = scope.nonce_lease_version
     broker._kraken_private_call_nonce = Mock(side_effect=AssertionError("nonce write"))
     broker.api = SimpleNamespace(key=broker.key, _nonce=broker._kraken_private_call_nonce)
+    return process_runtime
 
 
 def balance_rows(broker, compact=False):
@@ -227,7 +228,7 @@ def rehearsal(protected, native_position_sources, kill_source, monkeypatch, requ
     broker.hook = extra_read
     inventory = redis_data.RedisEvidenceTests()
     inventory.configure_inventory(trust.api_key_sha256, tuple(ids[k] for k in redis.FIELDS), trust.image_sha256)
-    wire_writer(broker, inventory, monkeypatch)
+    process_runtime = wire_writer(broker, inventory, monkeypatch)
     scope = redis.ScopeObservation(**vars(inventory.scope))
     inventory_binding = redis.ReviewedBinding(**(vars(inventory.binding) | {
         "expected_scope": scope, "observe_scope": lambda: scope,
@@ -257,7 +258,7 @@ def rehearsal(protected, native_position_sources, kill_source, monkeypatch, requ
         trust == w.signed.trust and s.native_four_sources is bundle and s.kill_switch_binding is kill
         and s.broker is broker and s.manager.platform_brokers["kraken"] is broker)
     yield SimpleNamespace(protected=protected, sources=w.sources, broker=broker, journal=journal, inventory=inventory,
-                          network=network)
+                          network=network, process_runtime=process_runtime)
     network.assert_not_called()
     broker._kraken_private_call_nonce.assert_not_called()
     assert all(endpoint in READ_ENDPOINTS for endpoint, _, _ in broker.calls)
@@ -325,7 +326,9 @@ def test_native_install_and_restart(rehearsal):
         assert child.exitcode == 0
 
 
-@pytest.mark.parametrize("fault", ["absent_inventory", "stale_ledger", "wrong_account", "invalid_receipt"])
+@pytest.mark.parametrize("fault", [
+    "absent_inventory", "stale_ledger", "wrong_account", "lost_process_writer", "invalid_receipt",
+])
 def test_reject_incomplete_install(rehearsal, fault):
     r = rehearsal
     if fault == "absent_inventory":
@@ -334,6 +337,9 @@ def test_reject_incomplete_install(rehearsal, fault):
         r.journal.update("ledger_evidence_state", "observed_at_epoch", time.time() - 3600)
     elif fault == "wrong_account":
         r.broker.iban = "different-synthetic-account"
+    elif fault == "lost_process_writer":
+        # A matching Redis lock cannot certify a runtime that has lost authority.
+        r.process_runtime.lost = True
     else:
         r.protected.write(change=lambda m: m["receipts"].update(independent_review="invalid"))
         assert root.register_from_protected_root() == "protected_startup_receipts_denied"

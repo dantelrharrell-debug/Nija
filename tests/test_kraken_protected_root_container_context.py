@@ -3,6 +3,8 @@
 Reuse the network-disabled container fixture without changing its synthetic
 credentials, the production Docker recipe, or reviewed source/digest pins.
 """
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import test_render_container_startup as container
@@ -12,6 +14,7 @@ _ANCHOR = '    print("ISOLATED_STARTUP_BOUNDARY_REACHED runtime_started=false or
 _CHECKS = '''
     import ast
     from pathlib import Path
+    assert not any(Path("/app").rglob(".render-*")), "protected Render file entered the image"
     for name in ("kraken_protected_startup_root", "kraken_startup_receipts",
                  "kraken_startup_evidence_binding", "kraken_canonical_startup_factory",
                  "kraken_native_four_source_binding", "kraken_ledger_evidence",
@@ -36,6 +39,20 @@ def _protected_probe() -> str:
 
 class ProtectedRootContainerStartupTests(container.RenderContainerStartupTests):
     """Run real source patchers, then inspect packaged caller order, never trade."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Require Docker to exclude synthetic protected-file names at every depth."""
+        with TemporaryDirectory(prefix="protected-context-", dir=container.ROOT) as directory:
+            for relative in (
+                ".render-kraken-startup-root.py",
+                "nested/.render-kraken-startup-binding.json",
+                "nested/deeper/.render-ledger-bootstrap.py",
+            ):
+                canary = Path(directory) / relative
+                canary.parent.mkdir(parents=True, exist_ok=True)
+                canary.write_text("OFFLINE_BUILD_EXCLUSION_CANARY\n", encoding="utf-8")
+            super().setUpClass()
 
     def _assert_startup(self, entrypoint: str) -> None:
         with patch.object(container, "CONTAINER_PROBE", _protected_probe()):
