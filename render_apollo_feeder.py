@@ -18,6 +18,7 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from render_apollo_transport import open_apollo_request as _open_apollo
 from render_lead_intake import record_lead
 from render_outreach_autodial import _VALID_US_JURISDICTIONS, enqueue_candidate
 from render_outreach_routes import _E164_RE, _send_json, _service_authorized
@@ -177,9 +178,10 @@ def _apollo_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=20.0) as response:
+        with _open_apollo(request, timeout=20.0) as response:
             raw = response.read()
     except urllib.error.HTTPError as exc:
+        exc.close()
         raise RuntimeError(f"Apollo API HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise RuntimeError("Apollo API unavailable") from exc
@@ -655,7 +657,7 @@ def _ensure_recipient_fields() -> None:
                      "content-type": "application/json"},
             method=method,
         )
-        with urllib.request.urlopen(req, timeout=20.0) as response:
+        with _open_apollo(req, timeout=20.0) as response:
             result = json.loads(response.read().decode("utf-8"))
         if not isinstance(result, dict):
             raise ValueError("unexpected_field_response")
@@ -710,6 +712,8 @@ def _ensure_recipient_fields() -> None:
             os.environ[env_name] = field_id
             print(f"APOLLO_FIELD_MIGRATION state={action} field={env_name} id={field_id}", flush=True)
     except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()
         print(
             f"APOLLO_FIELD_MIGRATION state=blocked reason={type(exc).__name__} "
             "contacts_unchanged=true fail_closed=true",

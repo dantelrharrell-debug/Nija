@@ -341,7 +341,6 @@ def collect_history(
                 output[field] = read_cursor_endpoint(endpoint, field)
                 continue
             records: dict[str, Any] = {}
-            expected: int | None = None
             for index in range(max_pages):
                 params = {"ofs": index * PAGE_SIZE, **_history_read_options(endpoint, include_ledger_links)}
                 if history_window:
@@ -360,18 +359,6 @@ def collect_history(
                     raise IncompleteHistory(f"{endpoint}: invalid count")
                 if len(batch) > PAGE_SIZE:
                     raise IncompleteHistory(f"{endpoint}: oversized page")
-                if expected is None:
-                    expected = count
-                    # Reject an insufficient operator budget before exhausting
-                    # the shared, rate-limited private history API allowance.
-                    if expected > max_pages * PAGE_SIZE:
-                        raise IncompleteHistory(
-                            f"{endpoint}: page limit before all records",
-                            required_pages=(expected + PAGE_SIZE - 1) // PAGE_SIZE,
-                            requested_pages=max_pages,
-                        )
-                elif count != expected:
-                    raise IncompleteHistory(f"{endpoint}: count changed during pagination")
                 for identifier, row in batch.items():
                     if not isinstance(identifier, str) or not identifier or not isinstance(row, Mapping):
                         raise IncompleteHistory(f"{endpoint}: invalid record")
@@ -389,14 +376,15 @@ def collect_history(
                         )
                     except (TypeError, ValueError) as exc:
                         raise IncompleteHistory(f"{endpoint}: non-JSON record") from exc
-                if len(records) >= expected:
+                # Kraken's count is not the total matching history. Offset
+                # pagination ends only at a short page (the default is 50 for
+                # all three endpoints). A full final page still requires a
+                # terminal read within the explicit budget. Never infer a
+                # total or a sufficient page budget from count.
+                if len(batch) < PAGE_SIZE:
                     break
-                if not batch:
-                    raise IncompleteHistory(f"{endpoint}: incomplete empty page")
             else:
                 raise IncompleteHistory(f"{endpoint}: page limit before all records")
-            if len(records) != expected:
-                raise IncompleteHistory(f"{endpoint}: expected count mismatch")
             output[field] = records
         return output
 

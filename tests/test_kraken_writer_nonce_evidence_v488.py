@@ -96,6 +96,8 @@ class TestWriterNonceEvidence(unittest.TestCase):
 
         self.process_runtime._client = types.SimpleNamespace(get=get, pttl=pttl)
         patches = (
+            # Match build()'s fixed wall clock unless a timing case overrides it.
+            patch("bot.kraken_writer_nonce_evidence_v488.time.monotonic", return_value=1000.0),
             patch.object(process_source, "_runtime", side_effect=lambda: (self.process_runtime, "")),
             patch("bot.writer_authority_generation_convergence_v57_patch._v45_module",
                   return_value=process_source),
@@ -240,6 +242,49 @@ class TestWriterNonceEvidence(unittest.TestCase):
                 "bot.kraken_writer_nonce_evidence_v488.time.monotonic", side_effect=[1000.0, 1008.0]):
             with self.assertRaises(KrakenWriterEvidenceDenied):
                 build(Broker())["writer_lease"]()
+
+    def test_partial_read_consumes_the_larger_clock_elapsed_time(self):
+        for limiting_lease in ("nonce", "process"):
+            for field in IDS:
+                for wall_elapsed, monotonic_elapsed, expected_expiry in (
+                        (0.0, 6.0, 1001.0), (1.0, 6.0, 1002.0),
+                        (6.0, 1.0, 1007.0), (6.0, 6.0, 1007.0), (1.0, 6.875, 1001.125)):
+                    with self.subTest(limiting_lease=limiting_lease, field=field,
+                                      wall_elapsed=wall_elapsed, monotonic_elapsed=monotonic_elapsed):
+                        broker = Broker()
+                        self.process_ttl = 25000
+                        if limiting_lease == "nonce":
+                            self.lease_statuses(broker, [7000, 25000])
+                        else:
+                            lifetimes = iter([7000, 25000])
+                            self.process_runtime._client.pttl = lambda _key: next(lifetimes)
+                        wall_ticks = iter([1000.0, 1000.0 + wall_elapsed])
+                        with patch("bot.execution_authority_context.assert_distributed_writer_authority"), patch(
+                                "bot.kraken_writer_nonce_evidence_v488.time.monotonic",
+                                side_effect=[100.0, 100.0 + monotonic_elapsed]):
+                            row = build(broker, clock=lambda: next(wall_ticks))[field]()
+                        self.assertEqual(row["observed_at_epoch"], 1000.0)
+                        self.assertEqual(row["expires_at_epoch"], expected_expiry)
+                        cert = evaluate_pretrade_certificate(
+                            {field: row}, account=SCOPE,
+                            trusted_provider_ids={name: IDS.get(name, "approved-" + name) for name in REQUIRED},
+                            now_epoch=expected_expiry,
+                        )
+                        self.assertEqual(cert["failure_reasons"][field], "observation_expired")
+
+    def test_exactly_consumed_or_unrepresentable_lease_remainder_is_denied(self):
+        for field in IDS:
+            for started, wall_elapsed, monotonic_elapsed in (
+                    (1000.0, 0.0, 7.0), (1000.0, 7.0, 1.0), (1_800_000_000.0, 0.0, 6.99999999)):
+                with self.subTest(field=field, started=started, wall_elapsed=wall_elapsed,
+                                  monotonic_elapsed=monotonic_elapsed):
+                    self.process_ttl = 7000
+                    wall_ticks = iter([started, started + wall_elapsed])
+                    with patch("bot.execution_authority_context.assert_distributed_writer_authority"), patch(
+                            "bot.kraken_writer_nonce_evidence_v488.time.monotonic",
+                            side_effect=[100.0, 100.0 + monotonic_elapsed]):
+                        with self.assertRaisesRegex(KrakenWriterEvidenceDenied, "writer_lease_expired_during_read"):
+                            build(Broker(), clock=lambda: next(wall_ticks))[field]()
 
     def test_monotonic_clock_regression_denied(self):
         with patch("bot.execution_authority_context.assert_distributed_writer_authority"), patch(

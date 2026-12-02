@@ -132,6 +132,7 @@ class TestKrakenCollectorCompositionV487(TestCase):
             patch(
                 "bot.execution_authority_context.assert_distributed_writer_authority"
             ),
+            patch("bot.kraken_writer_nonce_evidence_v488.time.monotonic", return_value=1000.0),
             patch.object(process_source, "_runtime", return_value=(process_runtime, "")),
             patch("bot.writer_authority_generation_convergence_v57_patch._v45_module",
                   return_value=process_source),

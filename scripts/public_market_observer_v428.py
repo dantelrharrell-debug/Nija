@@ -14,8 +14,9 @@ import re
 import threading
 import time
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import HTTPErrorProcessor, Request, build_opener
 
 MARKER = "20261008-public-market-observer-v428"
 VENUES = ("kraken", "coinbase", "okx")
@@ -28,6 +29,18 @@ _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9._-]{1,39}$")
 _QUOTES = frozenset({"USD", "USDT", "USDC"})
 _MAX_PAYLOAD_BYTES = 5_000_000
 _COVERAGE_TTL_SECONDS = 86400.0
+
+
+class _NoRedirectHTTPErrorProcessor(HTTPErrorProcessor):
+    """Reject every redirect before urllib can read it or dispatch another GET."""
+
+    def http_response(self, request: Request, response: Any) -> Any:
+        if 300 <= response.code < 400:
+            response.close()
+            raise ValueError("public_market_redirect_not_allowed")
+        return super().http_response(request, response)
+
+    https_response = http_response
 
 
 def _positive(value: Any) -> float:
@@ -59,8 +72,13 @@ def _http_json(url: str, timeout: float = 4.0) -> Any:
         headers={"Accept": "application/json", "User-Agent": "NIJA-PublicMarketObserver/1.0"},
         method="GET",
     )
-    with urlopen(request, timeout=min(5.0, max(1.0, timeout))) as response:
-        payload = response.read(_MAX_PAYLOAD_BYTES + 1)
+    opener = build_opener(_NoRedirectHTTPErrorProcessor())
+    try:
+        with opener.open(request, timeout=min(5.0, max(1.0, timeout))) as response:
+            payload = response.read(_MAX_PAYLOAD_BYTES + 1)
+    except HTTPError as exc:
+        exc.close()
+        raise
     if len(payload) > _MAX_PAYLOAD_BYTES:
         raise ValueError("public_market_payload_too_large")
     return json.loads(payload.decode("utf-8"))

@@ -204,7 +204,7 @@ def test_failed_collection_records_safe_reason_and_keeps_claim(root, caplog, sce
     assert (root / (ID + ".claimed.json")).exists()
     assert "sensitive-canary" not in raw + caplog.text
     assert "KRAKEN_HISTORY_COLLECTION_FAILED" in caplog.text
-    assert len(calls) == {"api": 1, "count": 2, "pages": 2}[scenario]
+    assert len(calls) == {"api": 1, "count": 2, "pages": 3}[scenario]
     assert not run(root, [broker])
 
 
@@ -282,7 +282,7 @@ def test_explicit_eleven_page_history_request_retains_fail_closed_authority(root
     assert not run(root, [broker])
 
 
-def test_history_count_exceeding_explicit_budget_stops_on_first_page(root):
+def test_full_history_pages_exhaust_budget_without_inventing_required_total(root):
     request(root, max_pages=11)
     broker = Broker()
     calls = []
@@ -294,8 +294,12 @@ def test_history_count_exceeding_explicit_budget_stops_on_first_page(root):
             return {"error": [], "result": {"open": {}}}
         if endpoint == "Balance":
             return {"error": [], "result": {"ZUSD": "100"}}
-        assert endpoint == "TradesHistory" and params == {"ofs": 0, "consolidate_taker": False, "ledgers": True}
-        return {"error": [], "result": {"count": 551, "trades": {"first": {"vol": "1"}}}}
+        assert endpoint == "TradesHistory"
+        offset = params["ofs"]
+        assert params == {"ofs": offset, "consolidate_taker": False, "ledgers": True}
+        return {"error": [], "result": {
+            "count": 50, "trades": {str(i): {"vol": "1"} for i in range(offset, offset + 50)},
+        }}
 
     broker._kraken_private_call = read
     assert run(root, [broker])
@@ -303,15 +307,15 @@ def test_history_count_exceeding_explicit_budget_stops_on_first_page(root):
     assert result["collection_succeeded"] is False
     assert result["error_code"] == "page_limit"
     assert result["error_endpoint"] == "TradesHistory"
-    assert result["required_pages"] == 12
-    assert result["requested_pages"] == 11
+    assert "required_pages" not in result
+    assert "requested_pages" not in result
     assert result["trading_authorized"] is False
-    assert calls == ["Balance", "TradesHistory"]
+    assert calls == ["Balance"] + ["TradesHistory"] * 11
     assert (root / (ID + ".claimed.json")).exists()
     assert not run(root, [broker])
 
 
-def test_closed_orders_page_budget_reported_only_in_private_receipt(root, caplog):
+def test_closed_orders_budget_failure_keeps_rows_and_inferred_totals_out_of_logs(root, caplog):
     request(root, max_pages=11)
     broker = Broker()
     calls = []
@@ -324,8 +328,12 @@ def test_closed_orders_page_budget_reported_only_in_private_receipt(root, caplog
         field = {"TradesHistory": "trades", "ClosedOrders": "closed"}[endpoint]
         if endpoint == "TradesHistory":
             return {"error": [], "result": {"count": 0, field: {}}}
-        assert endpoint == "ClosedOrders" and params == {"ofs": 0, "trades": True, "consolidate_taker": False}
-        return {"error": [], "result": {"count": 552, field: {"order-id": {"vol": "1"}}}}
+        assert endpoint == "ClosedOrders"
+        offset = params["ofs"]
+        assert params == {"ofs": offset, "trades": True, "consolidate_taker": False}
+        return {"error": [], "result": {
+            "count": 50, field: {f"order-id-{i}": {"vol": "1"} for i in range(offset, offset + 50)},
+        }}
 
     broker._kraken_private_call = read
     with caplog.at_level("WARNING"):
@@ -335,15 +343,16 @@ def test_closed_orders_page_budget_reported_only_in_private_receipt(root, caplog
     assert result["collection_succeeded"] is False
     assert result["error_code"] == "page_limit"
     assert result["error_endpoint"] == "ClosedOrders"
-    assert result["requested_pages"] == 11
-    assert result["required_pages"] == 12
+    assert "requested_pages" not in result
+    assert "required_pages" not in result
     assert result["trading_authorized"] is False
-    assert "552" not in caplog.text
+    assert "required_pages" not in caplog.text
+    assert "requested_pages" not in caplog.text
     assert "order-id" not in caplog.text
     assert calls == [
         ("Balance", {}), ("TradesHistory", {"ofs": 0, "consolidate_taker": False, "ledgers": True}),
-        ("ClosedOrders", {"ofs": 0, "trades": True, "consolidate_taker": False}),
-    ]
+    ] + [("ClosedOrders", {"ofs": offset, "trades": True, "consolidate_taker": False})
+         for offset in range(0, 550, 50)]
     assert (root / (ID + ".claimed.json")).exists()
     assert not run(root, [broker])
 
