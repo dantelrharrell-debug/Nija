@@ -83,7 +83,11 @@ def summarize(events: Iterable[Mapping[str, object]]) -> dict:
 
         source = str(e.get("source") or "")
         scope = source if kind in {"revenue", "refund"} else ""
-        if kind in {"revenue", "refund"} and e.get("livemode") is False:
+        # Keep provider-native test markers out of both totals and deduplication.
+        # An explicit false marker does not replace verified settlement evidence.
+        if kind in {"revenue", "refund"} and (
+            e.get("livemode") is False or ("test" in e and e["test"] is not False)
+        ):
             rejected += 1
             continue
         product_stream = e.get("product_stream")

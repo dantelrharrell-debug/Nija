@@ -18,6 +18,25 @@ class RevenueAttributionTests(unittest.TestCase):
         self.assertEqual(data["revenue_per_visitor_usd"], "40.00")
         self.assertEqual(data["rejected_events"], 1)
 
+    def test_shopify_style_test_marker_cannot_count_or_poison_live_payment(self):
+        live = {"type": "revenue", "event_id": "settled-sale", "verified": True,
+                "source": "stripe", "test": False, "amount_usd": "12.00",
+                "canonical_transaction_id": "settled-order"}
+        test_sale = dict(live, source="shopify", event_id="test-sale", test=True, amount_usd="99.00")
+        test_refund = dict(live, source="shopify", event_id="test-refund", type="refund", test=True,
+                           amount_usd="4.00")
+        malformed = dict(live, source="shopify", event_id="invalid-test-marker", test=None)
+        unverified = dict(live, event_id="unverified", canonical_transaction_id="unverified",
+                          verified=False)
+        for events in ([live, test_sale, test_refund, malformed, unverified],
+                       [test_sale, test_refund, malformed, unverified, live]):
+            with self.subTest(events=events):
+                data = summarize(events)
+                self.assertEqual(data["gross_verified_revenue_usd"], "12.00")
+                self.assertEqual(data["verified_refunds_usd"], "0.00")
+                self.assertEqual(data["conflicting_events"], 0)
+                self.assertEqual(data["rejected_events"], 4)
+
     def test_lead_reference_does_not_create_a_measured_visitor(self):
         data = summarize([
             {"type": "qualified_lead", "event_id": "l1", "lead_id": "lead-1",
