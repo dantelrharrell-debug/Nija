@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from scripts import nija_offhost_ledger_evidence_report_v448 as reporter
 
 
@@ -20,7 +22,11 @@ def test_failed_verification_remains_fail_closed(capsys):
 
 
 def test_success_never_certifies_custody_or_trading(capsys):
-    with patch.object(reporter, "verify_snapshot", return_value={"sqlite_tables": {"trade_ledger": 3}}) as mock:
+    with patch.object(reporter, "verify_snapshot", return_value={
+        "sqlite_tables": {"trade_ledger": 3},
+        "expected_archive_sha256_matched": True,
+        "isolated_restore_test_verified": True,
+    }) as mock:
         status = reporter.main(["--archive", "/offline/archive.tar.gz",
                                 "--expected-sha256", "a" * 64])
     output = json.loads(capsys.readouterr().out)
@@ -31,6 +37,24 @@ def test_success_never_certifies_custody_or_trading(capsys):
     assert output["backup_restore_verified"] is False
     assert output["off_host_custody_independently_established"] is False
     assert output["historical_reconciliation_verified"] is False
+    assert output["production_readiness_changed"] is False
+
+
+@pytest.mark.parametrize("proof", [
+    {},
+    {"expected_archive_sha256_matched": True},
+    {"isolated_restore_test_verified": True},
+    {"expected_archive_sha256_matched": True, "isolated_restore_test_verified": "true"},
+    {"expected_archive_sha256_matched": 1, "isolated_restore_test_verified": True},
+])
+def test_incomplete_or_non_boolean_restore_proof_is_rejected(capsys, proof):
+    with patch.object(reporter, "verify_snapshot", return_value=proof):
+        status = reporter.main(["--archive", "/offline/archive.tar.gz",
+                                "--expected-sha256", "a" * 64])
+    output = json.loads(capsys.readouterr().out)
+    assert status == 1
+    assert output["verification"] == "failed"
+    assert output["backup_restore_verified"] is False
     assert output["production_readiness_changed"] is False
 
 
