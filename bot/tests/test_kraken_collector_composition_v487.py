@@ -93,6 +93,15 @@ class TestKrakenCollectorCompositionV487(TestCase):
         independent = {
             field: (lambda: {"provider": field}) for field in composition.OTHER_FIELDS
         }
+        process_proof = {
+            "runtime": object(), "client": object(), "generation": 5,
+            "token": "offline-fence", "lock_key": "offline:writer-lock",
+            "lock_value": "offline:owner", "generation_key": "offline:generation",
+            "pttl_ms": 15000,
+        }
+        process_source = types.SimpleNamespace(
+            _prove_process_writer=lambda: (process_proof, ""),
+        )
 
         with (
             patch.object(
@@ -105,6 +114,10 @@ class TestKrakenCollectorCompositionV487(TestCase):
             ),
             patch(
                 "bot.execution_authority_context.assert_distributed_writer_authority"
+            ),
+            patch(
+                "bot.writer_authority_generation_convergence_v57_patch._v45_module",
+                return_value=process_source,
             ),
         ):
             providers = composition.compose_reviewed_kraken_providers(
@@ -128,6 +141,8 @@ class TestKrakenCollectorCompositionV487(TestCase):
         self.assertTrue(nonce_observation["read_only"])
         self.assertFalse(writer_observation["authorizes_orders"])
         self.assertFalse(nonce_observation["authorizes_orders"])
+        self.assertEqual(writer_observation["expires_at_epoch"], 1015.0)
+        self.assertEqual(nonce_observation["expires_at_epoch"], 1015.0)
 
     def test_composes_all_fields_with_existing_writer_nonce_providers(self) -> None:
         broker = type("Broker", (), {"_kraken_private_call": lambda *args, **kwargs: None})()
