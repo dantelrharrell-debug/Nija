@@ -58,7 +58,7 @@ def test_incomplete_or_non_boolean_restore_proof_is_rejected(capsys, proof):
     assert output["production_readiness_changed"] is False
 
 
-# The following four unittest cases live in an existing unittest-discovered
+# These cases live in an existing unittest-discovered
 # module to preserve NIJA's stable, 25-file CI partition grouping.
 import hashlib
 import os
@@ -93,6 +93,7 @@ MANIFESTS = (
     "VERIFIERS_SHA256SUMS",
 )
 HISTORICAL_DEPLOY = "f7ffa0692c8c00466a8a58587aa186a63b74687b"
+VERIFIED_RENDER_DEPLOY = "37ec05484334dee23baa3b3b689d9bcf8cecf1fa"
 OTHER_DEPLOY = "12a9b0b2bfbfa559dc77553a0a98c09e3f82be64"
 
 
@@ -146,11 +147,14 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         _manifest(
             self.capture, MANIFESTS[2], tuple("verifiers/" + n for n in VERIFIERS)
         )
+        self.seal = self.capture_seal()
+
+    def capture_seal(self) -> str:
         seal_lines = "".join(
             f"{hashlib.sha256((self.capture / name).read_bytes()).hexdigest()}  {name}\n"
             for name in MANIFESTS
         )
-        self.seal = hashlib.sha256(seal_lines.encode("ascii")).hexdigest()
+        return hashlib.sha256(seal_lines.encode("ascii")).hexdigest()
 
     def run_verifier(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
@@ -169,6 +173,23 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         self.assertIn("OFF_HOST_ARCHIVE_AND_RECEIPT_HASHES=PASS", result.stdout)
         self.assertIn("OFF_HOST_PINNED_VERIFIERS=PASS", result.stdout)
         self.assertNotIn("OFF_HOST_RESTORE_AND_ARCHIVE_VERIFICATION=PASS", result.stdout)
+
+    def test_reused_verifier_bytes_are_bound_to_exact_render_commit(self) -> None:
+        context = self.capture / EVIDENCE[0]
+        report = json.loads(context.read_text(encoding="utf-8"))
+        for deploy in (VERIFIED_RENDER_DEPLOY, OTHER_DEPLOY):
+            with self.subTest(deploy=deploy):
+                report["source_deployed_sha"] = deploy
+                context.write_text(json.dumps(report), encoding="utf-8")
+                _manifest(self.capture, MANIFESTS[1], EVIDENCE)
+                self.seal = self.capture_seal()
+                result = self.run_verifier(deploy)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("OFF_HOST_RESTORE_AND_ARCHIVE_VERIFICATION=PASS", result.stdout)
+                if deploy == VERIFIED_RENDER_DEPLOY:
+                    self.assertIn("OFF_HOST_PINNED_VERIFIERS=PASS", result.stdout)
+                else:
+                    self.assertIn("STOP: unreviewed verifier source code", result.stderr)
 
     def test_mismatched_deploy_sha_is_denied_even_with_valid_manifests(self) -> None:
         result = self.run_verifier(OTHER_DEPLOY)
