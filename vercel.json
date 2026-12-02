@@ -1,0 +1,67 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": { "preview/ni-vercel-services-20261202": false, "feature/ni-vercel-services-20261202": false }
+  },
+  "services": {
+    "preview-api": {
+      "root": "vercel_services/api",
+      "framework": "fastapi",
+      "entrypoint": "app:app"
+    },
+    "preview-game": {
+      "root": "vercel_services/game",
+      "framework": "flask",
+      "entrypoint": "app:app"
+    },
+    "revenue": {
+      "root": "vercel_services/revenue",
+      "framework": "flask",
+      "entrypoint": "app:app",
+      "rewrites": [
+        { "source": "/preview-revenue", "destination": "/" },
+        { "source": "/preview-revenue/healthz", "destination": "/healthz" }
+      ]
+    },
+    "trading-iq": {
+      "root": "web/trading-challenge/v515",
+      "framework": "vite",
+      "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+      "buildCommand": "VITE_TIQ72_TEST_RETURN_ENABLED=false npm run build",
+      "outputDirectory": "dist",
+      "rewrites": [
+        { "source": "/trading-iq-challenge", "destination": "/index.html" },
+        { "source": "/trading-iq-challenge/payment-return", "destination": "/index.html" }
+      ]
+    }
+  },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/trading-iq-challenge/:path*",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" }
+      ]
+    }
+  ],
+  "redirects": [
+    { "source": "/", "destination": "/trading-iq-challenge", "permanent": false },
+    { "source": "/academy/:path*", "destination": "https://nijaaitrading.com/academy/:path*", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/preview-api/:path*", "destination": { "service": "preview-api" } },
+    { "source": "/preview-game/:path*", "destination": { "service": "preview-game" } },
+    { "source": "/preview-revenue/:path*", "destination": { "service": "revenue" } },
+    { "source": "/api/treasury", "destination": { "service": "revenue" } },
+    { "source": "/api/:path*", "destination": { "service": "preview-api" } },
+    { "source": "/(.*)", "destination": { "service": "trading-iq" } }
+  ]
+}
