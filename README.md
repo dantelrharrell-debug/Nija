@@ -22,6 +22,21 @@
 
 The next acceptance steps remain verified backup custody and isolated restore, genuine history reconciliation, protected collector startup and fresh authenticated observations, exact-artifact security clearance and applicable activation authorization. No new runtime inspection was performed for this documentation checkpoint.
 
+### December 1 late-evening engineering checkpoint (9:43 PM Pacific)
+
+| Merged change | Evidence and scope |
+| --- | --- |
+| [#4352](https://github.com/dantelrharrell-debug/Nija/pull/4352) | Consistent read-only SQLite transaction for pending-close intake; nine focused tests reported passing. |
+| [#4353](https://github.com/dantelrharrell-debug/Nija/pull/4353) | Explicit ledger references in bounded Kraken fill readback; 30 recovery/wire tests reported passing, no new live exchange request. |
+| [#4354](https://github.com/dantelrharrell-debug/Nija/pull/4354) | GuardDog report must be a bounded regular file with stable metadata; 43 focused checks reported passing. Scanner thresholds unchanged. |
+| [#4356](https://github.com/dantelrharrell-debug/Nija/pull/4356) | Bind writer/nonce evidence to remaining lease lifetimes, retain companion descriptors through validation, classify timeout causes and evaluate runtime image candidates. No new authority acquisition or nonce issuance. |
+| [#4357](https://github.com/dantelrharrell-debug/Nija/pull/4357) | Distinguish journal inclusion from Kraken-scope restore verification and sync the destination directory; 73 focused backup/restore tests reported passing on the follow-up. |
+| [#4358](https://github.com/dantelrharrell-debug/Nija/pull/4358) | Require terminal pagination evidence within existing budget, correct monotonic writer expiry, add isolated runtime comparison and reject redirects in market/Apollo transports. Production Dockerfiles and activation controls unchanged. |
+| [#4359](https://github.com/dantelrharrell-debug/Nija/pull/4359) | Generate ephemeral EC test keys and install the existing pinned cryptography dependency in the isolated regression job; 19 credential-template tests passed locally. Two source-integrity failures remained in the full local secret-regression suite; exact-source review is required. |
+| [#4360](https://github.com/dantelrharrell-debug/Nija/pull/4360) | Restore fixtures use exact historical verifier bytes; 86 targeted cases reported passing locally, including corrupt archive denial. |
+
+These are merged repository changes, not proof of deployment or full hosted security clearance. Verify target branches and exact release artifacts. The last documented production recovery remains uncertified; retain fail-closed admission until authenticated collector installation, 13/13 fresh observations, broker/ledger reconciliation, independently verified backup custody and restore, and mandatory security gates are established. No fresh Render inspection or broker request was performed for this README checkpoint.
+
 Maintain fail-closed order admission, single-writer and nonce fencing, protective exits, risk limits and kill switches. No new production inspection, deployment, broker order, payment activation, credential change or private-data publication is part of this README update.
 
 ---
