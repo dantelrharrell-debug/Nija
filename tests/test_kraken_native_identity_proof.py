@@ -316,7 +316,7 @@ def test_snake_case_never_weakens_existing_checks(case):
     elif case == "expired":
         row["valid_until"] = "1"
     elif case == "wrong_key":
-        row["api_key"] = "different-offline-identifier"
+        row["api_key"] = PUBLIC + "-different"
     elif case == "restricted_query":
         row["query_from"] = "1"
     broker, _ = rig(row=row)
