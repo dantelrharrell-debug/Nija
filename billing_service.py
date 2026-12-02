@@ -694,6 +694,9 @@ def create_app(store: Optional[BillingServiceStore] = None) -> Flask:
     def create_checkout():
         try:
             identity = _identity_from_request()
+            # Stripe Checkout would start this trial before a verified fill.
+            if identity.offer_code == FOUNDING_BETA_OFFER:
+                return jsonify({"error": "founding_checkout_unavailable"}), 409
             offer = _offer_config(identity.offer_code)
             stripe = _stripe_module()
         except BillingContractViolation as exc:
