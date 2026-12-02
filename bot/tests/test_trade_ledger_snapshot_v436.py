@@ -386,6 +386,33 @@ def test_strict_backup_requires_a_complete_broker_order_uniqueness_constraint(
         assert not list((tmp_path / "strict").glob("*.tar.gz"))
 
 
+@pytest.mark.parametrize("with_orphan", [False, True])
+def test_strict_backup_requires_resolution_foreign_key(tmp_path, monkeypatch, with_orphan):
+    from contextlib import closing
+
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    canonical = tmp_path / "canonical.db"
+    journal = tmp_path / "journal.db"
+    _ledger(source)
+    initialize_journal(canonical, "platform:kraken")
+    with closing(sqlite3.connect(canonical)) as db:
+        schema = "\n".join(db.iterdump()).replace(" REFERENCES submission(intent_id)", "")
+    with closing(sqlite3.connect(journal)) as db, db:
+        db.executescript(schema)
+        if with_orphan:
+            db.execute("INSERT INTO submission_resolution VALUES (?, ?, ?, ?, ?)",
+                       ("unreserved-intent", 1, "closed", "a" * 64, "b" * 64))
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal))
+    report = snapshot.create_snapshot(source, tmp_path / "generic")
+    with pytest.raises(ValueError, match="resolution foreign key"):
+        journal_backup.restore(Path(report["archive"]), expected_sha256=report["sha256"])
+    with pytest.raises(ValueError, match="resolution foreign key"):
+        journal_backup.capture(source, tmp_path / "strict")
+    assert not list((tmp_path / "strict").glob("*.tar.gz"))
+
+
 def test_journal_required_for_strict_capture_and_restore(tmp_path, monkeypatch):
     source = tmp_path / "live.db"
     _ledger(source)

@@ -61,6 +61,15 @@ def _verify_account_journal(archive: Path, *, expected_sha256: str, exercise_res
                    LIMIT 1"""
             ).fetchone() is None:
                 raise ValueError("submission journal is missing a complete broker order uniqueness constraint")
+            if db.execute(
+                """SELECT 1 FROM pragma_foreign_key_list('submission_resolution') AS fk
+                   WHERE fk."table" = 'submission' AND fk."from" = 'intent_id'
+                     AND fk."to" = 'intent_id'
+                     AND (SELECT count(*) FROM pragma_foreign_key_list('submission_resolution')
+                          WHERE id = fk.id) = 1
+                   LIMIT 1"""
+            ).fetchone() is None:
+                raise ValueError("submission journal is missing the resolution foreign key")
             if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise ValueError("submission journal contains invalid references")
             # A structurally valid backup must also satisfy the runtime journal's
