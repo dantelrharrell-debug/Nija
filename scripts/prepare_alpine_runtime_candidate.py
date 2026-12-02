@@ -114,6 +114,17 @@ _BUILD_SETUP = """\
 # Native build tools and compilers exist only in this intermediate stage.
 FROM ${PYTHON_BASE} AS alpine-dependencies
 """ + _apk_setup("build-base linux-headers cargo=1.96.1-r0 libffi-dev openssl-dev pkgconf libpq-dev=18.7-r0", "build") + """\
+# The base's bundled pip can predate --build-constraint. Authenticate the
+# supported installer before any isolated build constraint is consumed.
+COPY --from=nija-candidate-support /alpine_runtime_candidate_checks.py /opt/alpine_runtime_candidate_checks.py
+RUN printf '%s\\n' \\
+      'pip @ https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl --hash=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13' \\
+      > /opt/nija-pip-bootstrap-requirements.txt && \\
+    python -m pip install --disable-pip-version-check --no-cache-dir --no-deps \\
+      --only-binary=:all: --require-hashes --report /opt/nija-pip-bootstrap.json \\
+      -r /opt/nija-pip-bootstrap-requirements.txt && \\
+    python -I -S /opt/alpine_runtime_candidate_checks.py pip-bootstrap \\
+      > /opt/nija-pip-bootstrap-verification.json
 RUN python -m venv /opt/nija-build-tools && \\
     printf '%s\\n' \\
       'cmake==3.31.10 --hash=sha256:678fc23db37cc69f01e18eb28790450ecc9401fd2fcd43364cc18f92330c12c2' \\
@@ -133,7 +144,6 @@ ENV OPENSSL_DIR=/usr OPENSSL_NO_VENDOR=1 OPENSSL_STATIC=0
 ENV MATURIN_NO_INSTALL_RUST=1 MATURIN_PEP517_ARGS="--compatibility linux"
 WORKDIR /app
 COPY requirements.txt .
-COPY --from=nija-candidate-support /alpine_runtime_candidate_checks.py /opt/alpine_runtime_candidate_checks.py
 RUN python -I -S /opt/alpine_runtime_candidate_checks.py xgboost-source \\
       --output /opt/nija-xgboost-backport && \\
     c++ --version > /opt/nija-xgboost-backport/compiler-version.txt && \\
@@ -179,6 +189,9 @@ COPY --from=alpine-dependencies /usr/local/lib/python3.11/site-packages /usr/loc
 COPY --from=alpine-dependencies /usr/local/bin /usr/local/bin
 COPY --from=alpine-dependencies /opt/alpine_runtime_candidate_checks.py /app/scripts/alpine_runtime_candidate_checks.py
 COPY --from=alpine-dependencies /opt/nija-pip-install.json /opt/nija-pip-install.json
+COPY --from=alpine-dependencies /opt/nija-pip-bootstrap.json /opt/nija-pip-bootstrap.json
+COPY --from=alpine-dependencies /opt/nija-pip-bootstrap-requirements.txt /opt/nija-pip-bootstrap-requirements.txt
+COPY --from=alpine-dependencies /opt/nija-pip-bootstrap-verification.json /opt/nija-pip-bootstrap-verification.json
 COPY --from=alpine-dependencies /opt/nija-build-tools-install.json /opt/nija-build-tools-install.json
 COPY --from=alpine-dependencies /opt/nija-build-apk-installed.txt /opt/nija-build-apk-installed.txt
 COPY --from=alpine-dependencies /opt/nija-source-build-verification.json /opt/nija-source-build-verification.json
@@ -302,6 +315,7 @@ def main() -> None:
         "cryptography_candidate": "Unchanged 50.0.0 source built against signed system OpenSSL; actual linkage must pass.",
         "psycopg_candidate": "Unchanged 2.9.9 source built against signed libpq 18.7-r0 and its system OpenSSL.",
         "xgboost_candidate": "2.0.3 with the upstream mmap portability call backport; original and derived hashes retained.",
+        "installer_candidate": "Original hash-pinned pip 26.3 bootstrapped before build constraints; retained in inventory.",
         "package_signer_scope": "Ephemeral CI build-origin key; not independent source review or vendor certification.",
         "known_unresolved_evidence": "Full actual-image compatibility, vulnerability and independent release gates remain enforced.",
     }, indent=2) + "\n", encoding="utf-8")

@@ -59,6 +59,9 @@ BUILD_ARCHIVES = {
                   "https://files.pythonhosted.org/packages/a0/e3/59cd50310fc9b59512193629e1984c1f95e5c8ae6e5d8c69532ccc65a7fe/pycparser-2.23-py3-none-any.whl"),
 }
 SQLITE_SOURCE_ID = "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
+PIP_VERSION = "26.3"
+PIP_SHA256 = "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
+PIP_URL = "https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl"
 XGBOOST_DIRECTORY = Path("/opt/nija-xgboost-backport")
 XGBOOST_MEMBER = "xgboost-2.0.3/cpp_src/src/common/io.cc"
 XGBOOST_ORIGINAL_MEMBER_SHA256 = "22f56516c3a69a417b5308022a5ef031944065b20691193dbe8abc2cbbb4790f"
@@ -247,6 +250,33 @@ def verify_pins(requirements: Path) -> dict[str, str]:
     return installed
 
 
+def verify_pip_bootstrap(report: dict, requirements: str, installed_version: str) -> dict[str, str]:
+    """Bind the active installer to the original wheel checked before execution."""
+    rows = report.get("install")
+    _require(isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict),
+             "pip bootstrap installation report is missing or ambiguous")
+    row = rows[0]
+    metadata, download = row.get("metadata", {}), row.get("download_info", {})
+    _require(metadata.get("name") == "pip" and metadata.get("version") == PIP_VERSION
+             and installed_version == PIP_VERSION, "pip bootstrap version differs from its reviewed pin")
+    _require(download.get("url") == PIP_URL and
+             download.get("archive_info", {}).get("hashes", {}).get("sha256") == PIP_SHA256,
+             "pip bootstrap archive URL or checksum changed")
+    _require(requirements == "pip @ " + PIP_URL + " --hash=sha256:" + PIP_SHA256 + "\n",
+             "pip bootstrap pre-execution hash requirement changed")
+    return {"version": PIP_VERSION, "url": PIP_URL, "sha256": PIP_SHA256}
+
+
+def installed_pip_bootstrap() -> dict[str, str]:
+    """Check the actual canonical interpreter and retained acquisition evidence."""
+    _site_packages()
+    return verify_pip_bootstrap(
+        json.loads(Path("/opt/nija-pip-bootstrap.json").read_text()),
+        Path("/opt/nija-pip-bootstrap-requirements.txt").read_text(),
+        importlib.metadata.version("pip"),
+    )
+
+
 def write_source_constraints(output: Path, xgboost_directory: Path = XGBOOST_DIRECTORY) -> None:
     """Make pip verify known source bytes before running any source build code."""
     _require(set(SOURCE_ARCHIVES) == set(SOURCE_URLS), "source URL coverage is incomplete")
@@ -333,6 +363,7 @@ def verify_build() -> None:
     psycopg_extension = psycopg_library()
     result = {
         "runtime_pins": verify_pins(requirements),
+        "pip_installer": installed_pip_bootstrap(),
         "verified_source_archives": verify_source_archives(report),
         "requirements_sha256": hashlib.sha256(requirements.read_bytes()).hexdigest(),
         "pip_report_sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
@@ -472,6 +503,7 @@ def verify_runtime() -> dict:
         _require(not os.environ.get(variable), "production credential was supplied to an isolated probe")
     _site_packages()
     pins = verify_pins(Path("/app/requirements.txt"))
+    pip_installer = installed_pip_bootstrap()
 
     import numpy as np
     import pandas as pd
@@ -595,6 +627,7 @@ def verify_runtime() -> dict:
         "sqlite_package_sha256": sqlite_package["package_sha256"],
         "native_library_sha256": native_libraries,
         "runtime_pin_count": len(pins),
+        "pip_installer": pip_installer,
         "requirements_sha256": hashlib.sha256(Path("/app/requirements.txt").read_bytes()).hexdigest(),
         "native_model_tests": "passed with synthetic arrays; no strategy or exchange invoked",
         "xgboost_library_sha256": xgboost_digest,
@@ -612,11 +645,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("build", "runtime", "startup-probe", "source-constraints",
                                         "build-constraints", "cryptography-library", "psycopg-library",
-                                        "xgboost-source"))
+                                        "xgboost-source", "pip-bootstrap"))
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.mode == "build":
         verify_build()
+    elif args.mode == "pip-bootstrap":
+        print(json.dumps(installed_pip_bootstrap(), indent=2))
     elif args.mode == "cryptography-library":
         print(cryptography_library())
     elif args.mode == "psycopg-library":

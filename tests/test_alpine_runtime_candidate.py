@@ -144,6 +144,18 @@ class AlpineRecipeTests(unittest.TestCase):
         self.assertIn("static_assert(sizeof(off_t) == 8", check.XGBOOST_MMAP_PROBE)
         self.assertIn("(off_t{1} << 33) + 17", check.XGBOOST_MMAP_PROBE)
 
+    def test_hash_pinned_installer_precedes_isolated_build_constraints(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        self.assertIn("pip @ " + check.PIP_URL + " --hash=sha256:" + check.PIP_SHA256, candidate)
+        bootstrap = candidate.index("--report /opt/nija-pip-bootstrap.json")
+        self.assertLess(bootstrap, candidate.index("RUN python -m venv /opt/nija-build-tools"))
+        self.assertLess(bootstrap, candidate.index("--build-constraint /opt/nija-build-constraints.txt"))
+        self.assertIn("--only-binary=:all: --require-hashes --report /opt/nija-pip-bootstrap.json", candidate)
+        self.assertIn("python -I -S /opt/alpine_runtime_candidate_checks.py pip-bootstrap", candidate)
+        for artifact in ("nija-pip-bootstrap.json", "nija-pip-bootstrap-requirements.txt",
+                         "nija-pip-bootstrap-verification.json"):
+            self.assertIn("COPY --from=alpine-dependencies /opt/" + artifact + " /opt/" + artifact, candidate)
+
     def test_refuses_duplicate_base_and_additional_os_mutation(self) -> None:
         for suffix in ("\nARG PYTHON_BASE=unexpected\n", "\nRUN apt-get install extra\n"):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
@@ -421,6 +433,34 @@ class XGBoostBackportBoundaryTests(unittest.TestCase):
                 target.symlink_to(output / check.XGBOOST_DERIVED_NAME)
                 with self.assertRaisesRegex(RuntimeError, "absent or linked"):
                     check.verify_xgboost_source(output)
+
+
+class PipBootstrapTests(unittest.TestCase):
+    """Build constraints require the exact supported, authenticated installer."""
+
+    def test_accepts_original_wheel_with_matching_active_version(self) -> None:
+        report = {"install": [{"metadata": {"name": "pip", "version": check.PIP_VERSION},
+                               "download_info": {"url": check.PIP_URL,
+                                                 "archive_info": {"hashes": {"sha256": check.PIP_SHA256}}}}]}
+        requirement = "pip @ " + check.PIP_URL + " --hash=sha256:" + check.PIP_SHA256 + "\n"
+        self.assertEqual(check.verify_pip_bootstrap(report, requirement, check.PIP_VERSION)["version"], "26.3")
+
+    def test_rejects_old_installer_missing_hash_and_mismatched_report(self) -> None:
+        valid = {"install": [{"metadata": {"name": "pip", "version": check.PIP_VERSION},
+                              "download_info": {"url": check.PIP_URL,
+                                                "archive_info": {"hashes": {"sha256": check.PIP_SHA256}}}}]}
+        requirement = "pip @ " + check.PIP_URL + " --hash=sha256:" + check.PIP_SHA256 + "\n"
+        cases = [({}, requirement, check.PIP_VERSION), (valid, requirement, "24.0"),
+                 (valid, "pip==26.3\n", check.PIP_VERSION),
+                 ({"install": valid["install"] * 2}, requirement, check.PIP_VERSION)]
+        for key, value in (("url", "https://example.invalid/pip.whl"),
+                           ("archive_info", {"hashes": {"sha256": "0" * 64}})):
+            changed = copy.deepcopy(valid)
+            changed["install"][0]["download_info"][key] = value
+            cases.append((changed, requirement, check.PIP_VERSION))
+        for report, constraints, version in cases:
+            with self.subTest(report=report, version=version), self.assertRaises(RuntimeError):
+                check.verify_pip_bootstrap(report, constraints, version)
 
 
 if __name__ == "__main__":

@@ -128,6 +128,7 @@ jobs:
           container=$(docker create --entrypoint /bin/true "$image_id")
           trap 'docker rm "$container" >/dev/null' EXIT
           for file in nija-pip-install.json nija-build-tools-install.json \
+            nija-pip-bootstrap.json nija-pip-bootstrap-requirements.txt nija-pip-bootstrap-verification.json \
             nija-source-build-verification.json nija-source-constraints.txt nija-build-apk-installed.txt \
             nija-runtime-apk-installed.txt nija-metadata-apk-installed.txt nija-build-constraints.txt \
             nija-build-tool-versions.txt nija-cryptography-linkage.txt nija-sqlite-build-apk-installed.txt \
@@ -213,6 +214,7 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/nija-alpine"
           jq -e '.runtime_pin_count > 0 and .live_orders_enabled == false and
+            .pip_installer.version == "26.3" and
             .both_openssl_implementations_checked == true and .sqlite == "3.54.1" and
             .sqlite_apk_version == "3.54.1-r100" and .libpq_compiled_version == 180007 and
             .libpq_runtime_version == 180007 and
