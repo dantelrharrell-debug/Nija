@@ -297,7 +297,11 @@ def prepare_candidate(source: str) -> str:
     diagnostic = original.replace(
         "RUN install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh",
         "RUN (install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh "
-        "|| { echo 'candidate_runtime: directory_install_failed' >&2; exit 1; })",
+        "|| { echo 'candidate_runtime: directory_install_failed' >&2; exit 1; }) && \\\n"
+        # GNU install preserves inherited set-ID bits on directories. Clear
+        # those bits explicitly before retaining the exact private-mode check.
+        "    (chmod 'u=rwx,go=,a-s,a-t' /home/nija /home/nija/.ssh "
+        "|| { echo 'candidate_runtime: directory_mode_failed' >&2; exit 1; })",
         1,
     )
     for assertion, label in (

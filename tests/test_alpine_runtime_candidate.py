@@ -9,6 +9,8 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import shlex
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -47,7 +49,9 @@ class AlpineRecipeTests(unittest.TestCase):
         expected_tail = expected_tail.replace(
             "RUN install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh && \\\n",
             "RUN (install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh "
-            "|| { echo 'candidate_runtime: directory_install_failed' >&2; exit 1; }) && \\\n",
+            "|| { echo 'candidate_runtime: directory_install_failed' >&2; exit 1; }) && \\\n"
+            "    (chmod 'u=rwx,go=,a-s,a-t' /home/nija /home/nija/.ssh "
+            "|| { echo 'candidate_runtime: directory_mode_failed' >&2; exit 1; }) && \\\n",
             1,
         )
         for assertion, label in (
@@ -104,6 +108,12 @@ test() {
 printf '%s\\n' install >> "$NIJA_RUNTIME_TRACE"
 [ "$NIJA_RUNTIME_FAILURE" != 'directory_install' ]
 """,
+            "chmod": """\
+#!/bin/sh
+[ "$*" = 'u=rwx,go=,a-s,a-t /home/nija /home/nija/.ssh' ] || exit 90
+printf '%s\\n' chmod >> "$NIJA_RUNTIME_TRACE"
+[ "$NIJA_RUNTIME_FAILURE" != 'directory_mode' ]
+""",
             "getent": """\
 #!/bin/sh
 [ "$*" = 'passwd nija' ] || exit 90
@@ -120,20 +130,21 @@ esac
 [ "$*" = '-c %a /home/nija/.ssh' ] || exit 90
 printf '%s\\n' stat >> "$NIJA_RUNTIME_TRACE"
 if [ "$NIJA_RUNTIME_FAILURE" = 'ssh_mode' ]; then
-    printf '%s\\n' 755
+    printf '%s\\n' 2700
 else
     printf '%s\\n' 700
 fi
 """,
         }
         cases = (
-            ("none", None, ["install", "getent", "bash", "stat"]),
+            ("none", None, ["install", "chmod", "getent", "bash", "stat"]),
             ("directory_install", "directory_install", ["install"]),
-            ("account_home", "account_home_shell", ["install", "getent"]),
-            ("account_shell", "account_home_shell", ["install", "getent"]),
-            ("account_missing", "account_home_shell", ["install", "getent"]),
-            ("bash_executable", "bash_executable", ["install", "getent", "bash"]),
-            ("ssh_mode", "ssh_mode", ["install", "getent", "bash", "stat"]),
+            ("directory_mode", "directory_mode", ["install", "chmod"]),
+            ("account_home", "account_home_shell", ["install", "chmod", "getent"]),
+            ("account_shell", "account_home_shell", ["install", "chmod", "getent"]),
+            ("account_missing", "account_home_shell", ["install", "chmod", "getent"]),
+            ("bash_executable", "bash_executable", ["install", "chmod", "getent", "bash"]),
+            ("ssh_mode", "ssh_mode", ["install", "chmod", "getent", "bash", "stat"]),
         )
         for failure, label, expected_trace in cases:
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
@@ -158,6 +169,28 @@ fi
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stderr, "candidate_runtime: " + label + "_failed\n")
+
+    def test_real_directory_mode_normalization_clears_inherited_setgid(self) -> None:
+        """Reproduce GNU install's preserved SGID bit using disposable directories."""
+        candidate = prepare.prepare_candidate(self.source)
+        normalization = candidate.split("    (chmod ", 1)[1].split(" ||", 1)[0]
+        mode, *paths = shlex.split(normalization)
+        self.assertEqual(paths, ["/home/nija", "/home/nija/.ssh"])
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "synthetic-home"
+            ssh = home / ".ssh"
+            home.mkdir(mode=0o755)
+            home.chmod(0o2755)
+            subprocess.run(
+                ["/usr/bin/install", "-d", "-m", "0700", str(home), str(ssh)],
+                check=True, capture_output=True, timeout=5,
+            )
+            self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (home, ssh)], [0o2700, 0o2700])
+            subprocess.run(
+                ["/bin/chmod", mode, str(home), str(ssh)],
+                check=True, capture_output=True, timeout=5,
+            )
+            self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (home, ssh)], [0o700, 0o700])
 
     def test_refuses_duplicate_or_altered_runtime_shell_block(self) -> None:
         """Inline diagnostics must retain the complete reviewed runtime boundary."""
