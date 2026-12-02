@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import os
+import secrets
 import unittest
 from unittest.mock import Mock, patch
 
@@ -11,13 +12,16 @@ from scripts import nija_apollo_readonly_probe as probe
 
 
 class TestApolloReadonlyProbeTransport(unittest.TestCase):
+    def setUp(self):
+        self.fixture_key = secrets.token_hex(16)
+
     def response(self, body=b"{}", status=200):
         response = io.BytesIO(body)
         response.status = status
         return response
 
     def test_only_approved_verb_and_path_reach_apollo(self):
-        with patch.dict(os.environ, {"APOLLO_API_KEY": "synthetic-fixture"}):
+        with patch.dict(os.environ, {"APOLLO_API_KEY": self.fixture_key}):
             for path, method, data in (("/auth/health", "GET", None),
                                        ("/users/api_profile", "GET", None),
                                        ("/contacts/search", "POST", {"per_page": 1})):
@@ -29,7 +33,7 @@ class TestApolloReadonlyProbeTransport(unittest.TestCase):
                     connect.assert_called_once_with("api.apollo.io", timeout=12.0)
                     args, kwargs = connection.request.call_args
                     self.assertEqual(args, (method, "/api/v1" + path))
-                    self.assertEqual(kwargs["headers"]["x-api-key"], "synthetic-fixture")
+                    self.assertEqual(kwargs["headers"]["x-api-key"], self.fixture_key)
                     self.assertEqual(json.loads(kwargs["body"]) if kwargs["body"] else None, data)
                     connection.close.assert_called_once()
 
@@ -38,7 +42,7 @@ class TestApolloReadonlyProbeTransport(unittest.TestCase):
             with self.subTest(status=status):
                 connection = Mock()
                 connection.getresponse.return_value = self.response(status=status)
-                with patch.dict(os.environ, {"APOLLO_API_KEY": "synthetic-fixture"}), \
+                with patch.dict(os.environ, {"APOLLO_API_KEY": self.fixture_key}), \
                         patch.object(http.client, "HTTPSConnection", return_value=connection) as connect:
                     self.assertEqual(probe._safe_request("/auth/health"), {"_error": f"http_{status}"})
                 connect.assert_called_once()
@@ -49,7 +53,7 @@ class TestApolloReadonlyProbeTransport(unittest.TestCase):
         with patch.object(http.client, "HTTPSConnection") as connect:
             with patch.dict(os.environ, {"APOLLO_API_KEY": ""}):
                 self.assertEqual(probe.check(), {"key_present": False, "status": "blocked_missing_key"})
-            with patch.dict(os.environ, {"APOLLO_API_KEY": "synthetic-fixture"}):
+            with patch.dict(os.environ, {"APOLLO_API_KEY": self.fixture_key}):
                 for path, data in (("/unknown", None), ("/auth/health", {}), ("/contacts/search", None)):
                     self.assertEqual(probe._safe_request(path, data=data),
                                      {"_error": "unexpected_endpoint_or_method"})
@@ -62,7 +66,7 @@ class TestApolloReadonlyProbeTransport(unittest.TestCase):
             with self.subTest(category=category):
                 connection = Mock()
                 connection.getresponse.return_value = self.response(body=body)
-                with patch.dict(os.environ, {"APOLLO_API_KEY": "synthetic-fixture"}), \
+                with patch.dict(os.environ, {"APOLLO_API_KEY": self.fixture_key}), \
                         patch.object(http.client, "HTTPSConnection", return_value=connection):
                     self.assertEqual(probe._safe_request("/auth/health"), {"_error": category})
                 connection.close.assert_called_once()
@@ -72,7 +76,7 @@ class TestApolloReadonlyProbeTransport(unittest.TestCase):
                    {"user": {"team_id": probe._EXPECTED_NIJA_TEAM}},
                    {"contacts": [{"name": "synthetic-private-record"}],
                     "pagination": {"total_entries": 1}}]
-        with patch.dict(os.environ, {"APOLLO_API_KEY": "synthetic-fixture"}), \
+        with patch.dict(os.environ, {"APOLLO_API_KEY": self.fixture_key}), \
                 patch.object(probe, "_safe_request", side_effect=replies):
             result = probe.check()
         self.assertEqual(result, {"key_present": True, "auth": "healthy",

@@ -1,6 +1,7 @@
 """Synthetic/offline checks for NIJA public privacy and file access."""
 import json
 from pathlib import Path
+import secrets
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -49,9 +50,10 @@ class PublicAcceptanceTests(unittest.TestCase):
         self.assertFalse(evaluate_free(200, 206, b"<html>login")[0])
 
     def test_origin_validation(self):
+        dummy_value = secrets.token_hex(12)
         for value in ("http://nijaaitrading.com/x",
                       "https://different.example/x", "/paid?key=1",
-                      "https://user:pwd@nijaaitrading.com/private"):
+                      f"https://user:{dummy_value}@nijaaitrading.com/private"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 _same_origin("https://nijaaitrading.com", value)
         self.assertEqual(_same_origin("https://nijaaitrading.com", "/x"),

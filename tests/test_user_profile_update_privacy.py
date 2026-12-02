@@ -1,5 +1,6 @@
 """Offline tests for privacy and transaction handling in user profile updates."""
 import logging
+import secrets
 import sqlite3
 
 import auth.user_database as database
@@ -29,19 +30,20 @@ def _fixture(tmp_path):
 
 def test_profile_update_does_not_record_input_values_or_ignored_fields(tmp_path, caplog):
     db = _fixture(tmp_path)
+    ignored_value = secrets.token_hex(16)
     with caplog.at_level(logging.INFO, logger="nija.auth.userdb"):
         assert db.update_user("fixture-owner", {
             "email": "private-user@example.invalid",
             "subscription_tier": "pro",
             "risk_acknowledged_at": None,
-            "password_hash": "ignored-not-for-logs",
+            "password_hash": ignored_value,
         })
     assert _rows(db) == [
         ("fixture-other", "other@example.invalid", "free", "other-placeholder", "other"),
         ("fixture-owner", "private-user@example.invalid", "pro", "not-a-password-hash", None),
     ]
     assert "private-user@example.invalid" not in caplog.text
-    assert "ignored-not-for-logs" not in caplog.text
+    assert ignored_value not in caplog.text
     assert "fixture-owner" not in caplog.text
 
 
@@ -54,7 +56,8 @@ def test_profile_update_with_no_allowed_fields_never_opens_db(tmp_path, monkeypa
         raise AssertionError("a no-op should not open a database")
 
     monkeypatch.setattr(database.sqlite3, "connect", connect)
-    assert db.update_user("fixture-owner", {"password_hash": "ignored"}) is False
+    ignored_value = secrets.token_hex(16)
+    assert db.update_user("fixture-owner", {"password_hash": ignored_value}) is False
     assert not calls
 
 
