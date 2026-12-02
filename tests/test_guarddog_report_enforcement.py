@@ -36,6 +36,21 @@ def test_clean_complete_report_passes(tmp_path, requirements):
     assert checker.check_report(report(tmp_path, data), 0, requirements) == 0
 
 
+def test_linked_report_is_denied_even_when_target_is_clean(tmp_path, requirements):
+    target = report(tmp_path, [row(), row("other", "4.0")])
+    linked = tmp_path / "linked-report.json"
+    linked.symlink_to(target)
+    assert checker.check_report(linked, 0, requirements) == 2
+
+
+def test_empty_and_oversized_report_are_denied_before_parsing(tmp_path, requirements, monkeypatch):
+    path = report(tmp_path, [row(), row("other", "4.0")])
+    monkeypatch.setattr(checker, "MAX_REPORT_BYTES", path.stat().st_size - 1)
+    assert checker.check_report(path, 0, requirements) == 2
+    path.write_bytes(b"")
+    assert checker.check_report(path, 0, requirements) == 2
+
+
 @pytest.mark.parametrize("status", [1, 2, 42, 183])
 def test_scanner_exit_is_preserved(tmp_path, requirements, status):
     path = report(tmp_path, [row(), row("other", "4.0")])
