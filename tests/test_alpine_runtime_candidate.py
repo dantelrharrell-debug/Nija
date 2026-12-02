@@ -9,6 +9,10 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import shlex
+import stat
+# Required for executable shell and filesystem regression tests reviewed below.
+import subprocess  # nosec B404
 import tarfile
 import tempfile
 import unittest
@@ -43,6 +47,25 @@ class AlpineRecipeTests(unittest.TestCase):
             prepare._HOME_SETUP,
             "    test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash' && \\\n",
         )
+        expected_tail = expected_tail.replace(
+            "RUN install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh && \\\n",
+            "RUN (install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh "
+            "|| { echo 'candidate_runtime: directory_install_failed' >&2; exit 1; }) && \\\n"
+            "    (chmod 'u=rwx,go=,a-s,a-t' /home/nija /home/nija/.ssh "
+            "|| { echo 'candidate_runtime: directory_mode_failed' >&2; exit 1; }) && \\\n",
+            1,
+        )
+        for assertion, label in (
+            ("test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash'", "account_home_shell"),
+            ("test -x /bin/bash", "bash_executable"),
+            ("test \"$(stat -c '%a' /home/nija/.ssh)\" = '700'", "ssh_mode"),
+        ):
+            expected_tail = expected_tail.replace(
+                assertion,
+                "(" + assertion + " || { echo 'candidate_runtime: " + label
+                + "_failed' >&2; exit 1; })",
+                1,
+            )
         self.assertEqual(candidate_tail, expected_tail)
         self.assertIn("ARG PYTHON_BASE=" + prepare.PYTHON_BASE, candidate)
         self.assertEqual(candidate.count("        if pip install "), 1)
@@ -60,6 +83,197 @@ class AlpineRecipeTests(unittest.TestCase):
         ):
             with self.subTest(original=original):
                 source = self.source.replace(original, changed, 1)
+                with self.assertRaises(ValueError):
+                    prepare.prepare_candidate(source)
+
+    def test_runtime_dependency_copy_replaces_stale_code_and_metadata(self) -> None:
+        """Reproduce directory-overlay leftovers and execute the candidate cleanup."""
+        import shutil
+
+        candidate = prepare.prepare_candidate(self.source)
+        runtime = candidate.split("\nFROM ${PYTHON_BASE}\n", 1)[1]
+        site_packages = "/usr/local/lib/python3.11/site-packages"
+        copy_instruction = "COPY --from=alpine-dependencies " + site_packages + " " + site_packages
+        instructions = runtime.splitlines()
+        self.assertEqual(instructions.count(copy_instruction), 1)
+        cleanup = instructions[instructions.index(copy_instruction) - 1]
+        self.assertEqual(cleanup, "RUN rm -rf -- " + site_packages)
+        self.assertEqual(candidate.count(cleanup), 1)
+        base_files = {
+            "pip/__init__.py": b"base pip",
+            "pip-24.0.dist-info/METADATA": b"Version: 24.0\n",
+            "pip/_vendor/wheel/legacy_only.py": b"stale vendored code",
+            "pip/_vendor/wheel-0.45.1.dist-info/METADATA": b"Version: 0.45.1\n",
+            "setuptools-79.0.1.dist-info/METADATA": b"Version: 79.0.1\n",
+            "setuptools/_vendor/jaraco/context_legacy.py": b"stale vendored code",
+            "setuptools/_vendor/jaraco.context-5.3.0.dist-info/METADATA": b"Version: 5.3.0\n",
+            "base-only.pth": b"stale base hook",
+        }
+        builder_files = {
+            "pip/__init__.py": b"builder pip",
+            "pip-26.3.dist-info/METADATA": b"Version: 26.3\n",
+            "pip/_vendor/wheel/util.py": b"verified builder vendor",
+            "setuptools/__init__.py": b"builder setuptools",
+            "setuptools-84.1.0.dist-info/METADATA": b"Version: 84.1.0\n",
+            "setuptools/_vendor/jaraco/context.py": b"verified builder vendor",
+            ".builder-marker": b"complete builder tree includes hidden files",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory)
+            builder = fixture / "builder" / "site-packages"
+            destination = fixture / "runtime" / "site-packages"
+            for tree, contents in ((builder, builder_files), (destination, base_files)):
+                for name, data in contents.items():
+                    path = tree / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+            outside = destination.parent / "stdlib-sentinel.py"
+            outside.write_bytes(b"preserve adjacent runtime files")
+            # Docker COPY merges directories and overwrites matching files;
+            # an overlay alone leaves base-only code, metadata and hooks behind.
+            shutil.copytree(builder, destination, dirs_exist_ok=True)
+            overlay = {str(path.relative_to(destination)): path.read_bytes()
+                       for path in destination.rglob("*") if path.is_file()}
+            self.assertEqual(overlay, {**base_files, **builder_files})
+            arguments = shlex.split(cleanup.removeprefix("RUN "))
+            self.assertEqual(arguments, ["rm", "-rf", "--", site_packages])
+            arguments[0], arguments[-1] = "/bin/rm", str(destination)
+            # Execute the reviewed cleanup with a fixed rm executable; rebind
+            # the package operand to a private disposable fixture.
+            subprocess.run(  # nosec B603
+                arguments, check=True, capture_output=True, timeout=5,
+            )
+            self.assertFalse(destination.exists())
+            self.assertEqual(outside.read_bytes(), b"preserve adjacent runtime files")
+            shutil.copytree(builder, destination)
+            replaced = {str(path.relative_to(destination)): path.read_bytes()
+                        for path in destination.rglob("*") if path.is_file()}
+            self.assertEqual(replaced, builder_files)
+
+    def test_runtime_shell_block_stops_at_each_failed_assertion(self) -> None:
+        """Execute generated shell logic with disposable account/filesystem stand-ins."""
+        candidate = prepare.prepare_candidate(self.source)
+        runtime = candidate.split("\nFROM ${PYTHON_BASE}\n", 1)[1]
+        command = runtime.split("\nUSER nija\n", 1)[0].rsplit("\nRUN ", 1)[1]
+        # Shell builtins precede PATH commands. Override only the executable
+        # probe for its failure case; delegate other tests to the real builtin.
+        test_wrapper = """\
+test() {
+    if [ "$#" -eq 2 ] && [ "$1" = '-x' ] && [ "$2" = '/bin/bash' ]; then
+        printf '%s\\n' bash >> "$NIJA_RUNTIME_TRACE"
+        if [ "$NIJA_RUNTIME_FAILURE" = 'bash_executable' ]; then return 1; fi
+    fi
+    command test "$@"
+}
+"""
+        stand_ins = {
+            "install": """\
+#!/bin/sh
+[ "$*" = '-d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh' ] || exit 90
+printf '%s\\n' install >> "$NIJA_RUNTIME_TRACE"
+[ "$NIJA_RUNTIME_FAILURE" != 'directory_install' ]
+""",
+            "chmod": """\
+#!/bin/sh
+[ "$*" = 'u=rwx,go=,a-s,a-t /home/nija /home/nija/.ssh' ] || exit 90
+printf '%s\\n' chmod >> "$NIJA_RUNTIME_TRACE"
+[ "$NIJA_RUNTIME_FAILURE" != 'directory_mode' ]
+""",
+            "getent": """\
+#!/bin/sh
+[ "$*" = 'passwd nija' ] || exit 90
+printf '%s\\n' getent >> "$NIJA_RUNTIME_TRACE"
+case "$NIJA_RUNTIME_FAILURE" in
+    account_home) printf '%s\\n' 'nija:x:1000:100:fixture:/wrong:/bin/bash' ;;
+    account_shell) printf '%s\\n' 'nija:x:1000:100:fixture:/home/nija:/bin/false' ;;
+    account_missing) exit 2 ;;
+    *) printf '%s\\n' 'nija:x:1000:100:fixture:/home/nija:/bin/bash' ;;
+esac
+""",
+            "stat": """\
+#!/bin/sh
+[ "$*" = '-c %a /home/nija/.ssh' ] || exit 90
+printf '%s\\n' stat >> "$NIJA_RUNTIME_TRACE"
+if [ "$NIJA_RUNTIME_FAILURE" = 'ssh_mode' ]; then
+    printf '%s\\n' 2700
+else
+    printf '%s\\n' 700
+fi
+""",
+        }
+        cases = (
+            ("none", None, ["install", "chmod", "getent", "bash", "stat"]),
+            ("directory_install", "directory_install", ["install"]),
+            ("directory_mode", "directory_mode", ["install", "chmod"]),
+            ("account_home", "account_home_shell", ["install", "chmod", "getent"]),
+            ("account_shell", "account_home_shell", ["install", "chmod", "getent"]),
+            ("account_missing", "account_home_shell", ["install", "chmod", "getent"]),
+            ("bash_executable", "bash_executable", ["install", "chmod", "getent", "bash"]),
+            ("ssh_mode", "ssh_mode", ["install", "chmod", "getent", "bash", "stat"]),
+        )
+        for failure, label, expected_trace in cases:
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                fixture = Path(directory)
+                trace = fixture / "trace"
+                for name, script in stand_ins.items():
+                    executable = fixture / name
+                    executable.write_text(script, encoding="utf-8")
+                    executable.chmod(0o700)
+                # Execute repository-owned generated shell with fixed private
+                # stand-ins and a restricted environment; no external input.
+                result = subprocess.run(  # nosec B603
+                    ["/bin/sh", "-c", test_wrapper + command],
+                    cwd=fixture,
+                    env={"PATH": str(fixture) + ":/usr/bin:/bin", "HOME": directory,
+                         "NIJA_RUNTIME_FAILURE": failure, "NIJA_RUNTIME_TRACE": str(trace)},
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(trace.read_text(encoding="utf-8").splitlines(), expected_trace)
+                self.assertEqual(result.stdout, "")
+                if label is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stderr, "candidate_runtime: " + label + "_failed\n")
+
+    def test_real_directory_mode_normalization_clears_inherited_setgid(self) -> None:
+        """Reproduce GNU install's preserved SGID bit using disposable directories."""
+        candidate = prepare.prepare_candidate(self.source)
+        normalization = candidate.split("    (chmod ", 1)[1].split(" ||", 1)[0]
+        mode, *paths = shlex.split(normalization)
+        self.assertEqual(paths, ["/home/nija", "/home/nija/.ssh"])
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "synthetic-home"
+            ssh = home / ".ssh"
+            home.mkdir(mode=0o755)
+            home.chmod(0o2755)
+            # Fixed absolute executable and arguments target disposable paths.
+            subprocess.run(  # nosec B603
+                ["/usr/bin/install", "-d", "-m", "0700", str(home), str(ssh)],
+                check=True, capture_output=True, timeout=5,
+            )
+            self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (home, ssh)], [0o2700, 0o2700])
+            # Fixed absolute executable uses the reviewed fixture's mode and
+            # disposable paths to verify that inherited special bits are cleared.
+            subprocess.run(  # nosec B603
+                ["/bin/chmod", mode, str(home), str(ssh)],
+                check=True, capture_output=True, timeout=5,
+            )
+            self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (home, ssh)], [0o700, 0o700])
+
+    def test_refuses_duplicate_or_altered_runtime_shell_block(self) -> None:
+        """Inline diagnostics must retain the complete reviewed runtime boundary."""
+        block = self.source.split("\nUSER nija\n", 1)[0].rsplit("\nRUN ", 1)[1]
+        changes = (
+            self.source + "\nRUN " + block + "\n",
+            self.source.replace("-m 0700 -o nija", "-m 0755 -o nija", 1),
+            self.source.replace("test -x /bin/bash", "test -e /bin/bash", 1),
+            self.source.replace("/home/nija/.ssh)\" = '700'", "/home/nija/.ssh)\" = '755'", 1),
+        )
+        for source in changes:
+            with self.subTest(source=source[-650:]):
+                self.assertNotEqual(source, self.source)
                 with self.assertRaises(ValueError):
                     prepare.prepare_candidate(source)
 
@@ -107,6 +321,33 @@ class AlpineRecipeTests(unittest.TestCase):
         self.assertIn('signer_directory="$RUNNER_TEMP/nija-sqlite-ci-private"', workflow)
         self.assertIn('--secret "id=nija-sqlite-ci-key,src=$signer_file"', workflow)
         self.assertIn('trap \'rm -f "$signer_file"; rmdir "$signer_directory"\' EXIT', workflow)
+
+    def test_sqlite_index_receives_its_isolated_public_key_before_verification(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        signing = candidate.split("RUN --mount=type=secret,id=nija-sqlite-ci-key,", 1)[1]
+        signing = signing.split("\nRUN python -I -S /opt/sqlite_backport_candidate.py package", 1)[0]
+        keyring = "mkdir -m 700 /tmp/nija-sqlite-trust;"
+        public_key = "cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/;"
+        invocation = "APK='apk --no-network --keys-dir /tmp/nija-sqlite-trust'"
+        self.assertLess(signing.index(keyring), signing.index(public_key))
+        self.assertLess(signing.index(public_key), signing.index(invocation))
+        self.assertLess(signing.index(invocation), signing.index("rootpkg index"))
+        self.assertIn("apk --no-network --keys-dir /tmp/nija-sqlite-trust verify", signing)
+        self.assertIn("trap 'rm -rf /tmp/nija-sqlite-trust' EXIT;", signing)
+        self.assertEqual(signing.count("APK="), 1)
+        self.assertNotIn("cp /etc/apk/keys", signing)
+        self.assertNotIn(" /etc/apk/keys/", signing)
+        self.assertNotIn("--allow-untrusted", signing)
+
+    def test_sqlite_index_keyring_override_does_not_escape_the_signing_command(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        self.assertNotIn("ENV APK=", candidate)
+        self.assertNotIn("export APK=", candidate)
+        self.assertIn("APK='apk --no-network --keys-dir /tmp/nija-sqlite-trust' \\\n"
+                      "      abuild -F -K", candidate)
+        builder = candidate.split("FROM ${PYTHON_BASE} AS alpine-dependencies\n", 1)[1]
+        self.assertNotIn("APK=", builder)
+        self.assertNotIn("COPY --from=sqlite-backport-builder /tmp/nija-sqlite-trust", candidate)
 
     def test_native_crypto_build_keeps_backend_pins_separate_from_runtime(self) -> None:
         candidate = prepare.prepare_candidate(self.source)
@@ -235,18 +476,49 @@ class SourceArchiveEvidenceTests(unittest.TestCase):
             with self.subTest(url=url, digest=digest, version=version), self.assertRaises(RuntimeError):
                 check.verify_source_archives(report)
 
+    def test_openssl_normalizes_actual_cpython_tuple_to_cryptography_version(self) -> None:
+        for patch_version in (10, 11):
+            with self.subTest(patch_version=patch_version):
+                version_text = f"OpenSSL 3.5.{patch_version} 1 Dec 2026"
+                system_version = check.verify_python_openssl(version_text, (3, 5, 0, patch_version, 0))
+                self.assertEqual(system_version, (3, 5, patch_version))
+                self.assertEqual(system_version, check.verify_runtime_openssl_text(version_text))
+
     def test_openssl_rejects_older_patch_and_unreviewed_newer_branch(self) -> None:
-        check.verify_system_openssl((3, 5, 10, 0, 0))
-        for version in ((3, 5, 9, 0, 0), (3, 6, 1, 0, 0), (4, 0, 0, 0, 0)):
+        check.verify_system_openssl((3, 5, 0, 10, 0))
+        check.verify_system_openssl((3, 5, 10))
+        for version in ((3, 5, 0, 9, 0), (3, 5, 0, 10), (3, 6, 0, 1, 0), (4, 0, 0, 0, 0)):
             with self.subTest(version=version), self.assertRaises(RuntimeError):
                 check.verify_system_openssl(version)
+        self.assertEqual(check.verify_python_openssl("OpenSSL 3.5.10 1 Dec 2026", (3, 5, 0, 10, 0)), (3, 5, 10))
+        for text, version in (
+            ("OpenSSL 3.5.9", (3, 5, 0, 9, 0)),
+            ("OpenSSL 3.5.10", (3, 5, 0, 9, 0)),
+            ("OpenSSL 3.5.10", (3, 5, 10, 0, 0)),
+            ("OpenSSL 3.5.11", (3, 5, 0, 10, 0)),
+            ("OpenSSL 3.6.1", (3, 6, 0, 1, 0)),
+            ("OpenSSL 4.0.0", (4, 0, 0, 0, 0)),
+        ):
+            with self.subTest(text=text, version=version), self.assertRaises(RuntimeError):
+                check.verify_python_openssl(text, version)
+
+    def test_openssl_rejects_malformed_tuples_and_changed_reserved_fields(self) -> None:
+        for version in (None, "3.5.10", [3, 5, 0, 10, 0], (), (3, 5, 10),
+                        (3, 5, 0, 10), (3, 5, 0, 10, 0, 0), (3, 5, 0, "10", 0),
+                        (3, 5, 0, 10.0, 0), (3, 5, 0, -1, 0), (3, 5, 0, 256, 0),
+                        (3, 5, False, 10, 0), (3, 5, 0, True, 0), (3, 5, 0, 10, False)):
+            with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "tuple is malformed"):
+                check.verify_python_openssl("OpenSSL 3.5.10", version)
+        for version in ((3, 5, 1, 10, 0), (3, 5, 0, 10, 15)):
+            with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "version evidence disagrees"):
+                check.verify_python_openssl("OpenSSL 3.5.10", version)
 
     def test_rejects_observed_vulnerable_vendored_openssl_and_prereleases(self) -> None:
-        self.assertEqual(check.verify_cryptography_openssl("OpenSSL 3.5.10 1 Dec 2026"), (3, 5, 10))
+        self.assertEqual(check.verify_runtime_openssl_text("OpenSSL 3.5.10 1 Dec 2026"), (3, 5, 10))
         for version in ("OpenSSL 4.0.1 9 Jun 2026", "OpenSSL 3.6.1 1 Jan 2026",
                         "OpenSSL 3.5.9", "OpenSSL 3.5.10-dev", "LibreSSL 4.1.0", "", "OpenSSL 3.5"):
             with self.subTest(version=version), self.assertRaises(RuntimeError):
-                check.verify_cryptography_openssl(version)
+                check.verify_runtime_openssl_text(version)
 
     def test_pep517_backend_constraints_enforce_original_wheel_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -334,6 +606,19 @@ class SourceArchiveEvidenceTests(unittest.TestCase):
             requirements.write_text("example-package>=1.2.3\n", encoding="utf-8")
             with self.assertRaises(RuntimeError):
                 check.verify_pins(requirements)
+
+    def test_final_apk_inventory_records_both_system_openssl_packages(self) -> None:
+        installed = "P:libcrypto3\nV:3.5.10-r0\n\nP:libssl3\nV:3.5.10-r0\n\nP:other\nV:1\n"
+        self.assertEqual(
+            check.installed_apk_package_versions(installed, {"libcrypto3", "libssl3"}),
+            {"libcrypto3": "3.5.10-r0", "libssl3": "3.5.10-r0"},
+        )
+        for invalid in (
+            "P:libcrypto3\nV:3.5.10-r0\n\n",
+            installed + "P:libssl3\nV:3.5.10-r0\n\n",
+        ):
+            with self.subTest(installed_db=invalid), self.assertRaises(RuntimeError):
+                check.installed_apk_package_versions(invalid, {"libcrypto3", "libssl3"})
 
     def test_reuses_existing_isolated_startup_probe(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

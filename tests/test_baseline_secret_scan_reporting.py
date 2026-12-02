@@ -148,6 +148,16 @@ def test_line_number_drift_stays_nonzero_without_mutation(tmp_path, baseline):
     assert result.returncode == 3
     assert report["outcome"] == "baseline_refresh_required"
     assert report["baseline_would_change"] is True
+    assert report["baseline_refresh_diagnostics"] == {
+        "locations": [{"path": "probe.py", "type": "Secret Keyword", "kind": "moved",
+                       "before_line": 1, "after_line": 2}],
+        "row_counts": {"before": 1, "after": 1},
+        "row_metadata_changed": False,
+    }
+    evidence = json.dumps(report) + result.stdout + result.stderr
+    assert "Baseline refresh location:" in result.stdout
+    assert candidate not in evidence
+    assert hashlib.sha1(candidate.encode(), usedforsecurity=False).hexdigest() not in evidence
 
 
 def test_invalid_baseline_fails_closed_with_evidence(tmp_path, baseline):
@@ -247,3 +257,57 @@ def test_precommit_failure_propagates_and_reports_real_outcome():
         for hook in repository["hooks"]:
             if "name" in hook:
                 assert HOOKS.get(hook["name"]) == hook["id"]
+
+
+def test_removed_baseline_identity_stays_nonzero_and_reports_only_location(tmp_path, baseline):
+    candidate = secrets.token_hex(24)
+    fingerprint = hashlib.sha1(candidate.encode(), usedforsecurity=False).hexdigest()
+    baseline["results"] = {"probe.py": [{
+        "type": "Secret Keyword", "filename": "probe.py", "line_number": 1,
+        "hashed_secret": fingerprint, "is_verified": False,
+    }]}
+    result, report = run_scan(tmp_path, baseline, "count = 12\n")
+    assert result.returncode == 3
+    assert report["outcome"] == "baseline_refresh_required"
+    assert report["baseline_would_change"] is True
+    assert report["baseline_refresh_diagnostics"] == {
+        "locations": [{"path": "probe.py", "type": "Secret Keyword", "kind": "removed",
+                       "before_line": 1, "after_line": None}],
+        "row_counts": {"before": 1, "after": 0},
+        "row_metadata_changed": False,
+    }
+    evidence = json.dumps(report) + result.stdout + result.stderr
+    assert candidate not in evidence
+    assert fingerprint not in evidence
+
+
+def test_refresh_diagnostic_does_not_export_row_metadata():
+    from scripts.run_baseline_secret_scan import baseline_refresh_diagnostics
+
+    canary = secrets.token_hex(24)
+    row = {"type": "Secret Keyword", "filename": "probe.py", "line_number": 1,
+           "hashed_secret": hashlib.sha1(canary.encode(), usedforsecurity=False).hexdigest(),
+           "is_verified": False}
+    before = {"results": {"probe.py": [row]}}
+    after = {"results": {"probe.py": [{**row, "private_note": canary}]}}
+    diagnostic = baseline_refresh_diagnostics(before, after)
+    assert diagnostic == {
+        "locations": [],
+        "row_counts": {"before": 1, "after": 1},
+        "row_metadata_changed": True,
+    }
+    assert canary not in json.dumps(diagnostic)
+    assert row["hashed_secret"] not in json.dumps(diagnostic)
+    assert "private_note" not in json.dumps(diagnostic)
+
+
+def test_refresh_diagnostic_rejects_duplicate_identities():
+    from scripts.run_baseline_secret_scan import baseline_refresh_diagnostics
+
+    row = {"type": "Secret Keyword", "filename": "probe.py", "line_number": 1,
+           "hashed_secret": hashlib.sha1(b"synthetic", usedforsecurity=False).hexdigest()}
+    with pytest.raises(ValueError, match="duplicate_baseline_identity"):
+        baseline_refresh_diagnostics(
+            {"results": {"probe.py": [row, {**row, "line_number": 2}]}},
+            {"results": {"probe.py": [row]}},
+        )

@@ -215,6 +215,12 @@ jobs:
           evidence="$RUNNER_TEMP/nija-alpine"
           jq -e '.runtime_pin_count > 0 and .live_orders_enabled == false and
             .pip_installer.version == "26.3" and
+            .python_openssl_version_info == [3,5,0,10,0] and
+            (.openssl_apk_versions.libssl3 | startswith("3.5.10-r")) and
+            (.openssl_apk_versions.libcrypto3 | startswith("3.5.10-r")) and
+            (.python_ssl_extension | startswith("/usr/local/lib/python3.11/lib-dynload/_ssl.")) and
+            all(.python_ssl_linkage.libssl | keys[]; startswith("/usr/lib/")) and
+            all(.python_ssl_linkage.libcrypto | keys[]; startswith("/usr/lib/")) and
             .both_openssl_implementations_checked == true and .sqlite == "3.54.1" and
             .sqlite_apk_version == "3.54.1-r100" and .libpq_compiled_version == 180007 and
             .libpq_runtime_version == 180007 and

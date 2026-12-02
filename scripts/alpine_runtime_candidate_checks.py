@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import _ssl
 import argparse
 import ast
 import difflib
@@ -398,8 +399,15 @@ def prepare_startup_probe(output: Path) -> None:
 
 
 def verify_system_openssl(version: tuple[int, ...]) -> None:
-    """Accept only the reviewed, patched 3.5 branch, not a newer vulnerable branch."""
-    _require(len(version) >= 3 and version[:2] == (3, 5) and version[2] >= 10,
+    """Accept only the reviewed, patched 3.5 branch from either supported tuple format."""
+    if len(version) == 3:
+        major, minor, patch = version
+    elif len(version) == 5:
+        major, minor, fix, patch, status = version
+        _require(fix == 0 and status == 0, "OpenSSL version tuple is not a final 3-part release")
+    else:
+        raise RuntimeError("OpenSSL version tuple format is unrecognized")
+    _require((major, minor) == (3, 5) and patch >= 10,
              "reviewed OpenSSL 3.5 security update is absent or its branch changed")
 
 
@@ -442,13 +450,41 @@ def verify_libpq_versions(compiled: int, runtime: int) -> None:
              "psycopg libpq headers/runtime differ from the reviewed PostgreSQL 18.7 package")
 
 
-def verify_cryptography_openssl(version: str) -> tuple[int, int, int]:
-    """Reject vulnerable vendored OpenSSL even when package scanners miss it."""
+def installed_apk_package_versions(installed_db: str, package_names: set[str]) -> dict[str, str]:
+    """Read exact installed APK versions from the final image package database."""
+    versions = {}
+    for block in installed_db.split("\n\n"):
+        fields = {}
+        for line in block.splitlines():
+            if line.startswith(("P:", "V:")):
+                fields[line[:1]] = line[2:]
+        name = fields.get("P")
+        if name in package_names:
+            _require(name not in versions and bool(fields.get("V")),
+                     "installed APK package record is missing or duplicated: " + name)
+            versions[name] = fields["V"]
+    _require(set(versions) == package_names, "required installed APK package is absent")
+    return versions
+
+
+def verify_runtime_openssl_text(version: str) -> tuple[int, int, int]:
+    """Require a reviewed OpenSSL release reported by a loaded library."""
     match = re.fullmatch(r"OpenSSL ([0-9]+)\.([0-9]+)\.([0-9]+)(?: [A-Za-z0-9 ]+)?", version)
-    _require(match is not None, "cryptography OpenSSL identity is unrecognized")
+    _require(match is not None, "runtime OpenSSL identity is unrecognized")
     components = tuple(int(item) for item in match.groups())
     verify_system_openssl(components)
     return components
+
+
+def verify_python_openssl(version: str, version_info: tuple[int, ...]) -> tuple[int, int, int]:
+    """Cross-check CPython 3.11's five-field tuple against the runtime version text."""
+    _require(isinstance(version_info, tuple) and len(version_info) == 5 and
+             all(type(component) is int and 0 <= component <= 255 for component in version_info),
+             "system OpenSSL version tuple is malformed")
+    major, minor, patch = verify_runtime_openssl_text(version)
+    # CPython 3.11 splits OpenSSL 3's 0xMNN00PP0 encoding using legacy fields.
+    _require(version_info == (major, minor, 0, patch, 0), "Python OpenSSL version evidence disagrees")
+    return major, minor, patch
 
 
 def loaded_library_hashes(maps: str, prefix: str) -> dict[str, str]:
@@ -488,7 +524,13 @@ def verify_runtime() -> dict:
     _require(identity.pw_dir == "/home/nija" and identity.pw_shell == "/bin/bash", "Render shell identity changed")
     _require(sys.version_info[:3] == (3, 11, 18), "candidate interpreter changed")
     _require(Path(sys.executable).resolve() == Path("/usr/local/bin/python3.11"), "canonical interpreter path changed")
-    verify_system_openssl(ssl.OPENSSL_VERSION_INFO)
+    python_openssl = verify_python_openssl(ssl.OPENSSL_VERSION, ssl.OPENSSL_VERSION_INFO)
+    openssl_apk_versions = installed_apk_package_versions(
+        Path("/lib/apk/db/installed").read_text(encoding="utf-8"), {"libcrypto3", "libssl3"},
+    )
+    _require(all(version.startswith("3.5.10-r") for version in openssl_apk_versions.values()),
+             "final-stage OpenSSL APK packages differ from the reviewed 3.5.10 release")
+    _require(shutil.which("sqlite3") is None, "SQLite CLI entered the candidate runtime")
     _require(not any(Path("/app").rglob(".render-*")), "protected artifact entered the candidate")
     _require(not Path("/opt/nija-build-tools").exists(), "build-tool environment entered the runtime")
     for binary in ("gcc", "g++", "cmake", "ninja", "git", "cargo", "rustc", "abuild", "pg_config"):
@@ -515,8 +557,8 @@ def verify_runtime() -> dict:
     import xgboost as xgb
 
     crypto_openssl = backend.openssl_version_text()
-    crypto_components = verify_cryptography_openssl(crypto_openssl)
-    _require(crypto_components == ssl.OPENSSL_VERSION_INFO[:3], "OpenSSL implementations use different packages")
+    crypto_components = verify_runtime_openssl_text(crypto_openssl)
+    _require(crypto_components == python_openssl, "OpenSSL implementations use different packages")
     crypto_library = cryptography_library()
     crypto_digest = hashlib.sha256(crypto_library.read_bytes()).hexdigest()
     build_verification = json.loads(Path("/opt/nija-source-build-verification.json").read_text())
@@ -544,6 +586,10 @@ def verify_runtime() -> dict:
     # names. Looking only for "libssl.so" would miss "libssl-<hash>.so.1.1".
     native_libraries = {name: loaded_library_hashes(maps, name) for name in
                         ("libsqlite3.so", "libssl.so", "libcrypto.so", "libpq.so")}
+    python_ssl_linkage = {
+        "libssl": native_libraries["libssl.so"],
+        "libcrypto": native_libraries["libcrypto.so"],
+    }
     sqlite_package = json.loads(Path("/opt/nija-sqlite-backport/package-verification.json").read_text())
     with sqlite3.connect(":memory:") as identity_db:
         sqlite_source_id = identity_db.execute("SELECT sqlite_source_id()").fetchone()[0]
@@ -613,6 +659,10 @@ def verify_runtime() -> dict:
         "scope": "isolated native-library, identity, TLS and synthetic SQLite compatibility",
         "python": sys.version,
         "openssl": ssl.OPENSSL_VERSION,
+        "python_openssl_version_info": ssl.OPENSSL_VERSION_INFO,
+        "openssl_apk_versions": openssl_apk_versions,
+        "python_ssl_extension": str(Path(_ssl.__file__).resolve()),
+        "python_ssl_linkage": python_ssl_linkage,
         "cryptography_openssl": crypto_openssl,
         "both_openssl_implementations_checked": True,
         "cryptography_extension_sha256": crypto_digest,

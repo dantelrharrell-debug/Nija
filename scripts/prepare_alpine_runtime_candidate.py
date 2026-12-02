@@ -87,20 +87,24 @@ RUN set -eu; \\
     done; \\
     sha256sum testfixture sqlite3.c > /opt/nija-sqlite-backport/testfixture-sha256.txt
 # This ephemeral CI key authenticates build origin only, never source approval.
+# abuild's index verifies each signed APK through its command-local APK value.
+# Prepare that private keyring first; never add this key to system trust.
 RUN --mount=type=secret,id=nija-sqlite-ci-key,target=/run/secrets/nija-sqlite-ci.rsa,required=true,mode=0400 \\
     set -eu; \\
     openssl pkey -in /run/secrets/nija-sqlite-ci.rsa -pubout \\
       -out /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub; \\
+    mkdir -m 700 /tmp/nija-sqlite-trust; \\
+    trap 'rm -rf /tmp/nija-sqlite-trust' EXIT; \\
+    cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \\
     export ABUILD_CONF=/dev/null ABUILD_USERCONF=/dev/null JOBS=2 \\
       PACKAGER_PRIVKEY=/run/secrets/nija-sqlite-ci.rsa \\
       PACKAGER_PUBKEY=/opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub sigtype=RSA256 \\
       PACKAGER='NIJA isolated CI experiment; not an Alpine release or independent approval'; \\
     abuild-sign --installed; \\
-    abuild -F -K -P /opt/nija-sqlite-backport/packages -s /opt/nija-sqlite-backport/sources \\
-      rootpkg index 2>&1 | tee /opt/nija-sqlite-backport/abuild-package.log; \\
-    mkdir /tmp/nija-sqlite-trust; \\
-    cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \\
-    apk --keys-dir /tmp/nija-sqlite-trust verify \\
+    APK='apk --no-network --keys-dir /tmp/nija-sqlite-trust' \\
+      abuild -F -K -P /opt/nija-sqlite-backport/packages -s /opt/nija-sqlite-backport/sources \\
+        rootpkg index 2>&1 | tee /opt/nija-sqlite-backport/abuild-package.log; \\
+    apk --no-network --keys-dir /tmp/nija-sqlite-trust verify \\
       /opt/nija-sqlite-backport/packages/nija-experimental/x86_64/sqlite-libs-3.54.1-r100.apk \\
       2>&1 | tee /opt/nija-sqlite-backport/apk-signature-verification.log; \\
     rm -rf /tmp/nija-sqlite-trust
@@ -185,6 +189,8 @@ RUN python -m pip check && \\
 
 _DEPENDENCY_COPY = """\
 # Copy complete unchanged runtime dependencies, excluding the build-tool venv.
+# COPY merges directories; remove base code and metadata before the verified tree.
+RUN rm -rf -- /usr/local/lib/python3.11/site-packages
 COPY --from=alpine-dependencies /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=alpine-dependencies /usr/local/bin /usr/local/bin
 COPY --from=alpine-dependencies /opt/alpine_runtime_candidate_checks.py /app/scripts/alpine_runtime_candidate_checks.py
@@ -282,6 +288,38 @@ def prepare_candidate(source: str) -> str:
         source, _HOME_SETUP,
         "    test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash' && \\\n",
     )
+    # Scope diagnostics to the exact final-stage block; identical checks may
+    # also occur in dependency or metadata stages.
+    original = (
+        "RUN install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh && \\\n"
+        "    test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash' && \\\n"
+        "    test -x /bin/bash && \\\n"
+        "    test \"$(stat -c '%a' /home/nija/.ssh)\" = '700'"
+    )
+    diagnostic = original.replace(
+        "RUN install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh",
+        "RUN (install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh "
+        "|| { echo 'candidate_runtime: directory_install_failed' >&2; exit 1; }) && \\\n"
+        # GNU install preserves inherited set-ID bits on directories. Clear
+        # those bits explicitly before retaining the exact private-mode check.
+        "    (chmod 'u=rwx,go=,a-s,a-t' /home/nija /home/nija/.ssh "
+        "|| { echo 'candidate_runtime: directory_mode_failed' >&2; exit 1; })",
+        1,
+    )
+    for assertion, label in (
+        ("test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash'", "account_home_shell"),
+        ("test -x /bin/bash", "bash_executable"),
+        ("test \"$(stat -c '%a' /home/nija/.ssh)\" = '700'", "ssh_mode"),
+    ):
+        if diagnostic.count(assertion) != 1:
+            raise ValueError("expected one runtime assertion in reviewed block")
+        diagnostic = diagnostic.replace(
+            assertion,
+            "(" + assertion + " || { echo 'candidate_runtime: " + label
+            + "_failed' >&2; exit 1; })",
+            1,
+        )
+    source = _replace_once(source, original, diagnostic)
     if any(token in source for token in ("apt-get ", "groupadd ", "useradd ", "usermod ")):
         raise ValueError("unconverted distribution-specific instruction")
     return source

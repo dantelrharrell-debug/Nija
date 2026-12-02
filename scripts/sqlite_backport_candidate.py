@@ -164,6 +164,12 @@ def inspect_signed_package(package: Path) -> dict:
     signatures = []
     metadata = None
     libraries = {}
+    # The pinned SQLite source uses its release number for the real file;
+    # the runtime package retains only that file and the stable SONAME link.
+    library_name = "libsqlite3.so." + SQLITE_VERSION
+    library_path = "usr/lib/" + library_name
+    soname_path = "usr/lib/libsqlite3.so.0"
+    payload_files = set()
     with tarfile.open(package, mode="r:gz", ignore_zeros=True) as archive:
         for member in archive:
             name = member.name.removeprefix("./")
@@ -174,12 +180,21 @@ def inspect_signed_package(package: Path) -> dict:
                 _require(metadata is None and member.isfile() and member.size < 64 * 1024,
                          "duplicate or invalid APK metadata")
                 metadata = archive.extractfile(member).read().decode("utf-8")
-            elif name.startswith("usr/lib/libsqlite3.so") and member.isfile():
-                _require(member.size < 16 * 1024 * 1024 and name not in libraries,
-                         "duplicate or invalid SQLite library")
-                libraries[name] = hashlib.sha256(archive.extractfile(member).read()).hexdigest()
+            elif not member.isdir():
+                _require(name not in payload_files, "duplicate SQLite runtime payload")
+                payload_files.add(name)
+                if name == library_path:
+                    _require(member.isfile() and 0 < member.size < 16 * 1024 * 1024,
+                             "invalid SQLite library")
+                    libraries[name] = hashlib.sha256(archive.extractfile(member).read()).hexdigest()
+                elif name == soname_path:
+                    _require(member.issym() and member.linkname == library_name,
+                             "SQLite SONAME link does not target the pinned library")
+                else:
+                    raise RuntimeError("SQLite runtime package contains non-library payload")
     _require(signatures == [".SIGN.RSA256.nija-sqlite-ci.rsa.pub"], "APK lacks the expected SHA256 CI signature")
     _require(metadata is not None and len(libraries) == 1, "APK metadata/library inventory is incomplete")
+    _require(payload_files == {library_path, soname_path}, "SQLite runtime package inventory is incomplete")
     fields = {}
     for line in metadata.splitlines():
         if " = " in line and not line.startswith("#"):
@@ -193,6 +208,7 @@ def inspect_signed_package(package: Path) -> dict:
         "package_sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
         "pkginfo": fields,
         "signature_members": signatures,
+        "payload_files": sorted(payload_files),
         "library_sha256": libraries,
         "signature_verification_scope": "Actual apk verify and apk add steps must succeed using the retained CI public key.",
         "vendor_binary": False,
