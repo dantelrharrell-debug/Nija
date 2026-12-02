@@ -53,6 +53,14 @@ def _verify_account_journal(archive: Path, *, expected_sha256: str, exercise_res
         with closing(sqlite3.connect(journal.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             if db.execute("SELECT scope FROM account LIMIT 2").fetchall() != [("platform:kraken",)]:
                 raise ValueError("submission journal account scope mismatch")
+            if db.execute(
+                """SELECT 1 FROM pragma_index_list('submission') AS candidate
+                   WHERE candidate."unique" = 1 AND candidate.partial = 0
+                     AND (SELECT count(*) = 1 AND max(name) = 'broker_order_id'
+                          FROM pragma_index_info(candidate.name))
+                   LIMIT 1"""
+            ).fetchone() is None:
+                raise ValueError("submission journal is missing a complete broker order uniqueness constraint")
             if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise ValueError("submission journal contains invalid references")
             # A structurally valid backup must also satisfy the runtime journal's

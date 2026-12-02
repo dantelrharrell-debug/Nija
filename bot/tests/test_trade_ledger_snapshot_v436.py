@@ -348,6 +348,44 @@ def test_configured_missing_submission_journal_cannot_produce_backup(tmp_path, m
     assert not list((tmp_path / "exports").glob("*.tar.gz"))
 
 
+@pytest.mark.parametrize("index_definition, valid", [
+    ("", False),
+    ("CREATE INDEX order_ids ON submission(broker_order_id)", False),
+    ("CREATE UNIQUE INDEX order_ids ON submission(broker_order_id) WHERE reserved_at > 0", False),
+    ("CREATE UNIQUE INDEX order_ids ON submission(broker_order_id, reserved_at)", False),
+    ("CREATE UNIQUE INDEX order_ids ON submission(broker_order_id)", True),
+])
+def test_strict_backup_requires_a_complete_broker_order_uniqueness_constraint(
+    tmp_path, monkeypatch, index_definition, valid,
+):
+    from contextlib import closing
+
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    canonical = tmp_path / "canonical.db"
+    fixture = tmp_path / "journal.db"
+    _ledger(source)
+    initialize_journal(canonical, "platform:kraken")
+    with closing(sqlite3.connect(canonical)) as db:
+        schema = "\n".join(db.iterdump()).replace("broker_order_id TEXT UNIQUE", "broker_order_id TEXT")
+    with closing(sqlite3.connect(fixture)) as db:
+        db.executescript(schema)
+        if index_definition:
+            db.execute(index_definition)
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(fixture))
+    report = snapshot.create_snapshot(source, tmp_path / "generic")
+    archive = Path(report["archive"])
+    if valid:
+        assert journal_backup.restore(archive, expected_sha256=report["sha256"])["submission_journal_verified"]
+    else:
+        with pytest.raises(ValueError, match="broker order uniqueness"):
+            journal_backup.restore(archive, expected_sha256=report["sha256"])
+        with pytest.raises(ValueError, match="broker order uniqueness"):
+            journal_backup.capture(source, tmp_path / "strict")
+        assert not list((tmp_path / "strict").glob("*.tar.gz"))
+
+
 def test_journal_required_for_strict_capture_and_restore(tmp_path, monkeypatch):
     source = tmp_path / "live.db"
     _ledger(source)
