@@ -132,3 +132,62 @@ def test_readonly_fields_for_nonpage_failure(files):
     out = api.inspect_failure(root, ID)
     assert out["complete_page_budget_known"] is False
     assert out["failure_endpoint"] == "Balance"
+
+
+@pytest.mark.parametrize("mode", [
+    "direct_krakenex_configured", "gateway_configured", "transport_mode_unverified",
+])
+def test_current_collector_transport_label(files, mode):
+    root, _, receipt = files
+    data = json.loads(receipt.read_text())
+    data["transport_mode_label"] = mode
+    receipt.write_text(json.dumps(data))
+    result = api.inspect_failure(root, ID)
+    assert result["transport_mode_label"] == mode
+    assert result["execution_authorized"] is False
+
+
+def test_unknown_transport_label_denied(files):
+    root, _, receipt = files
+    data = json.loads(receipt.read_text())
+    data["transport_mode_label"] = "untrusted"
+    receipt.write_text(json.dumps(data))
+    with pytest.raises(api.TriageFailure, match="receipt_transport_label_invalid"):
+        api.inspect_failure(root, ID)
+
+
+def _move_to_window(root, claim, receipt):
+    request = json.loads(claim.read_text())
+    request.update({"history_start": 1792749000, "history_end": 1792749900})
+    claim.write_text(json.dumps(request))
+    window = root / (ID + ".window")
+    window.mkdir(mode=0o700)
+    receipt.rename(window / receipt.name)
+    return window
+
+
+def test_windowed_receipt_uses_private_subdirectory(files):
+    root, claim, receipt = files
+    _move_to_window(root, claim, receipt)
+    result = api.inspect_failure(root, ID)
+    assert result["history_scope"] == "bounded_window"
+    assert result["requested_pages"] == 10
+    assert result["historical_fill_completeness_verified"] is False
+
+
+def test_windowed_receipt_refuses_nonprivate_subdirectory(files):
+    root, claim, receipt = files
+    window = _move_to_window(root, claim, receipt)
+    window.chmod(0o755)
+    with pytest.raises(api.TriageFailure, match="unsafe_recovery_directory"):
+        api.inspect_failure(root, ID)
+
+
+def test_windowed_receipt_requires_both_bounds(files):
+    root, claim, receipt = files
+    _move_to_window(root, claim, receipt)
+    request = json.loads(claim.read_text())
+    del request["history_end"]
+    claim.write_text(json.dumps(request))
+    with pytest.raises(api.TriageFailure, match="claim_schema_or_scope_invalid"):
+        api.inspect_failure(root, ID)
