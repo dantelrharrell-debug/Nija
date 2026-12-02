@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, time, timedelta, timezone
+from string import Template
 from typing import Callable
 from zoneinfo import ZoneInfo
 
@@ -322,3 +323,89 @@ def reconcile_invoice_observations(records, *, start, end):
     return {"verification_status": "PROVISIONAL", "costs_complete": False,
             "in_window_service_observed_minor": service, "in_window_cash_observed_minor": cash,
             "unallocated_overlap": unallocated, "invoices": rows}
+
+
+def collect_google_ads(search, *, customer_id, start, end, reporting_timezone):
+    """Read account-level daily ad spend, without billing or campaign writes.
+
+    This is serving cost, not a settled invoice. Keep raw micros, missing days,
+    and source scope explicit for independent reconciliation.
+    """
+    _window(start, end, reporting_timezone)
+    first, last = _invoice_date(start), _invoice_date(end)
+    days = (last - first).days + 1
+    if not isinstance(customer_id, str) or not re.fullmatch(r"[0-9]{10}", customer_id):
+        raise ValueError("Invalid Google Ads customer")
+    if days > 93:
+        raise ValueError("Google Ads report window exceeds 93 days")
+
+    resource = "customers/" + customer_id
+    metadata = search({
+        "query": "SELECT customer.id, customer.currency_code, customer.time_zone, "
+                 "customer.manager FROM customer LIMIT 2",
+    })
+    rows = metadata.get("results") if isinstance(metadata, dict) else None
+    if not isinstance(rows, list) or len(rows) != 1 or metadata.get("nextPageToken"):
+        raise ValueError("Google Ads customer identity unavailable")
+    account = rows[0].get("customer") if isinstance(rows[0], dict) else None
+    currency = account.get("currencyCode") if isinstance(account, dict) else None
+    if (not isinstance(account, dict) or account.get("id") != customer_id
+            or account.get("timeZone") != reporting_timezone
+            or account.get("manager", False) is not False
+            or not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency)):
+        raise ValueError("Google Ads account scope, currency or timezone not verified")
+
+    # GAQL does not bind date parameters. Substitute only re-serialized dates
+    # parsed above, not raw flags or provider values; all field names are fixed.
+    read_daily = Template(
+        "SELECT customer.id, segments.date, metrics.cost_micros FROM customer "
+        "WHERE segments.date BETWEEN '$first' AND '$last' ORDER BY segments.date"
+    )
+    query = read_daily.substitute(first=first.isoformat(), last=last.isoformat())
+    daily = {}
+    tokens = set()
+    body = {"query": query}
+    for _ in range(10):
+        page = search(body)
+        if not isinstance(page, dict):
+            raise ValueError("Invalid Google Ads report")
+        batch = page.get("results", [])
+        if not isinstance(batch, list):
+            raise ValueError("Invalid Google Ads rows")
+        for row in batch:
+            if not isinstance(row, dict) or not all(
+                isinstance(row.get(key), dict) for key in ("customer", "segments", "metrics")
+            ):
+                raise ValueError("Invalid Google Ads row")
+            when = _invoice_date(row["segments"].get("date"))
+            value = row["metrics"].get("costMicros")
+            if (row["customer"].get("id") != customer_id or not first <= when <= last
+                    or not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,19}", value)
+                    or int(value) > 2**63 - 1):
+                raise ValueError("Invalid Google Ads cost or scope")
+            micros = int(value)
+            if when in daily and daily[when] != micros:
+                raise ValueError("Conflicting Google Ads daily totals")
+            daily[when] = micros
+        token = page.get("nextPageToken")
+        if token is None:
+            break
+        if not isinstance(token, str) or not token or len(token) > 4096 or token in tokens:
+            raise ValueError("Incomplete Google Ads pagination")
+        tokens.add(token)
+        body = {"query": query, "pageToken": token}
+    else:
+        raise ValueError("Google Ads page limit exceeded")
+
+    return {
+        "verification_status": "PROVISIONAL", "costs_complete": False,
+        "customer_resource": resource, "currency": currency,
+        "reporting_timezone": reporting_timezone, "start": start, "end": end,
+        "observed_cost_micros": sum(daily.values()) if daily else None,
+        "days_with_evidence": len(daily), "days_without_rows": days - len(daily),
+        "rows": [
+            {"date": when.isoformat(), "cost_micros": micros}
+            for when, micros in sorted(daily.items())
+        ],
+        "basis": "serving_cost_not_settled_invoice",
+    }

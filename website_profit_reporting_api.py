@@ -12,6 +12,7 @@ import hmac
 import json
 import os
 import re
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -45,22 +46,40 @@ def sign_evidence(data: dict[str, Any], key: str) -> str:
     return hmac.new(key.encode("utf-8"), _canonical(unsigned), hashlib.sha256).hexdigest()
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A signed financial field must appear exactly once in the stored JSON."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate evidence field")
+        result[key] = value
+    return result
+
+
 def _load_signed_evidence(period: str, folder: str, signing_key: str) -> dict[str, Any] | None:
-    root = Path(folder).expanduser().resolve()
-    if not root.is_dir():
+    if not _PERIOD.fullmatch(period):
         return None
-    path = root / (period + ".json")
+    # Read from the opened file, not from metadata on a previously checked path.
+    # Linux (the service runtime) supports descriptor-relative, no-follow opens.
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > _MAX_BYTES:
-            return None
-        if path.resolve().parent != root:
-            return None
-        with path.open("rb") as stream:
-            raw = stream.read(_MAX_BYTES + 1)
+        root = Path(folder).expanduser()
+        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            descriptor = os.open(
+                period + ".json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                dir_fd=directory,
+            )
+            with os.fdopen(descriptor, "rb") as stream:
+                metadata = os.fstat(stream.fileno())
+                if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > _MAX_BYTES:
+                    return None
+                raw = stream.read(_MAX_BYTES + 1)
+        finally:
+            os.close(directory)
         if len(raw) > _MAX_BYTES:
             return None
-        envelope = json.loads(raw)
-    except (OSError, UnicodeError, ValueError):
+        envelope = json.loads(raw, object_pairs_hook=_unique_json_object)
+    except (OSError, UnicodeError, ValueError, RecursionError, AttributeError, NotImplementedError):
         return None
     if not isinstance(envelope, dict):
         return None
@@ -69,7 +88,7 @@ def _load_signed_evidence(period: str, folder: str, signing_key: str) -> dict[st
         return None
     try:
         expected = sign_evidence(envelope, signing_key)
-    except (TypeError, ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError, RecursionError):
         return None
     if not hmac.compare_digest(provided, expected):
         return None

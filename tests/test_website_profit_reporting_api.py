@@ -445,6 +445,30 @@ class WebsiteProfitApiTests(unittest.TestCase):
         response = self.request()
         self.assertEqual(response.get_json()["status"], "unverified")
 
+    def test_signed_evidence_requires_unique_fields(self):
+        body = self.evidence()
+        path = Path(self.tempdir.name, "2025-04.json")
+        encoded = json.dumps(body)
+        path.write_text('{"reporting_period": "2025-04", ' + encoded[1:], encoding="utf-8")
+        self.assertEqual(self.request().json["verification_status"], "UNVERIFIED")
+
+    def test_evidence_storage_requires_a_regular_file(self):
+        path = Path(self.tempdir.name, "2025-04.json")
+        path.mkdir()
+        self.assertEqual(self.request().json["verification_status"], "UNVERIFIED")
+
+    def test_signed_files_are_reused_when_the_reporting_app_is_recreated(self):
+        self.evidence()
+        restarted = Flask("recreated_reporting_app")
+        restarted.register_blueprint(create_profit_blueprint())
+        with restarted.test_client() as client:
+            response = client.get(
+                "/api/admin/website-profit?period=2025-04",
+                headers={"Authorization": "Bearer " + self.token},
+            )
+        self.assertEqual(response.json["verification_status"], "VERIFIED")
+        self.assertEqual(response.json["net_profit_usd"], "6.00")
+
     def test_malformed_evidence_returns_invalid_not_500(self):
         record = self.evidence()
         record["cost_events"][0]["amount_usd"] = "invalid"

@@ -332,3 +332,107 @@ class InvoiceObservationTests(unittest.TestCase):
         self.assertIsNone(result["stripe"])
         self.assertIsNone(result["net_profit_per_visitor_usd"])
         self.assertEqual(result["invoice_observations"]["in_window_service_observed_minor"], {"USD": 1200})
+
+
+class GoogleAdsSourceTests(unittest.TestCase):
+    customer_id = "1234567890"
+
+    def account(self, **overrides):
+        account = {"id": self.customer_id, "currencyCode": "USD", "timeZone": WINDOW["reporting_timezone"]}
+        return {"results": [{"customer": {**account, **overrides}}]}
+
+    def row(self, day="2026-10-01", micros="1234567"):
+        return {"customer": {"id": self.customer_id}, "segments": {"date": day},
+                "metrics": {"costMicros": micros}}
+
+    def collect(self, *responses):
+        from website_profit_sources import collect_google_ads
+
+        pages = iter([self.account(), *responses])
+        return collect_google_ads(lambda body: next(pages), customer_id=self.customer_id, **WINDOW)
+
+    def test_reads_daily_spend_without_counting_repeated_provider_rows(self):
+        result = self.collect(
+            {"results": [self.row()], "nextPageToken": "next"},
+            {"results": [self.row(), self.row("2026-10-02", "0")]},
+        )
+        self.assertEqual(result["observed_cost_micros"], 1234567)
+        self.assertEqual(result["days_with_evidence"], 2)
+        self.assertEqual(result["days_without_rows"], 29)
+        self.assertEqual(result["basis"], "serving_cost_not_settled_invoice")
+        self.assertFalse(result["costs_complete"])
+        self.assertNotIn("signature", result)
+
+    def test_empty_report_is_unavailable_not_zero(self):
+        result = self.collect({})
+        self.assertIsNone(result["observed_cost_micros"])
+        self.assertEqual(result["days_without_rows"], 31)
+
+    def test_account_scope_mismatch_does_not_read_daily_data(self):
+        from website_profit_sources import collect_google_ads
+
+        for bad in (self.account(id="0123456789"), self.account(timeZone="UTC"),
+                    self.account(manager=True), self.account(currencyCode="")):
+            calls = []
+            def search(body):
+                calls.append(body)
+                return bad
+
+            with self.assertRaises(ValueError):
+                collect_google_ads(search, customer_id=self.customer_id, **WINDOW)
+            self.assertEqual(len(calls), 1)
+
+    def test_conflicting_or_malformed_rows_never_return_partial_amounts(self):
+        for rows in ([self.row(), self.row(micros="7654321")],
+                     [self.row(day="2026-11-01")],
+                     [self.row(micros="9.5")],
+                     [self.row(micros="9223372036854775808")],
+                     [self.row(micros=True)]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                self.collect({"results": rows})
+
+    def test_repeated_page_token_fails_closed(self):
+        with self.assertRaises(ValueError):
+            self.collect({"nextPageToken": "repeat"}, {"nextPageToken": "repeat"})
+
+    def test_ads_only_uses_only_google_search_and_keeps_credentials_out_of_output(self):
+        args = ["--google-ads-only", "--google-ads-customer-id", self.customer_id,
+                "--start", WINDOW["start"], "--end", WINDOW["end"],
+                "--timezone", WINDOW["reporting_timezone"]]
+        fixtures = {
+            "NIJA_PROFIT_GOOGLE_ADS_API_VERSION": "v26",
+            "NIJA_PROFIT_GOOGLE_ADS_ACCESS_TOKEN": "fixture-oauth",
+            "NIJA_PROFIT_GOOGLE_ADS_DEVELOPER_TOKEN": "fixture-developer",
+            "NIJA_PROFIT_GOOGLE_ADS_LOGIN_CUSTOMER_ID": "0123456789",
+        }
+        output = io.StringIO()
+        with patch.dict(os.environ, fixtures, clear=True), redirect_stdout(output), patch(
+            "scripts.collect_website_profit_sources._request",
+            side_effect=[self.account(), {"results": [self.row()]}],
+        ) as request:
+            self.assertEqual(main(args), 0)
+        self.assertEqual(request.call_count, 2)
+        for read in request.call_args_list:
+            self.assertEqual(read.args[0], "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search")
+            self.assertEqual(read.kwargs["provider_headers"]["login-customer-id"], "0123456789")
+            self.assertTrue(read.args[2]["query"].startswith("SELECT "))
+        data = json.loads(output.getvalue())
+        self.assertIsNone(data["ga4"])
+        self.assertIsNone(data["stripe"])
+        self.assertIsNone(data["net_profit_per_visitor_usd"])
+        self.assertFalse(data["costs_complete"])
+        self.assertEqual(data["google_ads_observations"]["observed_cost_micros"], 1234567)
+        self.assertNotIn("fixture-oauth", output.getvalue())
+        self.assertNotIn("fixture-developer", output.getvalue())
+
+    def test_missing_credentials_fail_before_reading_any_provider(self):
+        output, errors = io.StringIO(), io.StringIO()
+        args = ["--google-ads-only", "--google-ads-customer-id", self.customer_id,
+                "--start", WINDOW["start"], "--end", WINDOW["end"],
+                "--timezone", WINDOW["reporting_timezone"]]
+        with patch.dict(os.environ, {}, clear=True), redirect_stdout(output), redirect_stderr(errors), patch(
+            "scripts.collect_website_profit_sources._request",
+        ) as request:
+            self.assertEqual(main(args), 2)
+        request.assert_not_called()
+        self.assertEqual(output.getvalue(), "")

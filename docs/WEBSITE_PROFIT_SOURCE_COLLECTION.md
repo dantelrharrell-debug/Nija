@@ -133,3 +133,27 @@ or currencies fail closed. Invoices spanning report boundaries remain explicitly
 unallocated; paid receipts are summarized separately and must not be added to the
 service-period amount. Empty observed totals are not evidence of zero expenses.
 This input cannot certify costs, sign a report, or publish to the dashboard.
+
+## Optional Google Ads serving-cost observation
+
+If the existing finance runtime already has approved Google Ads reporting access,
+use the same collector with `--google-ads-only --google-ads-customer-id ID`, plus
+the required start, end and timezone. To collect Ads alongside GA4 and Stripe,
+omit `--google-ads-only` and provide the existing GA4 and Stripe arguments.
+Inject the existing access and developer tokens using
+`NIJA_PROFIT_GOOGLE_ADS_ACCESS_TOKEN` and
+`NIJA_PROFIT_GOOGLE_ADS_DEVELOPER_TOKEN`, set
+`NIJA_PROFIT_GOOGLE_ADS_API_VERSION` to an active version, and only for
+manager-authorized access set `NIJA_PROFIT_GOOGLE_ADS_LOGIN_CUSTOMER_ID`.
+Do not grant new permissions or create a provider account just to run it.
+
+The only Ads request is the official search endpoint with SELECT queries.
+The collector verifies the non-manager customer, currency and timezone before
+reading daily serving costs. Repeated identical rows count once; conflicts
+stop the collection, and unreported dates remain unknown. The unsigned output
+preserves the original currency and integer micros. Do not add the resulting
+serving cost to the corresponding Google invoice: reconcile both to one
+accounting basis, matching currency, credits, and reporting dates first.
+
+References: [Google Ads Search](https://developers.google.com/google-ads/api/rest/common/search)
+and [authorization headers](https://developers.google.com/google-ads/api/rest/auth).

@@ -7,24 +7,44 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../revenue_command_center/index.html'), 'utf8');
 const firstScript = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
-function boot(raw) {
+test('ships one valid dashboard document with unambiguous controls', () => {
+  assert.equal((html.match(/<!doctype html>/gi) || []).length, 1);
+  assert.equal((html.match(/<main(?:\s|>)/gi) || []).length, 1);
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const id of ['week-ending', 'bind-0', 'bind-1', 'profit', 'prior', 'metrics']) {
+    assert.ok(ids.includes(id), 'Missing dashboard control: ' + id);
+  }
+});
+
+function boot(raw, now = '2028-03-02T12:00:00Z') {
   const inputs = new Map();
   const element = () => ({append() {}, setAttribute(name, value) {
     if (name === 'aria-label') inputs.set(value, this);
   }});
   const nodes = new Map();
+  const downloads = [];
+  class TestDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+  }
   const context = vm.createContext({
+    Date: TestDate,
+    Blob,
+    URL: {
+      createObjectURL(blob) { downloads.push(blob); return 'blob:fixture'; },
+      revokeObjectURL() {},
+    },
     document: {
       getElementById(key) {
         if (!nodes.has(key)) nodes.set(key, element());
         return nodes.get(key);
       },
-      createElement: element,
+      createElement(tag) { return tag === 'a' ? {click() {}} : element(); },
     },
     localStorage: {getItem: () => raw, setItem() {}},
   });
   vm.runInContext(firstScript, context);
-  return {context, nodes, inputs};
+  return {context, nodes, inputs, downloads};
 }
 
 function bind(raw, period = 0, weekEnding = '2026-11-29') {
@@ -143,4 +163,35 @@ test('a stored binding does not authorize modified financial inputs or a new dat
   for (const change of [{weekEnding: '2026-12-13'}, {'Visitors-0': '1'}, {'Refunds USD-0': '0'}]) {
     assert.match(boot(JSON.stringify({...JSON.parse(saved), ...change})).nodes.get('profit').textContent, /reconcile and bind/);
   }
+});
+
+test('requires all seven days to be complete in Pacific Time', () => {
+  const {nodes} = boot(JSON.stringify(complete), '2026-12-02T07:59:59Z');
+  const week = nodes.get('week-ending');
+  for (const value of ['2026-12-01', '2026-12-02']) {
+    week.value = value;
+    week.oninput();
+    assert.equal(nodes.get('bind-0').disabled, true);
+    assert.match(nodes.get('profit').textContent, /^Unavailable/);
+  }
+  week.value = '2026-11-30';
+  week.oninput();
+  nodes.get('bind-0').onclick();
+  assert.equal(nodes.get('bind-0').disabled, false);
+  assert.match(nodes.get('profit').textContent, /75\.00 USD/);
+});
+
+test('exports the owner-selected dates, not a different rolling period', async () => {
+  const {downloads, nodes} = boot(JSON.stringify(complete));
+  nodes.get('export').onclick();
+  assert.equal(downloads.length, 0);
+  const ending = nodes.get('week-ending');
+  ending.value = '2026-11-29';
+  ending.oninput();
+  nodes.get('export').onclick();
+  assert.equal(downloads.length, 1);
+  const payload = JSON.parse(await downloads[0].text());
+  assert.deepEqual(payload.periods, [['2026-11-23', '2026-11-29'], ['2026-11-16', '2026-11-22']]);
+  assert.equal(payload.timezone, 'America/Los_Angeles');
+  assert.equal(payload.provisional, true);
 });
