@@ -418,3 +418,23 @@ def test_companion_growth_cannot_exceed_copy_budget(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="maximum safe snapshot size"):
         snapshot._copy_companion(source, destination)
     assert not destination.exists() or destination.stat().st_size <= 8
+
+
+def test_restore_rejects_fifo_swapped_in_at_open(tmp_path, monkeypatch):
+    os = snapshot.os
+    if not hasattr(os, "mkfifo") or not hasattr(os, "O_NONBLOCK"):
+        pytest.skip("requires Unix FIFO and nonblocking file open support")
+    archive = tmp_path / "restore.tar.gz"
+    archive.write_bytes(b"regular archive placeholder")
+    original_open = os.open
+
+    def replace_at_open(path, flags, *args, **kwargs):
+        if Path(path) == archive:
+            archive.unlink()
+            os.mkfifo(archive)
+            assert flags & os.O_NONBLOCK, "opening a FIFO without a writer must never block"
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", replace_at_open)
+    with pytest.raises(ValueError, match="unsafe or oversized source archive"):
+        snapshot.verify_snapshot(archive)

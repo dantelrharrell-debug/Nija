@@ -126,6 +126,8 @@ jobs:
           python-version: '3.11'
       - name: Install offline checks
         run: python -m pip install pytest==8.2.2 cryptography==46.0.3 detect-secrets==1.5.0
+      - name: Fetch historical verifier source for offline restore tests
+        run: git fetch --no-tags --depth=1 origin f7ffa0692c8c00466a8a58587aa186a63b74687b
       - name: Run mandatory commissioning regressions offline
         env:
           NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'

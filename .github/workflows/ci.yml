@@ -25,6 +25,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Fetch historical verifier source for offline restore tests
+        run: git fetch --no-tags --depth=1 origin f7ffa0692c8c00466a8a58587aa186a63b74687b
+
       - name: Start SSH agent and add private key
         if: ${{ env.SSH_PRIVATE_KEY != '' }}
         uses: webfactory/ssh-agent@v0.10.0
