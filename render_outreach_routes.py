@@ -9,15 +9,15 @@ It exposes only server-to-server outreach endpoints protected by
 from __future__ import annotations
 
 import hmac
+import http.client
 import json
 import os
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 from typing import Any, Optional
 
-JUSTCALL_API_BASE = "https://api.justcall.io/v2.1"
+_JUSTCALL_HOST = "api.justcall.io"
+_MAX_PROVIDER_BYTES = 4 * 1024 * 1024
 _E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 _AGENT_ID_RE = re.compile(r"^agent_[A-Za-z0-9_-]+$")
 _MAX_BODY_BYTES = 32768
@@ -79,52 +79,61 @@ def _timeout_seconds() -> float:
         return 15.0
 
 
+def _request_provider_json(
+    method: str,
+    path: str,
+    *,
+    payload: Optional[dict[str, Any]] = None,
+    user_agent: str,
+) -> object:
+    """Send credentials to the fixed JustCall HTTPS origin and reject redirects."""
+    if not path.startswith("/") or path.startswith("//"):
+        raise OutreachProviderError("Invalid JustCall API path")
+    api_key, api_secret = _credentials()
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    headers = {
+        "Authorization": f"{api_key}:{api_secret}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": user_agent,
+    }
+    connection = http.client.HTTPSConnection(_JUSTCALL_HOST, timeout=_timeout_seconds())
+    try:
+        connection.request(method, f"/v2.1{path}", body=body, headers=headers)
+        response = connection.getresponse()
+        status = int(response.status)
+        if not 200 <= status < 300:
+            # Provider error bodies can contain contact details.
+            raise OutreachProviderError(
+                f"JustCall API request failed with HTTP {status}", status_code=status,
+            )
+        response_body = response.read(_MAX_PROVIDER_BYTES + 1)
+    except (http.client.HTTPException, OSError, ValueError) as exc:
+        raise OutreachProviderError("Unable to reach JustCall API") from exc
+    finally:
+        connection.close()
+
+    if len(response_body) > _MAX_PROVIDER_BYTES:
+        raise OutreachProviderError("JustCall API response exceeded the size limit", status_code=status)
+    if not response_body:
+        return {}
+    try:
+        return json.loads(response_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise OutreachProviderError(
+            "JustCall returned an invalid JSON response", status_code=status,
+        ) from exc
+
+
 def _provider_request(
     method: str,
     path: str,
     *,
     payload: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    api_key, api_secret = _credentials()
-    body = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        f"{JUSTCALL_API_BASE}{path}",
-        data=body,
-        headers={
-            "Authorization": f"{api_key}:{api_secret}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": "NIJA-Outreach-Render/1.0",
-        },
-        method=method,
+    decoded = _request_provider_json(
+        method, path, payload=payload, user_agent="NIJA-Outreach-Render/1.0",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=_timeout_seconds()) as response:
-            response_body = response.read()
-            status = int(response.status)
-    except urllib.error.HTTPError as exc:
-        # Provider bodies can contain phone/contact data. Do not echo them.
-        raise OutreachProviderError(
-            f"JustCall API request failed with HTTP {exc.code}",
-            status_code=int(exc.code),
-        ) from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise OutreachProviderError("Unable to reach JustCall API") from exc
-
-    if not 200 <= status < 300:
-        raise OutreachProviderError(
-            f"JustCall API request failed with HTTP {status}",
-            status_code=status,
-        )
-    if not response_body:
-        return {}
-    try:
-        decoded = json.loads(response_body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise OutreachProviderError(
-            "JustCall returned an invalid JSON response",
-            status_code=status,
-        ) from exc
     if not isinstance(decoded, dict):
         raise OutreachProviderError("JustCall returned an unexpected response format")
     return decoded
