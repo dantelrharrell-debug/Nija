@@ -286,6 +286,24 @@ def prepare_candidate(source: str) -> str:
         source, _HOME_SETUP,
         "    test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash' && \\\n",
     )
+    # Report fixed, non-sensitive labels while retaining every original check.
+    source = _replace_once(
+        source,
+        "RUN install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh && \\\n",
+        "RUN (install -d -m 0700 -o nija -g nija /home/nija /home/nija/.ssh "
+        "|| { echo 'candidate_runtime: directory_install_failed' >&2; exit 1; }) && \\\n",
+    )
+    for assertion, label in (
+        ("test \"$(getent passwd nija | cut -d: -f6-7)\" = '/home/nija:/bin/bash'", "account_home_shell"),
+        ("test -x /bin/bash", "bash_executable"),
+        ("test \"$(stat -c '%a' /home/nija/.ssh)\" = '700'", "ssh_mode"),
+    ):
+        # The original final-stage assertion must be present exactly once.
+        source = _replace_once(
+            source, assertion,
+            "(" + assertion + " || { echo 'candidate_runtime: " + label
+            + "_failed' >&2; exit 1; })",
+        )
     if any(token in source for token in ("apt-get ", "groupadd ", "useradd ", "usermod ")):
         raise ValueError("unconverted distribution-specific instruction")
     return source
