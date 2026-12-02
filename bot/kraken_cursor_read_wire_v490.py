@@ -19,9 +19,13 @@ _CURSOR_READ_ENDPOINTS = frozenset((
 def cursor_read_params(broker: Any, endpoint: str, params: Mapping[str, Any]) -> dict[str, Any]:
     """Return a new dict, lowering only supported direct-mode boolean flags."""
     output = dict(params)
-    if (endpoint not in _CURSOR_READ_ENDPOINTS
+    if ((endpoint not in _CURSOR_READ_ENDPOINTS and endpoint != "QueryTrades")
             or getattr(broker, "_gateway_url", None) != ""
             or getattr(broker, "_gateway_only_mode", False) is True):
+        return output
+    if endpoint == "QueryTrades":
+        if type(output.get("ledgers")) is bool:
+            output["ledgers"] = "true" if output["ledgers"] else "false"
         return output
 
     if endpoint in {"TradesHistory", "ClosedOrders"} and type(output.get("consolidate_taker")) is bool:

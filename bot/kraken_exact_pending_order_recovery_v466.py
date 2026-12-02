@@ -19,6 +19,7 @@ import time
 from typing import Any, Iterable, Mapping
 
 from bot.durable_recovery_state import write_recovery_state
+from bot.kraken_cursor_read_wire_v490 import cursor_read_params
 from bot.kraken_live_history_recovery import _private_regular, _recovery_mode_conflict, _request
 from scripts.nija_kraken_readonly_history_collector_v441 import _broker_account_scope
 
@@ -99,7 +100,9 @@ def _query(broker: Any, category: Any, scope: str,
     if not callable(call) or category is None:
         raise ExactReadDenied("broker_private_read_unavailable")
     params = {"txid": ",".join(txids), "trades": endpoint == "QueryOrders"}
-    payload = call(endpoint, params, category=category)
+    if endpoint == "QueryTrades":
+        params["ledgers"] = True
+    payload = call(endpoint, cursor_read_params(broker, endpoint, params), category=category)
     if _broker_account_scope(broker) != scope:
         raise ExactReadDenied("broker_scope_changed")
     if not isinstance(payload, Mapping) or payload.get("error") != []:
@@ -152,6 +155,7 @@ def _collect(broker: Any, category: Any,
         trades.update(response)
     if set(trades) != tids:
         raise ExactReadDenied("trade_batch_union_incomplete")
+    trade_fills_with_ledger_references = 0
     for tid, trade in trades.items():
         if not isinstance(trade, dict) or trade.get("ordertxid") not in pending:
             raise ExactReadDenied("trade_order_link_missing")
@@ -167,9 +171,16 @@ def _collect(broker: Any, category: Any,
         if (not all(math.isfinite(x) for x in numbers)
                 or numbers[0] <= 0 or numbers[1] <= 0 or numbers[2] < 0):
             raise ExactReadDenied("trade_price_quantity_fee_invalid")
+        references = trade.get("ledgers", [])
+        if (not isinstance(references, list)
+                or any(not isinstance(ref, str) or not _ORDER_ID.fullmatch(ref) for ref in references)
+                or len(set(references)) != len(references)):
+            raise ExactReadDenied("trade_ledger_references_invalid")
+        trade_fills_with_ledger_references += bool(references)
     return {
         "orders": orders, "trades": trades,
         "order_count": len(orders), "trade_count": len(trades),
+        "trade_fills_with_ledger_references": trade_fills_with_ledger_references,
         "exact_trade_links_read": True,
         "broker_account_identity_independently_verified": False,
         "atomic_broker_ledger_snapshot_verified": False,
