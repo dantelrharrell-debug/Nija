@@ -18,6 +18,8 @@ from bot import kraken_redis_evidence as redis
 from bot import kraken_startup_evidence_binding as startup
 from bot import kraken_protected_startup_root as root
 from bot import pretrade_independent_attestation as diagnostic
+from bot import writer_authority_generation_convergence_v57_patch as writer_convergence
+from bot import writer_generation_handoff_v45_patch as writer_handoff
 from bot.pretrade_attestation_validation_v452 import REQUIRED
 from bot.startup_two_phase_policy_v8 import evaluate_startup_transition
 from bot.tests import test_kraken_ledger_evidence as ledger_data
@@ -62,8 +64,29 @@ def wire_writer(broker, inventory, monkeypatch):
     values = inventory.redis.values
     key_id = scope.api_key_sha256[:16]
 
+    process_token = scope.process_lock_value.split(":", 1)[0]
+    process_runtime = SimpleNamespace(
+        acquired=True,
+        lost=False,
+        _local_fallback=False,
+        _generation=scope.process_generation,
+        _token=process_token,
+        _lock_key=controls[0],
+        _lock_value=scope.process_lock_value,
+        _client=SimpleNamespace(
+            # The canonical entrypoint Redis client decodes its responses.
+            get=lambda key: values.get(key, b"").decode(),
+            pttl=lambda key: inventory.redis.ttls.get(key, -2),
+        ),
+    )
+    monkeypatch.setenv("NIJA_WRITER_FENCING_TOKEN", process_token)
+    monkeypatch.setenv("NIJA_LEASE_GENERATION_KEY", controls[1])
+    monkeypatch.setattr(writer_convergence, "_v45_module", lambda: writer_handoff)
+    monkeypatch.setattr(writer_handoff, "_runtime", lambda: (process_runtime, ""))
+
     def process_fence():
-        assert values[controls[0]].decode() == scope.process_lock_value
+        proof, reason = writer_handoff._prove_process_writer()
+        assert proof is not None and reason == "", reason
 
     def lease(key):
         assert key == key_id
