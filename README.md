@@ -14,6 +14,14 @@
 | Leads and outreach | [#4330](https://github.com/dantelrharrell-debug/Nija/pull/4330) restricts Apollo probe transport; [#4331](https://github.com/dantelrharrell-debug/Nija/pull/4331) validates lead audit timestamps; [#4340](https://github.com/dantelrharrell-debug/Nija/pull/4340) confines JustCall transport. | Confirm consent, deduplication, forwarding receipts and actual delivery; no provider changes inferred. |
 | Security | [#4336](https://github.com/dantelrharrell-debug/Nija/pull/4336) pins scanning actions; [#4338](https://github.com/dantelrharrell-debug/Nija/pull/4338) excludes local credentials and SQLite state from build contexts; [#4339](https://github.com/dantelrharrell-debug/Nija/pull/4339) and [#4341](https://github.com/dantelrharrell-debug/Nija/pull/4341) remove fixed synthetic credential literals; [#4328](https://github.com/dantelrharrell-debug/Nija/pull/4328) minimizes profile audit logs. | Exact-head mandatory security, secret, package and container gates; independent review of changed source pins. Diagnostic PRs and scoped passes are not repository-wide clearance. |
 
+### December 1 evening recovery follow-up (6:31 PM Pacific)
+
+- [#4348](https://github.com/dantelrharrell-debug/Nija/pull/4348) distinguishes uncategorized Kraken history receipt failures from typed failures without exposing private exception details. All 26 focused cases and scoped security checks were reported passing; checksum-pinned code was exercised against three retained production receipts in a separate read-only interpreter, without new Kraken queries.
+- [#4349](https://github.com/dantelrharrell-debug/Nija/pull/4349) retains redacted private-read timeout diagnostics. This is diagnostic progress, not successful history collection.
+- [#4351](https://github.com/dantelrharrell-debug/Nija/pull/4351) recognizes the verified live deployment in backup capture and restore tooling. Its PR reports authenticated Render Shell comparison of four running verifier blobs against the exact deployed commit, all matching the previously pinned verifier set; 12 focused tests passed. This narrows verifier provenance uncertainty but does not prove off-host backup custody, successful production-data restore, complete broker reconciliation or order readiness.
+
+The next acceptance steps remain verified backup custody and isolated restore, genuine history reconciliation, protected collector startup and fresh authenticated observations, exact-artifact security clearance and applicable activation authorization. No new runtime inspection was performed for this documentation checkpoint.
+
 Maintain fail-closed order admission, single-writer and nonce fencing, protective exits, risk limits and kill switches. No new production inspection, deployment, broker order, payment activation, credential change or private-data publication is part of this README update.
 
 ---
