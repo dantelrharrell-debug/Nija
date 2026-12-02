@@ -453,6 +453,9 @@ def verify_runtime_openssl_text(version: str) -> tuple[int, int, int]:
 
 def verify_python_openssl(version: str, version_info: tuple[int, ...]) -> tuple[int, int, int]:
     """Cross-check CPython 3.11's five-field tuple against the runtime version text."""
+    _require(isinstance(version_info, tuple) and len(version_info) == 5 and
+             all(type(component) is int and 0 <= component <= 255 for component in version_info),
+             "system OpenSSL version tuple is malformed")
     major, minor, patch = verify_runtime_openssl_text(version)
     # CPython 3.11 splits OpenSSL 3's 0xMNN00PP0 encoding using legacy fields.
     _require(version_info == (major, minor, 0, patch, 0), "Python OpenSSL version evidence disagrees")

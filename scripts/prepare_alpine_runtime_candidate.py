@@ -189,6 +189,8 @@ RUN python -m pip check && \\
 
 _DEPENDENCY_COPY = """\
 # Copy complete unchanged runtime dependencies, excluding the build-tool venv.
+# COPY merges directories; remove base code and metadata before the verified tree.
+RUN rm -rf -- /usr/local/lib/python3.11/site-packages
 COPY --from=alpine-dependencies /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=alpine-dependencies /usr/local/bin /usr/local/bin
 COPY --from=alpine-dependencies /opt/alpine_runtime_candidate_checks.py /app/scripts/alpine_runtime_candidate_checks.py

@@ -11,7 +11,8 @@ import json
 from pathlib import Path
 import shlex
 import stat
-import subprocess
+# Required for executable shell and filesystem regression tests reviewed below.
+import subprocess  # nosec B404
 import tarfile
 import tempfile
 import unittest
@@ -85,6 +86,70 @@ class AlpineRecipeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     prepare.prepare_candidate(source)
 
+    def test_runtime_dependency_copy_replaces_stale_code_and_metadata(self) -> None:
+        """Reproduce directory-overlay leftovers and execute the candidate cleanup."""
+        import shutil
+
+        candidate = prepare.prepare_candidate(self.source)
+        runtime = candidate.split("\nFROM ${PYTHON_BASE}\n", 1)[1]
+        site_packages = "/usr/local/lib/python3.11/site-packages"
+        copy_instruction = "COPY --from=alpine-dependencies " + site_packages + " " + site_packages
+        instructions = runtime.splitlines()
+        self.assertEqual(instructions.count(copy_instruction), 1)
+        cleanup = instructions[instructions.index(copy_instruction) - 1]
+        self.assertEqual(cleanup, "RUN rm -rf -- " + site_packages)
+        self.assertEqual(candidate.count(cleanup), 1)
+        base_files = {
+            "pip/__init__.py": b"base pip",
+            "pip-24.0.dist-info/METADATA": b"Version: 24.0\n",
+            "pip/_vendor/wheel/legacy_only.py": b"stale vendored code",
+            "pip/_vendor/wheel-0.45.1.dist-info/METADATA": b"Version: 0.45.1\n",
+            "setuptools-79.0.1.dist-info/METADATA": b"Version: 79.0.1\n",
+            "setuptools/_vendor/jaraco/context_legacy.py": b"stale vendored code",
+            "setuptools/_vendor/jaraco.context-5.3.0.dist-info/METADATA": b"Version: 5.3.0\n",
+            "base-only.pth": b"stale base hook",
+        }
+        builder_files = {
+            "pip/__init__.py": b"builder pip",
+            "pip-26.3.dist-info/METADATA": b"Version: 26.3\n",
+            "pip/_vendor/wheel/util.py": b"verified builder vendor",
+            "setuptools/__init__.py": b"builder setuptools",
+            "setuptools-84.1.0.dist-info/METADATA": b"Version: 84.1.0\n",
+            "setuptools/_vendor/jaraco/context.py": b"verified builder vendor",
+            ".builder-marker": b"complete builder tree includes hidden files",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory)
+            builder = fixture / "builder" / "site-packages"
+            destination = fixture / "runtime" / "site-packages"
+            for tree, contents in ((builder, builder_files), (destination, base_files)):
+                for name, data in contents.items():
+                    path = tree / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+            outside = destination.parent / "stdlib-sentinel.py"
+            outside.write_bytes(b"preserve adjacent runtime files")
+            # Docker COPY merges directories and overwrites matching files;
+            # an overlay alone leaves base-only code, metadata and hooks behind.
+            shutil.copytree(builder, destination, dirs_exist_ok=True)
+            overlay = {str(path.relative_to(destination)): path.read_bytes()
+                       for path in destination.rglob("*") if path.is_file()}
+            self.assertEqual(overlay, {**base_files, **builder_files})
+            arguments = shlex.split(cleanup.removeprefix("RUN "))
+            self.assertEqual(arguments, ["rm", "-rf", "--", site_packages])
+            arguments[0], arguments[-1] = "/bin/rm", str(destination)
+            # Execute the reviewed cleanup with a fixed rm executable; rebind
+            # the package operand to a private disposable fixture.
+            subprocess.run(  # nosec B603
+                arguments, check=True, capture_output=True, timeout=5,
+            )
+            self.assertFalse(destination.exists())
+            self.assertEqual(outside.read_bytes(), b"preserve adjacent runtime files")
+            shutil.copytree(builder, destination)
+            replaced = {str(path.relative_to(destination)): path.read_bytes()
+                        for path in destination.rglob("*") if path.is_file()}
+            self.assertEqual(replaced, builder_files)
+
     def test_runtime_shell_block_stops_at_each_failed_assertion(self) -> None:
         """Execute generated shell logic with disposable account/filesystem stand-ins."""
         candidate = prepare.prepare_candidate(self.source)
@@ -154,7 +219,9 @@ fi
                     executable = fixture / name
                     executable.write_text(script, encoding="utf-8")
                     executable.chmod(0o700)
-                result = subprocess.run(
+                # Execute repository-owned generated shell with fixed private
+                # stand-ins and a restricted environment; no external input.
+                result = subprocess.run(  # nosec B603
                     ["/bin/sh", "-c", test_wrapper + command],
                     cwd=fixture,
                     env={"PATH": str(fixture) + ":/usr/bin:/bin", "HOME": directory,
@@ -181,12 +248,15 @@ fi
             ssh = home / ".ssh"
             home.mkdir(mode=0o755)
             home.chmod(0o2755)
-            subprocess.run(
+            # Fixed absolute executable and arguments target disposable paths.
+            subprocess.run(  # nosec B603
                 ["/usr/bin/install", "-d", "-m", "0700", str(home), str(ssh)],
                 check=True, capture_output=True, timeout=5,
             )
             self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (home, ssh)], [0o2700, 0o2700])
-            subprocess.run(
+            # Fixed absolute executable uses the reviewed fixture's mode and
+            # disposable paths to verify that inherited special bits are cleared.
+            subprocess.run(  # nosec B603
                 ["/bin/chmod", mode, str(home), str(ssh)],
                 check=True, capture_output=True, timeout=5,
             )
@@ -406,17 +476,37 @@ class SourceArchiveEvidenceTests(unittest.TestCase):
             with self.subTest(url=url, digest=digest, version=version), self.assertRaises(RuntimeError):
                 check.verify_source_archives(report)
 
+    def test_openssl_normalizes_actual_cpython_tuple_to_cryptography_version(self) -> None:
+        for patch_version in (10, 11):
+            with self.subTest(patch_version=patch_version):
+                version_text = f"OpenSSL 3.5.{patch_version} 1 Dec 2026"
+                system_version = check.verify_python_openssl(version_text, (3, 5, 0, patch_version, 0))
+                self.assertEqual(system_version, (3, 5, patch_version))
+                self.assertEqual(system_version, check.verify_runtime_openssl_text(version_text))
+
     def test_openssl_rejects_older_patch_and_unreviewed_newer_branch(self) -> None:
         self.assertEqual(check.verify_python_openssl("OpenSSL 3.5.10 1 Dec 2026", (3, 5, 0, 10, 0)), (3, 5, 10))
         for text, version in (
             ("OpenSSL 3.5.9", (3, 5, 0, 9, 0)),
             ("OpenSSL 3.5.10", (3, 5, 0, 9, 0)),
             ("OpenSSL 3.5.10", (3, 5, 10, 0, 0)),
+            ("OpenSSL 3.5.11", (3, 5, 0, 10, 0)),
             ("OpenSSL 3.6.1", (3, 6, 0, 1, 0)),
             ("OpenSSL 4.0.0", (4, 0, 0, 0, 0)),
         ):
             with self.subTest(text=text, version=version), self.assertRaises(RuntimeError):
                 check.verify_python_openssl(text, version)
+
+    def test_openssl_rejects_malformed_tuples_and_changed_reserved_fields(self) -> None:
+        for version in (None, "3.5.10", [3, 5, 0, 10, 0], (), (3, 5, 10),
+                        (3, 5, 0, 10), (3, 5, 0, 10, 0, 0), (3, 5, 0, "10", 0),
+                        (3, 5, 0, 10.0, 0), (3, 5, 0, -1, 0), (3, 5, 0, 256, 0),
+                        (3, 5, False, 10, 0), (3, 5, 0, True, 0), (3, 5, 0, 10, False)):
+            with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "tuple is malformed"):
+                check.verify_python_openssl("OpenSSL 3.5.10", version)
+        for version in ((3, 5, 1, 10, 0), (3, 5, 0, 10, 15)):
+            with self.subTest(version=version), self.assertRaisesRegex(RuntimeError, "version evidence disagrees"):
+                check.verify_python_openssl("OpenSSL 3.5.10", version)
 
     def test_rejects_observed_vulnerable_vendored_openssl_and_prereleases(self) -> None:
         self.assertEqual(check.verify_runtime_openssl_text("OpenSSL 3.5.10 1 Dec 2026"), (3, 5, 10))
