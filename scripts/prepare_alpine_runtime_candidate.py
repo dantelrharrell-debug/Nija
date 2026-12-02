@@ -305,10 +305,13 @@ def prepare_candidate(source: str) -> str:
         ("test -x /bin/bash", "bash_executable"),
         ("test \"$(stat -c '%a' /home/nija/.ssh)\" = '700'", "ssh_mode"),
     ):
-        diagnostic = _replace_once(
-            diagnostic, assertion,
+        if diagnostic.count(assertion) != 1:
+            raise ValueError("expected one runtime assertion in reviewed block")
+        diagnostic = diagnostic.replace(
+            assertion,
             "(" + assertion + " || { echo 'candidate_runtime: " + label
             + "_failed' >&2; exit 1; })",
+            1,
         )
     source = _replace_once(source, original, diagnostic)
     if any(token in source for token in ("apt-get ", "groupadd ", "useradd ", "usermod ")):
