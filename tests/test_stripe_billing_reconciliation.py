@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import pytest
 from flask import Flask, request
 
 import stripe_billing_api as billing
@@ -25,7 +26,7 @@ def test_repeat_checkout_reuses_recorded_customer(monkeypatch, tmp_path):
     store = BillingStore(str(tmp_path / "users.db"))
     store.upsert(user_id="nija-user-1", status="checkout_completed", customer_id="cus_existing")
     client = _client(monkeypatch, store)
-    assignment = SimpleNamespace(offer_code=billing.FOUNDING_BETA_OFFER, trial_days=0, to_dict=lambda: {})
+    assignment = SimpleNamespace(offer_code=billing.STANDARD_BETA_OFFER, trial_days=0, to_dict=lambda: {})
     monkeypatch.setattr(billing, "get_commercial_offer_store", lambda: SimpleNamespace(get_assignment=lambda _: assignment))
     monkeypatch.setattr(billing, "get_user_database", lambda: SimpleNamespace(get_user=lambda _: {"email": "user@example.test"}))
     monkeypatch.setattr(billing, "_price_id_for_offer", lambda _: "price_test")
@@ -42,6 +43,18 @@ def test_repeat_checkout_reuses_recorded_customer(monkeypatch, tmp_path):
     assert response.status_code == 200
     assert captured["customer"] == "cus_existing"
     assert "customer_email" not in captured
+
+
+def test_founding_mobile_checkout_does_not_create_a_subscription(monkeypatch, tmp_path):
+    store = BillingStore(str(tmp_path / "users.db"))
+    client = _client(monkeypatch, store)
+    assignment = SimpleNamespace(offer_code=billing.FOUNDING_BETA_OFFER, trial_days=14)
+    monkeypatch.setattr(billing, "get_commercial_offer_store", lambda: SimpleNamespace(get_assignment=lambda _: assignment))
+    monkeypatch.setattr(billing, "_price_id_for_offer", lambda _: pytest.fail("Founding checkout resolved a price"))
+    response = client.post("/api/billing/checkout")
+    assert response.status_code == 409
+    assert response.get_json() == {"error": "founding_checkout_unavailable"}
+    assert store.get("nija-user-1") is None
 
 
 def test_active_subscription_cannot_be_reset_by_repeat_checkout(monkeypatch, tmp_path):

@@ -8,6 +8,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
+from founding_trial_sandbox_workflow import FOUNDING_STRIPE_SANDBOX_ACCOUNT
+from pricing_policy import FOUNDING_BETA_OFFER
+
+_FOUNDING_OFFERS = frozenset((FOUNDING_BETA_OFFER, "founding100"))
+
 class ActivationDenied(ValueError):
     pass
 
@@ -35,20 +40,23 @@ class Ledger(Protocol):
 
 class TestProvider(Protocol):
     mode: str
+    account_id: str
+    livemode: bool
     def create_subscription(self, *, member_id: str, trial_end: datetime, amount_cents: int, currency: str, idempotency_key: str) -> str: ...
 
 def checkout_allowed(enrollment: Enrollment) -> bool:
     """Old checkout subscription creation must never serve Founding 100."""
-    return enrollment.offer != "founding100"
+    return enrollment.offer not in _FOUNDING_OFFERS
 
 def activate_test_only(enrollment: Enrollment, fill: VerifiedFirstFill, ledger: Ledger, provider: TestProvider, *, now: datetime) -> str:
-    if provider.mode != "test":
-        raise ActivationDenied("Stripe TEST mode required")
-    if enrollment.offer != "founding100" or enrollment.canceled:
+    if (provider.mode != "test" or getattr(provider, "livemode", None) is not False
+            or getattr(provider, "account_id", None) != FOUNDING_STRIPE_SANDBOX_ACCOUNT):
+        raise ActivationDenied("the designated Stripe TEST sandbox is required")
+    if checkout_allowed(enrollment) or enrollment.canceled is not False:
         raise ActivationDenied("not eligible")
     if enrollment.existing_subscription_id:
         raise ActivationDenied("existing subscription must remain untouched")
-    if enrollment.member_id != fill.member_id or not fill.live or not fill.filled:
+    if enrollment.member_id != fill.member_id or fill.live is not True or fill.filled is not True:
         raise ActivationDenied("authenticated live fill required")
     for dt in (now, fill.executed_at, enrollment.consent_at, enrollment.consent_expires_at):
         if not isinstance(dt, datetime) or dt.tzinfo is None or dt.utcoffset() is None:

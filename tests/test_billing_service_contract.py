@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import jwt
@@ -27,12 +28,12 @@ def _configured_app(monkeypatch, tmp_path):
     return billing.create_app(store), store
 
 
-def _identity_token() -> str:
+def _identity_token(offer_code=billing.STANDARD_BETA_OFFER) -> str:
     return jwt.encode(
         {
             "sub": "application-123",
             "email": "member@example.test",
-            "offer_code": billing.FOUNDING_BETA_OFFER,
+            "offer_code": offer_code,
             "iss": "nija-identity",
             "aud": "nija-billing",
             "iat": 1780000000,
@@ -110,12 +111,12 @@ def _valid_checkout_session(payment_status="paid"):
         "metadata": {
             "nija_billing_contract": billing._BILLING_CONTRACT,
             "nija_user_id": "application-123",
-            "nija_offer_code": billing.FOUNDING_BETA_OFFER,
+            "nija_offer_code": billing.STANDARD_BETA_OFFER,
         },
         "line_items": {
             "data": [{
                 "quantity": 1,
-                "price": {"id": "price_founder", "product": "prod_founder"},
+                "price": {"id": "price_standard_v2", "product": "prod_standard"},
             }]
         },
         "customer": "cus_1",
@@ -133,13 +134,13 @@ def _valid_subscription(status="active"):
         "metadata": {
             "nija_billing_contract": billing._BILLING_CONTRACT,
             "nija_user_id": "application-123",
-            "nija_offer_code": billing.FOUNDING_BETA_OFFER,
+            "nija_offer_code": billing.STANDARD_BETA_OFFER,
         },
         "items": {
             "data": [{
                 "quantity": 1,
                 "current_period_end": 1999999999,
-                "price": {"id": "price_founder", "product": "prod_founder"},
+                "price": {"id": "price_standard_v2", "product": "prod_standard"},
             }]
         },
     }
@@ -157,17 +158,35 @@ def test_checkout_is_server_bound_and_does_not_grant_entitlement(monkeypatch, tm
     created = state["created"]
     assert created["client_reference_id"] == "application-123"
     assert created["metadata"]["nija_user_id"] == "application-123"
-    assert created["metadata"]["nija_offer_code"] == billing.FOUNDING_BETA_OFFER
+    assert created["metadata"]["nija_offer_code"] == billing.STANDARD_BETA_OFFER
     assert created["metadata"]["nija_billing_contract"] == billing._BILLING_CONTRACT
-    assert created["line_items"] == [{"price": "price_founder", "quantity": 1}]
+    assert created["line_items"] == [{"price": "price_standard_v2", "quantity": 1}]
     assert created["customer_email"] == "member@example.test"
 
     assert store.get_checkout("cs_nija_1")["verified"] is False
     assert store.get_customer("application-123")["entitled"] is False
 
 
+def test_founding_checkout_stays_nonbillable_even_with_broker_setup(monkeypatch, tmp_path):
+    app, store = _configured_app(monkeypatch, tmp_path)
+    monkeypatch.setattr(billing, "_stripe_module", lambda: pytest.fail("Founding checkout reached Stripe"))
+    response = app.test_client().post(
+        "/api/billing/checkout",
+        headers={"Authorization": f"Bearer {_identity_token(billing.FOUNDING_BETA_OFFER)}"},
+    )
+    assert response.status_code == 409
+    assert response.get_json() == {"error": "founding_checkout_unavailable"}
+    assert store.get_customer("application-123") is None
+
+
+def _configure_synthetic_trial_offer(monkeypatch):
+    offer_config = billing._offer_config
+    monkeypatch.setattr(billing, "_offer_config", lambda code: replace(offer_config(code), trial_days=14))
+
+
 def test_trial_outage_creates_no_checkout_or_membership(monkeypatch, tmp_path):
     app, store = _configured_app(monkeypatch, tmp_path)
+    _configure_synthetic_trial_offer(monkeypatch)
     state, stripe = _stripe_fixture()
     monkeypatch.setattr(billing, "_stripe_module", lambda: stripe)
     monkeypatch.setattr(billing, "member_broker_setup_available", lambda: False)
@@ -183,6 +202,7 @@ def test_trial_outage_creates_no_checkout_or_membership(monkeypatch, tmp_path):
 
 def test_open_trial_checkout_not_reissued_during_setup_outage(monkeypatch, tmp_path):
     app, store = _configured_app(monkeypatch, tmp_path)
+    _configure_synthetic_trial_offer(monkeypatch)
     state, stripe = _stripe_fixture()
     monkeypatch.setattr(billing, "_stripe_module", lambda: stripe)
     client = app.test_client()

@@ -68,6 +68,9 @@ def create_checkout_session():
     assignment = get_commercial_offer_store().get_assignment(user_id)
     if assignment is None:
         return jsonify({"error": "Commercial offer not assigned"}), 409
+    # Founding enrollment requires the separate first-trade billing flow.
+    if assignment.offer_code == FOUNDING_BETA_OFFER:
+        return jsonify({"error": "founding_checkout_unavailable"}), 409
 
     try:
         price_id = _price_id_for_offer(assignment.offer_code)

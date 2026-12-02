@@ -46,7 +46,9 @@ def test_all_verified_evidence_creates_only_sandbox_candidate(fixtures):
     ({"consent": None}, "consent_missing"),
     ({"notice": None}, "post_fill_notice_missing"),
     ({"legal_approval": False}, "jurisdiction_not_approved"),
+    ({"legal_approval": "false"}, "jurisdiction_not_approved"),
     ({"cancellation_operational": False}, "cancellation_not_verified"),
+    ({"cancellation_operational": 1}, "cancellation_not_verified"),
     ({"now": datetime(2026, 12, 7, 16)}, "clock_unverified"),
 ])
 def test_required_gate_defaults_to_not_ready(fixtures, change, reason):
@@ -57,6 +59,7 @@ def test_required_gate_defaults_to_not_ready(fixtures, change, reason):
 
 @pytest.mark.parametrize("patch", [
     {"recurring_charge_accepted": False},
+    {"recurring_charge_accepted": "false"},
     {"member_id": "someone-else"},
     {"offer_code": "standard_beta_v2"},
     {"amount_usd": Decimal("99.00")},

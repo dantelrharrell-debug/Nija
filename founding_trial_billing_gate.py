@@ -86,7 +86,7 @@ def evaluate_sandbox_billing_candidate(
         else:
             if current is not None and current < end:
                 reasons.append("trial_not_expired")
-    if consent is None or not consent.recurring_charge_accepted:
+    if consent is None or consent.recurring_charge_accepted is not True:
         reasons.append("consent_missing")
     elif (
         trial is None or consent.member_id != trial.member_id
@@ -113,8 +113,8 @@ def evaluate_sandbox_billing_candidate(
         or not notice.cancellation_url.startswith("https://")
     ):
         reasons.append("post_fill_notice_mismatch")
-    if not legal_approval:
+    if legal_approval is not True:
         reasons.append("jurisdiction_not_approved")
-    if not cancellation_operational:
+    if cancellation_operational is not True:
         reasons.append("cancellation_not_verified")
     return SandboxReadiness("not_ready" if reasons else "sandbox_candidate", tuple(reasons))
