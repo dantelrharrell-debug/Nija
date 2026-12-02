@@ -278,6 +278,32 @@ def test_configured_submission_journal_roundtrip_preserves_order_fence(tmp_path,
         reopened.reserve("new-intent")
 
 
+@pytest.mark.parametrize("include_journal", [False, True])
+def test_generic_offhost_report_does_not_certify_kraken_journal(
+    tmp_path, monkeypatch, capsys, include_journal
+):
+    from bot.kraken_submission_journal import initialize_journal
+    from scripts import nija_offhost_ledger_evidence_report_v448 as reporter
+
+    source = tmp_path / "ledger.db"
+    _ledger(source)
+    monkeypatch.delenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", raising=False)
+    if include_journal:
+        journal_path = tmp_path / "journal.db"
+        initialize_journal(journal_path, "platform:kraken")
+        monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal_path))
+
+    archive = snapshot.create_snapshot(source, tmp_path / "exports")
+    assert reporter.main([
+        "--archive", archive["archive"], "--expected-sha256", archive["sha256"],
+    ]) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["submission_journal_present_in_archive"] is include_journal
+    assert output["submission_journal_verified"] is False
+    assert output["backup_restore_verified"] is False
+    assert output["production_readiness_changed"] is False
+
+
 def test_configured_missing_submission_journal_cannot_produce_backup(tmp_path, monkeypatch):
     source = tmp_path / "live.db"
     _ledger(source)
