@@ -407,17 +407,23 @@ class SourceArchiveEvidenceTests(unittest.TestCase):
                 check.verify_source_archives(report)
 
     def test_openssl_rejects_older_patch_and_unreviewed_newer_branch(self) -> None:
-        check.verify_system_openssl((3, 5, 10, 0, 0))
-        for version in ((3, 5, 9, 0, 0), (3, 6, 1, 0, 0), (4, 0, 0, 0, 0)):
-            with self.subTest(version=version), self.assertRaises(RuntimeError):
-                check.verify_system_openssl(version)
+        self.assertEqual(check.verify_python_openssl("OpenSSL 3.5.10 1 Dec 2026", (3, 5, 0, 10, 0)), (3, 5, 10))
+        for text, version in (
+            ("OpenSSL 3.5.9", (3, 5, 0, 9, 0)),
+            ("OpenSSL 3.5.10", (3, 5, 0, 9, 0)),
+            ("OpenSSL 3.5.10", (3, 5, 10, 0, 0)),
+            ("OpenSSL 3.6.1", (3, 6, 0, 1, 0)),
+            ("OpenSSL 4.0.0", (4, 0, 0, 0, 0)),
+        ):
+            with self.subTest(text=text, version=version), self.assertRaises(RuntimeError):
+                check.verify_python_openssl(text, version)
 
     def test_rejects_observed_vulnerable_vendored_openssl_and_prereleases(self) -> None:
-        self.assertEqual(check.verify_cryptography_openssl("OpenSSL 3.5.10 1 Dec 2026"), (3, 5, 10))
+        self.assertEqual(check.verify_runtime_openssl_text("OpenSSL 3.5.10 1 Dec 2026"), (3, 5, 10))
         for version in ("OpenSSL 4.0.1 9 Jun 2026", "OpenSSL 3.6.1 1 Jan 2026",
                         "OpenSSL 3.5.9", "OpenSSL 3.5.10-dev", "LibreSSL 4.1.0", "", "OpenSSL 3.5"):
             with self.subTest(version=version), self.assertRaises(RuntimeError):
-                check.verify_cryptography_openssl(version)
+                check.verify_runtime_openssl_text(version)
 
     def test_pep517_backend_constraints_enforce_original_wheel_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -442,13 +442,21 @@ def verify_libpq_versions(compiled: int, runtime: int) -> None:
              "psycopg libpq headers/runtime differ from the reviewed PostgreSQL 18.7 package")
 
 
-def verify_cryptography_openssl(version: str) -> tuple[int, int, int]:
-    """Reject vulnerable vendored OpenSSL even when package scanners miss it."""
+def verify_runtime_openssl_text(version: str) -> tuple[int, int, int]:
+    """Require a reviewed OpenSSL release reported by a loaded library."""
     match = re.fullmatch(r"OpenSSL ([0-9]+)\.([0-9]+)\.([0-9]+)(?: [A-Za-z0-9 ]+)?", version)
-    _require(match is not None, "cryptography OpenSSL identity is unrecognized")
+    _require(match is not None, "runtime OpenSSL identity is unrecognized")
     components = tuple(int(item) for item in match.groups())
     verify_system_openssl(components)
     return components
+
+
+def verify_python_openssl(version: str, version_info: tuple[int, ...]) -> tuple[int, int, int]:
+    """Cross-check CPython 3.11's five-field tuple against the runtime version text."""
+    major, minor, patch = verify_runtime_openssl_text(version)
+    # CPython 3.11 splits OpenSSL 3's 0xMNN00PP0 encoding using legacy fields.
+    _require(version_info == (major, minor, 0, patch, 0), "Python OpenSSL version evidence disagrees")
+    return major, minor, patch
 
 
 def loaded_library_hashes(maps: str, prefix: str) -> dict[str, str]:
@@ -488,7 +496,7 @@ def verify_runtime() -> dict:
     _require(identity.pw_dir == "/home/nija" and identity.pw_shell == "/bin/bash", "Render shell identity changed")
     _require(sys.version_info[:3] == (3, 11, 18), "candidate interpreter changed")
     _require(Path(sys.executable).resolve() == Path("/usr/local/bin/python3.11"), "canonical interpreter path changed")
-    verify_system_openssl(ssl.OPENSSL_VERSION_INFO)
+    python_openssl = verify_python_openssl(ssl.OPENSSL_VERSION, ssl.OPENSSL_VERSION_INFO)
     _require(not any(Path("/app").rglob(".render-*")), "protected artifact entered the candidate")
     _require(not Path("/opt/nija-build-tools").exists(), "build-tool environment entered the runtime")
     for binary in ("gcc", "g++", "cmake", "ninja", "git", "cargo", "rustc", "abuild", "pg_config"):
@@ -515,8 +523,8 @@ def verify_runtime() -> dict:
     import xgboost as xgb
 
     crypto_openssl = backend.openssl_version_text()
-    crypto_components = verify_cryptography_openssl(crypto_openssl)
-    _require(crypto_components == ssl.OPENSSL_VERSION_INFO[:3], "OpenSSL implementations use different packages")
+    crypto_components = verify_runtime_openssl_text(crypto_openssl)
+    _require(crypto_components == python_openssl, "OpenSSL implementations use different packages")
     crypto_library = cryptography_library()
     crypto_digest = hashlib.sha256(crypto_library.read_bytes()).hexdigest()
     build_verification = json.loads(Path("/opt/nija-source-build-verification.json").read_text())
