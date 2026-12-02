@@ -5,6 +5,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from contextlib import closing
 
 import pytest
 
@@ -90,6 +91,33 @@ def test_intake_counts_exact_ids_without_reconciling_or_writing(sample):
     ):
         assert report[field] is False
     assert hashlib.sha256(ledger.read_bytes()).hexdigest() == original_hash
+
+
+def test_intake_keeps_one_ledger_snapshot_across_concurrent_commit(sample, monkeypatch):
+    source, ledger, _ = sample
+    connect = sqlite3.connect
+    with closing(connect(ledger)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+
+        def add_pending_close(statement):
+            if statement.startswith("SELECT order_id FROM pending_kraken_closes"):
+                writer.execute(
+                    "INSERT INTO pending_kraken_closes VALUES (?,?,?,?)",
+                    ("kraken", "platform:kraken", "CLOSE-3", "pending"),
+                )
+                writer.commit()
+
+        def connect_reader(*args, **kwargs):
+            reader = connect(*args, **kwargs)
+            reader.set_trace_callback(add_pending_close)
+            return reader
+
+        monkeypatch.setattr(sqlite3, "connect", connect_reader)
+        report = inspect_intake(source, ledger, "platform:kraken")
+        assert writer.execute("SELECT COUNT(*) FROM pending_kraken_closes").fetchone() == (4,)
+        assert report["status"] == "READ_ONLY_INTAKE_COMPLETE"
+        assert report["pending_confirmed_closes"] == 2
+        assert report["authorizes_orders"] is False
 
 
 def test_payload_tamper_does_not_gain_identity_or_proof(sample):

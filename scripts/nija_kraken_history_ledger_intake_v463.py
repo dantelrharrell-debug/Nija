@@ -174,6 +174,8 @@ def _pending_order_ids(database: Path, account_scope: str) -> set[str]:
         raise IntakeFailure("ledger_open_failed") from None
     try:
         conn.execute("PRAGMA query_only=ON")
+        # Keep the integrity result, schema checks and pending rows in one snapshot.
+        conn.execute("BEGIN")
         if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise IntakeFailure("ledger_integrity_unverified")
         tables = {row[0] for row in conn.execute(
