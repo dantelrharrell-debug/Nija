@@ -164,6 +164,11 @@ def inspect_signed_package(package: Path) -> dict:
     signatures = []
     metadata = None
     libraries = {}
+    # The pinned SQLite source uses its release number for the real file;
+    # the runtime package retains only that file and the stable SONAME link.
+    library_name = "libsqlite3.so." + SQLITE_VERSION
+    library_path = "usr/lib/" + library_name
+    soname_path = "usr/lib/libsqlite3.so.0"
     payload_files = set()
     with tarfile.open(package, mode="r:gz", ignore_zeros=True) as archive:
         for member in archive:
@@ -176,18 +181,20 @@ def inspect_signed_package(package: Path) -> dict:
                          "duplicate or invalid APK metadata")
                 metadata = archive.extractfile(member).read().decode("utf-8")
             elif not member.isdir():
+                _require(name not in payload_files, "duplicate SQLite runtime payload")
                 payload_files.add(name)
-                if name.startswith("usr/lib/libsqlite3.so") and member.isfile():
-                    _require(member.size < 16 * 1024 * 1024 and name not in libraries,
-                             "duplicate or invalid SQLite library")
+                if name == library_path:
+                    _require(member.isfile() and 0 < member.size < 16 * 1024 * 1024,
+                             "invalid SQLite library")
                     libraries[name] = hashlib.sha256(archive.extractfile(member).read()).hexdigest()
+                elif name == soname_path:
+                    _require(member.issym() and member.linkname == library_name,
+                             "SQLite SONAME link does not target the pinned library")
+                else:
+                    raise RuntimeError("SQLite runtime package contains non-library payload")
     _require(signatures == [".SIGN.RSA256.nija-sqlite-ci.rsa.pub"], "APK lacks the expected SHA256 CI signature")
     _require(metadata is not None and len(libraries) == 1, "APK metadata/library inventory is incomplete")
-    allowed_library_names = {"libsqlite3.so", "libsqlite3.so.0", "libsqlite3.so.0.8.6"}
-    _require(payload_files and all(
-        name.startswith("usr/lib/") and name.rsplit("/", 1)[-1] in allowed_library_names
-        for name in payload_files
-    ), "SQLite runtime package contains non-library payload")
+    _require(payload_files == {library_path, soname_path}, "SQLite runtime package inventory is incomplete")
     fields = {}
     for line in metadata.splitlines():
         if " = " in line and not line.startswith("#"):
