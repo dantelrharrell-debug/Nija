@@ -67,6 +67,22 @@ class AlpineRecipeTests(unittest.TestCase):
         self.assertIn("RUN ./inject_git_metadata.sh", metadata)
         self.assertLess(metadata.index("add bash git;"), metadata.index("RUN ./inject_git_metadata.sh"))
 
+    def test_ci_verifier_uses_explicit_support_context(self) -> None:
+        candidate = prepare.prepare_candidate(self.source)
+        self.assertNotIn("COPY scripts/alpine_runtime_candidate_checks.py", candidate)
+        self.assertIn("COPY --from=nija-candidate-support /alpine_runtime_candidate_checks.py", candidate)
+        self.assertIn(
+            "COPY --from=alpine-dependencies /opt/alpine_runtime_candidate_checks.py "
+            "/app/scripts/alpine_runtime_candidate_checks.py", candidate,
+        )
+        workflow = (ROOT / ".github/workflows/kraken-alpine-runtime-candidate.yml").read_text()
+        self.assertIn('--build-context "nija-candidate-support=$RUNNER_TEMP/nija-alpine-support"', workflow)
+        self.assertIn('mkdir "$RUNNER_TEMP/nija-alpine-support"', workflow)
+        self.assertIn('test ! -L scripts/alpine_runtime_candidate_checks.py', workflow)
+        self.assertIn('cp scripts/alpine_runtime_candidate_checks.py "$RUNNER_TEMP/nija-alpine-support/"', workflow)
+        self.assertIn("scripts/*", (ROOT / ".dockerignore").read_text())
+        self.assertNotIn("!scripts/alpine_runtime_candidate_checks.py", (ROOT / ".dockerignore").read_text())
+
     def test_refuses_duplicate_base_and_additional_os_mutation(self) -> None:
         for suffix in ("\nARG PYTHON_BASE=unexpected\n", "\nRUN apt-get install extra\n"):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):

@@ -80,7 +80,7 @@ ENV PATH="/opt/nija-native-tools:${PATH}"
 ENV CMAKE_BUILD_PARALLEL_LEVEL=2
 WORKDIR /app
 COPY requirements.txt .
-COPY scripts/alpine_runtime_candidate_checks.py /opt/alpine_runtime_candidate_checks.py
+COPY --from=nija-candidate-support /alpine_runtime_candidate_checks.py /opt/alpine_runtime_candidate_checks.py
 RUN python -I -S /opt/alpine_runtime_candidate_checks.py source-constraints \\
       --output /opt/nija-source-constraints.txt
 """
@@ -96,6 +96,7 @@ _DEPENDENCY_COPY = """\
 # Copy complete unchanged runtime dependencies, excluding the build-tool venv.
 COPY --from=alpine-dependencies /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=alpine-dependencies /usr/local/bin /usr/local/bin
+COPY --from=alpine-dependencies /opt/alpine_runtime_candidate_checks.py /app/scripts/alpine_runtime_candidate_checks.py
 COPY --from=alpine-dependencies /opt/nija-pip-install.json /opt/nija-pip-install.json
 COPY --from=alpine-dependencies /opt/nija-build-tools-install.json /opt/nija-build-tools-install.json
 COPY --from=alpine-dependencies /opt/nija-build-apk-installed.txt /opt/nija-build-apk-installed.txt

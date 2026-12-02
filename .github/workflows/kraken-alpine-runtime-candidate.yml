@@ -35,6 +35,26 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/nija-alpine"
+          # The production context deliberately omits CI-only helpers. Supply
+          # this one reviewed file through a distinct, otherwise empty context.
+          mkdir "$RUNNER_TEMP/nija-alpine-support"
+          test ! -L scripts/alpine_runtime_candidate_checks.py
+          git ls-files --error-unmatch scripts/alpine_runtime_candidate_checks.py >/dev/null
+          git diff --exit-code -- scripts/alpine_runtime_candidate_checks.py
+          cp scripts/alpine_runtime_candidate_checks.py "$RUNNER_TEMP/nija-alpine-support/"
+          cmp scripts/alpine_runtime_candidate_checks.py \
+            "$RUNNER_TEMP/nija-alpine-support/alpine_runtime_candidate_checks.py"
+          support_count=$(find "$RUNNER_TEMP/nija-alpine-support" -mindepth 1 -maxdepth 1 | wc -l)
+          [[ "$support_count" -eq 1 ]]
+          sha256sum scripts/alpine_runtime_candidate_checks.py \
+            > "$RUNNER_TEMP/nija-alpine/support-source-sha256.txt"
+          read -r helper_digest _ < "$RUNNER_TEMP/nija-alpine/support-source-sha256.txt"
+          jq -n --arg commit "$(git rev-parse HEAD)" --arg digest "$helper_digest" \
+            --argjson count "$support_count" \
+            '{checkout_commit:$commit, context_name:"nija-candidate-support", file_count:$count,
+              file_name:"alpine_runtime_candidate_checks.py", helper_sha256:$digest,
+              production_dockerignore_changed:false}' \
+            > "$RUNNER_TEMP/nija-alpine/support-context.json"
           python3 -I -S scripts/prepare_alpine_runtime_candidate.py \
             --output "$RUNNER_TEMP/nija-alpine/Dockerfile.candidate" \
             --manifest "$RUNNER_TEMP/nija-alpine/transformation.json"
@@ -49,6 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           docker buildx build --platform linux/amd64 --load --no-cache --progress=plain \
+            --build-context "nija-candidate-support=$RUNNER_TEMP/nija-alpine-support" \
             --metadata-file "$RUNNER_TEMP/nija-alpine/build-metadata.json" \
             --build-arg "GIT_COMMIT=$GITHUB_SHA" \
             --build-arg GIT_BRANCH=isolated-alpine-candidate \
