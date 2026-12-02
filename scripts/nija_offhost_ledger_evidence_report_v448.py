@@ -33,6 +33,9 @@ def main(argv=None) -> int:
             expected_sha256=args.expected_sha256,
             exercise_restore=True,
         )
+        if (result.get("expected_archive_sha256_matched") is not True
+                or result.get("isolated_restore_test_verified") is not True):
+            raise ValueError("incomplete_isolated_restore_proof")
     except Exception as exc:
         print(json.dumps({
             "verification": "failed",
