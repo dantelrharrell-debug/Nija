@@ -89,6 +89,8 @@ dist/
 *.sha256
 .railway-*
 .render-*
+# Protected Render files must also stay out of nested local build contexts.
+**/.render-*
 .redeploy*
 
 # Additional Python directories

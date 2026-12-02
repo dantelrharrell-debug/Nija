@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import re
+import sys
 import time
 from collections.abc import Callable, Mapping
 from decimal import Decimal, InvalidOperation
@@ -78,6 +79,30 @@ class IncompleteHistory(RuntimeError):
         self.requested_pages = requested_pages
         self.api_failure_reason = (api_failure_reason if type(api_failure_reason) is str
                                    and api_failure_reason in API_FAILURE_REASONS else None)
+
+
+def _private_read_timed_out(exc: BaseException) -> bool:
+    """Recognize timeout types through a bounded explicit transport-cause chain.
+
+    Requests' Timeout is not the built-in TimeoutError. Reuse its already-loaded
+    class when the canonical transport uses Requests; keep this collector
+    importable without optional HTTP dependencies. Never inspect exception
+    messages, request/response objects, or unrelated implicit exception context.
+    """
+    timeout_types = (TimeoutError,)
+    requests_timeout = getattr(sys.modules.get("requests.exceptions"), "Timeout", None)
+    if isinstance(requests_timeout, type) and issubclass(requests_timeout, BaseException):
+        timeout_types += (requests_timeout,)
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    for _ in range(8):
+        if current is None or id(current) in seen:
+            return False
+        seen.add(id(current))
+        if isinstance(current, timeout_types):
+            return True
+        current = current.__cause__
+    return False
 
 
 def history_failure_diagnostic(exc: BaseException) -> dict[str, str]:
@@ -503,7 +528,7 @@ def collect_from_existing_broker(broker: Any, *, account_scope: str,
         except Exception as exc:
             if on_private_read is not None:
                 on_private_read(endpoint, "raised")
-            reason = "private read timed out" if isinstance(exc, TimeoutError) else "private read raised"
+            reason = "private read timed out" if _private_read_timed_out(exc) else "private read raised"
             raise IncompleteHistory(f"{endpoint}: {reason}") from None
         finished = time.time() if on_private_response is not None else None
         if on_private_read is not None:
