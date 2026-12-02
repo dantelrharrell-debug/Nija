@@ -56,8 +56,8 @@ CURRENT_REVIEW_MANIFEST = "docs/security/exact-source-secret-refresh-20261201.js
 # This versioned review binds the exact identities, reasons and complete source
 # pins. Editing a baseline AND its review metadata cannot invent another delta.
 CURRENT_REVIEW_SHA256 = (
-    "52:23:96:03:1f:d6:cb:ba:f4:c6:ff:db:fc:4e:b6:da:"
-    "e2:58:57:cf:bf:bb:99:76:0a:8f:a5:09:b9:9d:7a:4a"
+    "7b:51:6f:76:2a:8d:72:0b:93:5d:29:8a:be:92:17:a6:"
+    "b0:dd:05:cb:9c:52:b4:55:49:87:9e:89:60:fe:b6:7c"
 )
 FULL_SCAN_REVIEW_FILES = frozenset({
     "bot/kraken_identity_read_timing.py",
@@ -78,6 +78,7 @@ CURRENT_REVIEW_FILES = frozenset({
     "ops/recovery/render_readonly_baseline.json",
     "tests/test_course_complete_delivery.py",
     "tests/test_course_sandbox_isolation.py",
+    "tests/test_nija_offhost_backup_verify_deployment_pin.py",
     "tests/test_profit_optimization_env_template_guard.py",
     "tests/test_render_lead_crm_sync.py",
     "tests/test_tiq72_commerce_integration.py",
@@ -152,6 +153,7 @@ def _load_current_review(root: Path, baseline: dict) -> dict:
     for group, count in (("additions", 8), ("full_scan_additions", 36),
                          ("removals", 5), ("line_moves", 8),
                          ("historical_coordinate_corrections", 8),
+                         ("ci_merge_coordinate_corrections", 2),
                          ("recovery_digest_replacements", 3)):
         entries = review[group]
         _require_review(isinstance(entries, list) and len(entries) == count)
@@ -168,7 +170,8 @@ def _load_current_review(root: Path, baseline: dict) -> dict:
             elif group in {"additions", "full_scan_additions"}:
                 _review_current_row(baseline, item, item["line"],
                                     {"is_secret": False, "is_verified": False})
-            elif group in {"line_moves", "historical_coordinate_corrections"}:
+            elif group in {"line_moves", "historical_coordinate_corrections",
+                           "ci_merge_coordinate_corrections"}:
                 _require_review(all(type(item[key]) is int and item[key] > 0
                                     for key in ("previous_baseline_line", "historical_line")))
                 _review_current_row(baseline, item, item["current_line"], item["audit_flags"])
@@ -216,7 +219,8 @@ def normalize_current_review_for_historical_comparison(root: Path, baseline: dic
             "hashed_secret": _review_digest(item["detector_sha1"], 20),
             "line_number": item["line"], **item["audit_flags"],
         })
-    for item in review["line_moves"] + review["historical_coordinate_corrections"]:
+    for item in (review["line_moves"] + review["historical_coordinate_corrections"]
+                 + review["ci_merge_coordinate_corrections"]):
         _review_rows(comparison, item)[0]["line_number"] = item["historical_line"]
     return comparison
 

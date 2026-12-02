@@ -144,6 +144,40 @@ checks every new baseline identity, line and audit flag. Historical comparison
 removes only these enumerated additions in its copy, alongside the original
 eight additions.
 
+## Hosted merge coordinate follow-up
+
+The hosted [Security Scanning run](https://github.com/dantelrharrell-debug/Nija/actions/runs/46831334098)
+associated with published head `cbc60cbbc08c827aa0c278a8556739d21ccd406a`
+tested PR merge `647468e3b234fcdb492fd63c8385103275af6fe7`. Its own checkout log and
+commit metadata bind that result to merge tree `5742670a705495635958d6e9ddc696174239812b`.
+The 189 reporting regressions, PR Gitleaks and TruffleHog checks passed. The full
+baseline-aware hook reported **baseline_refresh_required, zero unbaselined
+candidates, exit 3**. This was a failing gate.
+
+The merge changed three files relative to the published head. Only
+`tests/test_nija_offhost_backup_verify_deployment_pin.py` had baseline entries:
+two existing public deployment Git fixtures moved from lines **43/44 to 42/43**.
+The complete literal lines and detector identities are unchanged. The complete
+138-line test was read. It uses deliberately invalid synthetic archives and
+false authorization fields, and its assertions require the restore check to fail.
+
+This follow-up copies the exact upstream test blob and its related CI workflow
+change into the branch, and changes only those two existing baseline coordinates.
+The CI change fetches the test's fixed historical deployment commit alongside the
+existing historical fixture, which is required by shallow standalone checkouts.
+The unrelated upstream README change is outside this follow-up. The current review now has
+**26 complete-file pins** and a separate fixed two-row coordinate group.
+All 497 detector identities and audit fields remain unchanged. Historical
+comparison reverses only these two coordinates in its copy. Updating the
+baseline alone against the older branch source would have been inconsistent.
+
+The temporary mutated scanner baseline and artifact JSON were not read.
+These are two proven coordinate discrepancies, not a claim that an inspected
+before/after artifact proved the complete refresh delta. The execution
+environment was unavailable during this follow-up; four new focused regression
+cases are added for hosted validation, and no local execution result is claimed.
+A fresh complete hosted scan remains necessary.
+
 ## Preserved evidence and enforcement
 
 The original 142-entry/78-file historical ledger and six-entry/six-file

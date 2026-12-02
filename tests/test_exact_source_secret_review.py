@@ -394,7 +394,7 @@ def test_full_scan_review_is_a_separate_fixed_delta(current_review_fixture):
     additions = review["full_scan_additions"]
     assert len(additions) == 36
     assert {item["path"] for item in additions} == FULL_SCAN_REVIEW_FILES
-    assert len(FULL_SCAN_REVIEW_FILES) == 10 and len(CURRENT_REVIEW_FILES) == 25
+    assert len(FULL_SCAN_REVIEW_FILES) == 10 and len(CURRENT_REVIEW_FILES) == 26
     evidence = review["full_scan_followup"]
     assert evidence["tracked_file_count"] == 4340
     assert evidence["absent_tracked_file_count"] == 0
@@ -446,6 +446,44 @@ def test_full_scan_review_rejects_each_complete_source_drift(current_review_fixt
     root, baseline, _ = current_review_fixture
     source = root / source_path
     source.write_bytes(source.read_bytes() + b"\nunreviewed full-file change\n")
+    with pytest.raises(ValueError, match="current_source_review_invalid"):
+        normalize_current_review_for_historical_comparison(root, baseline)
+
+
+def test_ci_merge_coordinate_refresh_is_exact(current_review_fixture):
+    root, baseline, review = current_review_fixture
+    name = "tests/test_nija_offhost_backup_verify_deployment_pin.py"
+    rows = review["ci_merge_coordinate_corrections"]
+    assert len(rows) == 2 and {item["path"] for item in rows} == {name}
+    assert [(item["historical_line"], item["previous_baseline_line"], item["current_line"])
+            for item in rows] == [(43, 43, 42), (44, 44, 43)]
+    evidence = review["ci_merge_followup"]
+    assert evidence["scanner_exit_code"] == 3
+    assert evidence["unbaselined_candidate_count"] == 0
+    assert evidence["temporary_baseline_diff_read"] is False
+    assert hashlib.sha256((root / name).read_bytes()).hexdigest() == (
+        evidence["current_source_sha256"].replace(":", "")
+    )
+    assert sum(len(items) for items in baseline["results"].values()) == 497
+    comparison = normalize_current_review_for_historical_comparison(root, baseline)
+    for item in rows:
+        assert current_review_row(baseline, item)["line_number"] == item["current_line"]
+        assert current_review_row(comparison, item)["line_number"] == item["historical_line"]
+
+
+@pytest.mark.parametrize("row_index", [0, 1])
+def test_ci_merge_coordinate_refresh_rejects_stale_lines(current_review_fixture, row_index):
+    root, baseline, review = current_review_fixture
+    item = review["ci_merge_coordinate_corrections"][row_index]
+    current_review_row(baseline, item)["line_number"] = item["previous_baseline_line"]
+    with pytest.raises(ValueError, match="current_source_review_invalid"):
+        normalize_current_review_for_historical_comparison(root, baseline)
+
+
+def test_ci_merge_coordinate_refresh_rejects_source_drift(current_review_fixture):
+    root, baseline, review = current_review_fixture
+    source = root / review["ci_merge_coordinate_corrections"][0]["path"]
+    source.write_bytes(source.read_bytes() + b"\nunreviewed source change\n")
     with pytest.raises(ValueError, match="current_source_review_invalid"):
         normalize_current_review_for_historical_comparison(root, baseline)
 
