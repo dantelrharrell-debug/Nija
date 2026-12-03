@@ -12,6 +12,7 @@ import subprocess
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPSHandler
 from urllib.response import addinfourl
 
@@ -285,8 +286,14 @@ class InstanceDiagnosticTests(unittest.TestCase):
                 }, clear=True), patch(
                     "scripts.nija_kraken_instance_diagnostic._open_render_api",
                     side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
-                ):
+                ) as request:
                     report = inspect_render_api()
+                self.assertEqual(request.call_count, 11)
+                for call in request.call_args_list[2:]:
+                    query = parse_qs(urlsplit(call.args[0].full_url).query)
+                    self.assertEqual(query.get("instance"), [SERVICE + "-zsc58"])
+                    self.assertEqual(query.get("type"), ["app"])
+                    self.assertEqual(query.get("resource"), [SERVICE])
                 self.assertEqual("INVALID_SIGNATURE" in report["log_signals"], accepted)
                 self.assertNotIn("private-canary", json.dumps(report))
                 self.assertNotIn("synthetic-only", json.dumps(report))

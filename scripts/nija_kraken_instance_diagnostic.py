@@ -357,12 +357,13 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
             "Price fetch failed",
         ):
             query = urlencode({
-                "ownerId": owner, "resource": SERVICE,
-                "text": text, "limit": 100, "direction": "backward",
+                "ownerId": owner, "resource": SERVICE, "instance": instance_label,
+                "type": "app", "text": text, "limit": 100, "direction": "backward",
                 "startTime": live[0]["createdAt"],
             })
             response = get("logs?" + query)
-            if not isinstance(response, dict) or not isinstance(response.get("logs"), list):
+            if (not isinstance(response, dict) or not isinstance(response.get("logs"), list)
+                    or len(response["logs"]) > 100):
                 raise ValueError("render_log_response_invalid")
             result["log_rows_returned"] += len(response["logs"])
             for row in response["logs"]:
