@@ -41,15 +41,16 @@ from __future__ import annotations
 import logging
 import math
 import os
-import random
 import threading
 import time
+from random import SystemRandom
 from typing import Any, Optional
 
 logger = logging.getLogger("nija.kraken_reconnect_supervisor")
 _MARKER = "20260804-kraken-reconnect-supervisor-v1"
 
 _TRUE = {"1", "true", "yes", "on", "enabled", "y"}
+_JITTER_RANDOM = SystemRandom()
 
 # ── Module-level singleton guards ─────────────────────────────────────────────
 _LOCK = threading.RLock()
@@ -124,7 +125,7 @@ def _backoff_seconds(attempt: int) -> float:
     cap = _max_delay()
     raw = base * (2 ** min(attempt, 8))  # cap exponent to avoid overflow
     clamped = min(raw, cap)
-    jitter = clamped * 0.25 * (random.random() * 2 - 1)
+    jitter = clamped * 0.25 * (_JITTER_RANDOM.random() * 2 - 1)
     return max(base, clamped + jitter)
 
 
