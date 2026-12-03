@@ -426,7 +426,7 @@ class GodModeEngine:
                 self.meta_optimizer.save_state(path)
             
             if self.live_rl:
-                path = os.path.join(self.config.state_dir, "live_rl.pkl")
+                path = os.path.join(self.config.state_dir, "live_rl.json")
                 self.live_rl.save_state(path)
             
             logger.info("💾 God Mode state saved")
@@ -445,9 +445,12 @@ class GodModeEngine:
                     logger.warning("Legacy meta-optimizer snapshot left untouched; it was not loaded")
             
             if self.live_rl:
-                path = os.path.join(self.config.state_dir, "live_rl.pkl")
+                path = os.path.join(self.config.state_dir, "live_rl.json")
                 if os.path.exists(path):
-                    self.live_rl.load_state(path)
+                    if not self.live_rl.load_state(path):
+                        logger.warning("Live-learning snapshot was not restored")
+                elif os.path.exists(os.path.join(self.config.state_dir, "live_rl.pkl")):
+                    logger.warning("Legacy live-learning snapshot left untouched; it was not loaded")
             
             logger.info("📂 God Mode state loaded")
         except Exception as e:
