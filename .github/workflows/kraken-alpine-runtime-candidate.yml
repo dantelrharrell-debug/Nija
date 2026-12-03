@@ -316,6 +316,16 @@ jobs:
           fail-build: true
           severity-cutoff: high
           cache-db: false
+      - name: Compare current Grype on the same candidate image
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2
+        id: grype-current
+        with:
+          image: docker:${{ steps.scan-target.outputs.id }}
+          grype-version: v0.122.1
+          fail-build: true
+          severity-cutoff: high
+          cache-db: false
       - name: Generate the exact-image software bill of materials
         if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
         env:
@@ -330,6 +340,7 @@ jobs:
         if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
         env:
           GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
+          GRYPE_CURRENT_SARIF: ${{ steps.grype-current.outputs.sarif }}
           SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
         run: |
           set -euo pipefail
@@ -372,16 +383,23 @@ jobs:
           test -n "$GRYPE_SARIF" && test -s "$GRYPE_SARIF"
           jq -e '.version == "2.1.0" and (.runs | length > 0)' "$GRYPE_SARIF" >/dev/null
           cp "$GRYPE_SARIF" "$evidence/grype.sarif"
+          test -n "$GRYPE_CURRENT_SARIF" && test -s "$GRYPE_CURRENT_SARIF"
+          jq -e '.version == "2.1.0" and (.runs | length > 0)' "$GRYPE_CURRENT_SARIF" >/dev/null
+          cp "$GRYPE_CURRENT_SARIF" "$evidence/grype-v0.122.1.sarif"
           git diff --exit-code -- Dockerfile requirements.txt
       - name: Hash retained evidence including unsuccessful build output
         if: ${{ always() && steps.recipe.outcome == 'success' }}
         env:
           GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
+          GRYPE_CURRENT_SARIF: ${{ steps.grype-current.outputs.sarif }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/nija-alpine"
           if [[ -n "$GRYPE_SARIF" && -s "$GRYPE_SARIF" ]]; then
             cp "$GRYPE_SARIF" "$evidence/grype.sarif"
+          fi
+          if [[ -n "$GRYPE_CURRENT_SARIF" && -s "$GRYPE_CURRENT_SARIF" ]]; then
+            cp "$GRYPE_CURRENT_SARIF" "$evidence/grype-v0.122.1.sarif"
           fi
           cd "$evidence"
           find . -type f ! -path ./SHA256SUMS.txt ! -name startup-probe.py \
