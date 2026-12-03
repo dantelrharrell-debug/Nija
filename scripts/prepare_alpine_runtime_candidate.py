@@ -187,13 +187,16 @@ RUN python -m pip check && \\
     grep -Fq 'Shared library: [libssl.so.3]' /opt/nija-libpq-linkage.txt && \\
     grep -Fq 'Shared library: [libcrypto.so.3]' /opt/nija-libpq-linkage.txt && \\
     apk info -vv > /opt/nija-build-apk-installed.txt
+# Remove the complete installer after the verified build, never its SBOM alone.
+RUN python -m pip uninstall --yes pip
 
 """
 
 _DEPENDENCY_COPY = """\
-# Copy complete unchanged runtime dependencies, excluding the build-tool venv.
-# COPY merges directories; remove base code and metadata before the verified tree.
-RUN rm -rf -- /usr/local/lib/python3.11/site-packages
+# Copy application dependencies without the builder's installer or tool venv.
+# Clear base installer entry points and its bundled bootstrap before copying.
+RUN rm -rf -- /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/ensurepip \\
+      /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.11
 COPY --from=alpine-dependencies /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=alpine-dependencies /usr/local/bin /usr/local/bin
 COPY --from=alpine-dependencies /opt/alpine_runtime_candidate_checks.py /app/scripts/alpine_runtime_candidate_checks.py
@@ -357,7 +360,7 @@ def main() -> None:
         "cryptography_candidate": "Unchanged 50.0.0 source built against signed system OpenSSL; actual linkage must pass.",
         "psycopg_candidate": "Unchanged 2.9.9 source built against signed libpq 18.7-r0 and its system OpenSSL.",
         "xgboost_candidate": "2.0.3 with the upstream mmap portability call backport; original and derived hashes retained.",
-        "installer_candidate": "Original hash-pinned pip 26.3 bootstrapped before build constraints; retained in inventory.",
+        "installer_candidate": "Original hash-pinned pip 26.3 is build-only; complete acquisition evidence is retained.",
         "package_signer_scope": "Ephemeral CI build-origin key; not independent source review or vendor certification.",
         "known_unresolved_evidence": "Full actual-image compatibility, vulnerability and independent release gates remain enforced.",
     }, indent=2) + "\n", encoding="utf-8")

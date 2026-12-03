@@ -10,6 +10,7 @@ import difflib
 import hashlib
 import http.client
 import importlib.metadata
+import importlib.util
 import io
 import json
 import os
@@ -276,6 +277,22 @@ def installed_pip_bootstrap() -> dict[str, str]:
         Path("/opt/nija-pip-bootstrap-requirements.txt").read_text(),
         importlib.metadata.version("pip"),
     )
+
+
+def verify_build_only_pip(root: Path, active_modules: tuple[str, ...],
+                          entry_points: tuple[str, ...]) -> dict[str, str]:
+    """Require provenance and exclude installer software from the runtime."""
+    _require(not active_modules and not entry_points,
+             "build-only installer entered the runtime")
+    evidence = root / "opt"
+    receipt = json.loads((evidence / "nija-pip-bootstrap-verification.json").read_text())
+    audited = verify_pip_bootstrap(
+        json.loads((evidence / "nija-pip-bootstrap.json").read_text()),
+        (evidence / "nija-pip-bootstrap-requirements.txt").read_text(),
+        receipt.get("version"),
+    )
+    _require(receipt == audited, "retained pip bootstrap evidence disagrees")
+    return {**audited, "scope": "build-only"}
 
 
 def write_source_constraints(output: Path, xgboost_directory: Path = XGBOOST_DIRECTORY) -> None:
@@ -545,7 +562,17 @@ def verify_runtime() -> dict:
         _require(not os.environ.get(variable), "production credential was supplied to an isolated probe")
     _site_packages()
     pins = verify_pins(Path("/app/requirements.txt"))
-    pip_installer = installed_pip_bootstrap()
+    active_modules = tuple(name for name in ("pip", "ensurepip")
+                           if importlib.util.find_spec(name) is not None)
+    entry_points = tuple(name for name in ("pip", "pip3", "pip3.11") if shutil.which(name))
+    try:
+        importlib.metadata.distribution("pip")
+    except importlib.metadata.PackageNotFoundError:
+        pass
+    else:
+        active_modules += ("pip metadata",)
+    pip_installer = verify_build_only_pip(Path("/"), active_modules, entry_points)
+    _require(pip_installer["version"] == PIP_VERSION, "build installer version changed")
 
     import numpy as np
     import pandas as pd
