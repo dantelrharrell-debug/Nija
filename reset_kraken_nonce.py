@@ -45,7 +45,7 @@ except ImportError:
         from execution_authority_context import assert_startup_write_authority  # type: ignore[import]
     except ImportError:
         def assert_startup_write_authority() -> None:
-            return
+            raise RuntimeError("Startup write authority unavailable")
 
 # ── Load .env ─────────────────────────────────────────────────────────────────
 try:
@@ -60,7 +60,7 @@ DEEP_RESET  = "--deep"        in sys.argv
 
 # Activate deep-reset mode early — before the nonce module is imported so that
 # KrakenNonceManager._init() picks it up when the singleton is constructed.
-if DEEP_RESET:
+if DEEP_RESET and not DRY_RUN:
     os.environ["NIJA_DEEP_NONCE_RESET"] = "1"
     os.environ["NIJA_FORCE_NONCE_RESYNC"] = "1"
 
@@ -122,7 +122,7 @@ def check_no_bot_running() -> bool:
        signal.  The bot holds this lock for its ENTIRE session; the OS releases
        it automatically on exit/crash.  If this lock is held → a bot is running.
 
-    2. **Process-list scan** (``ps aux``) — catches processes that did not yet
+    2. **Process-list scan** (via psutil) — catches processes that did not yet
        acquire the PID lock (e.g. mid-startup) or that run on a filesystem
        where fcntl locking is unavailable (e.g. NFS / some Docker volumes).
 
@@ -140,7 +140,7 @@ def check_no_bot_running() -> bool:
     try:
         import fcntl
         try:
-            with open(_PID_LOCK_FILE, "a") as fh:
+            with open(_PID_LOCK_FILE, "rb") as fh:
                 try:
                     fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     fcntl.flock(fh, fcntl.LOCK_UN)
@@ -151,30 +151,33 @@ def check_no_bot_running() -> bool:
                     _fail("A bot process is currently running and owns this lock.")
         except FileNotFoundError:
             _ok("PID lock file does not exist — no prior bot session.")
+    except OSError as exc:
+        _fail(f"Could not inspect the writer lock: {exc}")
+        return False
     except ImportError:
-        _info("fcntl not available on this platform — skipping PID lock check")
+        _fail("Writer lock verification is unavailable")
+        return False
 
     # ── Check 2: process-list scan ─────────────────────────────────────────
-    import subprocess
-    bot_pids: list = []
+    bot_pids = []
     try:
-        result = subprocess.run(
-            ["ps", "aux"],
-            capture_output=True, text=True, timeout=5,
-        )
-        for line in result.stdout.splitlines():
-            if any(pat in line for pat in _BOT_PATTERNS):
-                # Ignore the current reset script itself
-                if "reset_kraken_nonce" not in line and "grep" not in line:
-                    bot_pids.append(line.strip())
+        import psutil
+
+        for proc in psutil.process_iter():
+            if proc.pid == os.getpid():
+                continue
+            try:
+                args = proc.cmdline()
+            except (psutil.ZombieProcess, psutil.NoSuchProcess):
+                continue
+            if any(pattern in arg for arg in args for pattern in _BOT_PATTERNS):
+                bot_pids.append(proc.pid)
     except Exception as exc:
-        _warn(f"Could not read process list: {exc}")
-        _warn("Verify manually: ps aux | grep python")
+        _fail(f"Could not verify process inventory: {exc}")
+        return False
 
     if bot_pids:
-        _fail(f"Detected {len(bot_pids)} running bot process(es) in process list:")
-        for p in bot_pids:
-            _info(f"  {p[:120]}")
+        _fail(f"Detected bot process IDs: {bot_pids}")
 
     if pid_lock_held or bot_pids:
         print()
@@ -210,7 +213,7 @@ def check_clock() -> bool:
         _warn(f"NTP query failed: {r['error']}")
         _warn("Verify manually: date -u")
         _info(f"System time: {_ts()}")
-        return True  # unknown — don't block
+        return False
 
     offset_ms = r["offset_s"] * 1000
     abs_s = abs(r["offset_s"])
@@ -334,6 +337,7 @@ def reset_nonce() -> tuple:
     # Deep reset uses a 60-min floor; standard reset uses 30-min nuclear offset.
     offset_ms = _DEEP_RESET_OFFSET_MS if DEEP_RESET else _RESET_OFFSET_MS
     try:
+        assert_startup_write_authority()
         import importlib
         import global_kraken_nonce as gnm
         # Force a fresh singleton: call force_resync() if already initialised,
@@ -362,7 +366,8 @@ def reset_nonce() -> tuple:
         else:
             mode_tag = f" [DEEP — {offset_ms // 60_000} min floor]" if DEEP_RESET else f" [{offset_ms // 60_000} min floor]"
             _ok(f"Nonce reset{mode_tag}: {old_nonce} → {new_nonce}  (lead = +{lead_ms:,} ms / {lead_min} min)")
-            assert new_nonce > old_nonce or lead_ms > 0, "New nonce is not ahead of old — check reset logic"
+            if new_nonce < old_nonce or (new_nonce == old_nonce and lead_ms <= 0):
+                raise RuntimeError("Nonce failed to advance or retain an existing future floor")
         return old_nonce, new_nonce
     except Exception as exc:
         _fail(f"Could not reset nonce manager: {exc}")
@@ -427,14 +432,31 @@ def main() -> int:
         print(_c("33", "  [DEEP RESET — 60-min NTP floor + 120-min probe coverage]"))
     print(_c("1", "=" * 60))
 
-    bot_ok   = check_no_bot_running()
-    clock_ok = check_clock()
-    creds_ok = check_credentials()
+    if DRY_RUN:
+        files = find_nonce_files()
+        _info(f"[DRY RUN] Found {len(files)} nonce file(s) that would be backed up.")
+        for path in files:
+            _info(f"[DRY RUN] Would back up: {path}")
+        _info("[DRY RUN] No reset or authenticated Kraken call requested.")
+        return 0
 
-    if not bot_ok and not DRY_RUN:
+    try:
+        assert_startup_write_authority()
+    except Exception as exc:
+        _fail(f"Nonce reset blocked by startup write authority: {exc}")
+        return 1
+
+    bot_ok   = check_no_bot_running()
+    if not bot_ok:
         _fail("Aborting: stop the bot first, then re-run this script.")
         return 1
 
+    clock_ok = check_clock()
+    if not clock_ok:
+        _fail("Aborting before nonce changes because clock verification failed.")
+        return 1
+
+    creds_ok = check_credentials()
     _head("3 — Nonce Files")
     nonce_files = find_nonce_files()
     if nonce_files:
@@ -446,6 +468,9 @@ def main() -> int:
         _ok("No nonce cache files found (clean state)")
 
     old_n, new_n = reset_nonce()
+    if old_n is None or new_n is None:
+        _fail("Nonce reset failed. Authenticated verification was skipped.")
+        return 1
 
     live_ok = True
     if not SKIP_TEST and not DRY_RUN and creds_ok:
