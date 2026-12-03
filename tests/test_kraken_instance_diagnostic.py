@@ -1,5 +1,6 @@
 """Synthetic log fixtures; never import trading runtime or use credentials."""
 from datetime import datetime, timezone
+from email.message import Message
 import hashlib
 import io
 import json
@@ -11,6 +12,8 @@ import subprocess
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.request import HTTPSHandler
+from urllib.response import addinfourl
 
 from scripts.nija_kraken_instance_diagnostic import (
     SERVICE, RELEASE_BRANCH, IDENTITY_REQUEST, _read_regular, classify_log, identity_probe,
@@ -191,12 +194,32 @@ class InstanceDiagnosticTests(unittest.TestCase):
     def test_api_missing_authorization_never_requests(self) -> None:
         for environment, reason in (({}, "render_api_credential_unavailable"),):
             with patch.dict("os.environ", environment, clear=True), patch(
-                "scripts.nija_kraken_instance_diagnostic.urlopen"
+                "scripts.nija_kraken_instance_diagnostic._open_render_api"
             ) as request:
                 report = inspect_render_api()
                 self.assertEqual(report["failures"], [reason])
                 self.assertFalse(report["allow_new_orders"])
                 request.assert_not_called()
+
+    def test_authenticated_render_read_rejects_redirects(self) -> None:
+        destinations = []
+
+        def redirect(_handler, request):
+            destinations.append(request.full_url)
+            headers = Message()
+            headers["Location"] = "https://example.invalid/redirected"
+            response = addinfourl(io.BytesIO(b""), headers, request.full_url, 302)
+            response.msg = "Found"
+            return response
+
+        with patch.dict(os.environ, {"RENDER_API_KEY": "fixture-only"}, clear=True), patch.object(
+            HTTPSHandler, "https_open", redirect,
+        ):
+            report = inspect_render_api(deployment_only=True)
+
+        self.assertEqual(destinations, ["https://api.render.com/v1/services/" + SERVICE])
+        self.assertEqual(report["failures"], ["render_api_http_302"])
+        self.assertFalse(report["allow_new_orders"])
 
     def test_missing_approved_baseline_cannot_accept_an_empty_runtime_commit(self) -> None:
         with patch("scripts.nija_kraken_instance_diagnostic.BASELINE", ""), patch.dict(
@@ -260,7 +283,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
                     "EXPECTED_RENDER_INSTANCE": SERVICE + "-7d458c8976-zsc58",
                     "NIJA_APPROVED_RENDER_DEPLOYMENT_ID": "dep-synthetic",
                 }, clear=True), patch(
-                    "scripts.nija_kraken_instance_diagnostic.urlopen",
+                    "scripts.nija_kraken_instance_diagnostic._open_render_api",
                     side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
                 ):
                     report = inspect_render_api()
@@ -307,7 +330,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
                     "EXPECTED_RENDER_INSTANCE": expected_instance,
                     "NIJA_APPROVED_RENDER_DEPLOYMENT_ID": "dep-synthetic",
                 }, clear=True), patch(
-                    "scripts.nija_kraken_instance_diagnostic.urlopen",
+                    "scripts.nija_kraken_instance_diagnostic._open_render_api",
                     side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
                 ):
                     report = inspect_render_api()
@@ -321,7 +344,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
             [{"deploy": {"id": "dep-current", "status": "live", "commit": {"id": "b" * 40}}}],
         ]
         with patch.dict(os.environ, {"RENDER_API_KEY": "synthetic-only"}, clear=True), patch(  # pragma: allowlist secret (offline mocked HTTP fixture)
-            "scripts.nija_kraken_instance_diagnostic.urlopen",
+            "scripts.nija_kraken_instance_diagnostic._open_render_api",
             side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
         ) as request:
             report = inspect_render_api(deployment_only=True)

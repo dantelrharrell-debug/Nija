@@ -19,7 +19,7 @@ import stat
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 SERVICE = "srv-d98dsr5aeets73fpbaqg"
 BASELINE = os.environ.get("NIJA_APPROVED_RENDER_COMMIT", "")
@@ -273,6 +273,17 @@ def inspect_instance() -> dict:
     return result
 
 
+class _RenderRedirectHandler(HTTPRedirectHandler):
+    """Keep authenticated reads on the fixed Render API endpoint."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
+        return None
+
+
+def _open_render_api(request: Request, *, timeout: int):
+    return build_opener(_RenderRedirectHandler()).open(request, timeout=timeout)
+
+
 def inspect_render_api(*, deployment_only: bool = False) -> dict:
     """Fetch sanitized live-deploy metadata and exact-instance logs from Render."""
     result = {
@@ -288,7 +299,7 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
         request = Request("https://api.render.com/v1/" + path, headers={
             "Authorization": "Bearer " + token, "Accept": "application/json",
         })
-        with urlopen(request, timeout=20) as response:
+        with _open_render_api(request, timeout=20) as response:
             data = response.read(MAX_BYTES + 1)
             if len(data) > MAX_BYTES:
                 raise ValueError("render_response_budget_exceeded")
