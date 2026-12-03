@@ -302,6 +302,8 @@ class GodModeEngine:
         exit_price: float,
         profit_loss: float,
         parameters_used: Dict[str, float],
+        *,
+        realized_net_return: Optional[float] = None,
     ):
         """
         Record trade exit and update learning systems
@@ -311,7 +313,8 @@ class GodModeEngine:
             market_data: Market data at exit
             indicators: Indicators at exit
             exit_price: Exit price
-            profit_loss: Profit/loss in dollars
+            profit_loss: Realized net profit/loss in dollars, after fees
+            realized_net_return: Realized net P&L divided by positive entry notional
             parameters_used: Parameters used for this trade
         """
         # Calculate trade result
@@ -332,6 +335,7 @@ class GodModeEngine:
                 market_state,
                 exit_price,
                 profit_loss,
+                realized_net_return=realized_net_return,
             )
         
         # Update Bayesian priors periodically
@@ -422,11 +426,11 @@ class GodModeEngine:
         
         try:
             if self.meta_optimizer:
-                path = os.path.join(self.config.state_dir, "meta_optimizer.pkl")
+                path = os.path.join(self.config.state_dir, "meta_optimizer.json")
                 self.meta_optimizer.save_state(path)
             
             if self.live_rl:
-                path = os.path.join(self.config.state_dir, "live_rl.pkl")
+                path = os.path.join(self.config.state_dir, "live_rl.json")
                 self.live_rl.save_state(path)
             
             logger.info("💾 God Mode state saved")
@@ -437,14 +441,20 @@ class GodModeEngine:
         """Load state of all learning systems"""
         try:
             if self.meta_optimizer:
-                path = os.path.join(self.config.state_dir, "meta_optimizer.pkl")
+                path = os.path.join(self.config.state_dir, "meta_optimizer.json")
                 if os.path.exists(path):
-                    self.meta_optimizer.load_state(path)
+                    if not self.meta_optimizer.load_state(path):
+                        logger.warning("Meta-optimizer snapshot was not restored")
+                elif os.path.exists(os.path.join(self.config.state_dir, "meta_optimizer.pkl")):
+                    logger.warning("Legacy meta-optimizer snapshot left untouched; it was not loaded")
             
             if self.live_rl:
-                path = os.path.join(self.config.state_dir, "live_rl.pkl")
+                path = os.path.join(self.config.state_dir, "live_rl.json")
                 if os.path.exists(path):
-                    self.live_rl.load_state(path)
+                    if not self.live_rl.load_state(path):
+                        logger.warning("Live-learning snapshot was not restored")
+                elif os.path.exists(os.path.join(self.config.state_dir, "live_rl.pkl")):
+                    logger.warning("Legacy live-learning snapshot left untouched; it was not loaded")
             
             logger.info("📂 God Mode state loaded")
         except Exception as e:
