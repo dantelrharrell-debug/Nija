@@ -1,0 +1,389 @@
+name: Isolated Alpine runtime candidate
+
+on:
+  pull_request:
+    branches: [release/justcall-handoff-only-20261017]
+    paths:
+      - '.github/workflows/kraken-alpine-runtime-candidate.yml'
+      - 'scripts/prepare_alpine_runtime_candidate.py'
+      - 'scripts/alpine_runtime_candidate_checks.py'
+      - 'scripts/sqlite_backport_candidate.py'
+      - 'tests/test_alpine_runtime_candidate.py'
+      - 'tests/test_protected_alpine_build_contract.py'
+      - 'tests/test_sqlite_backport_candidate.py'
+      - 'tests/test_render_container_startup.py'
+      - 'tests/test_kraken_protected_startup_root.py'
+      - 'tests/test_kraken_startup_receipts.py'
+      - 'tests/test_kraken_canonical_startup_factory.py'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'requirements.txt'
+      - 'scripts/install_pinned_trivy.sh'
+      - 'scripts/run_trivy_scan.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install checksum-pinned Trivy
+        run: bash scripts/install_pinned_trivy.sh
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - name: Generate the isolated recipe and test its transformation
+        id: recipe
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nija-alpine"
+          # The production context deliberately omits CI-only helpers. Supply
+          # these two reviewed helpers through a distinct, otherwise empty context.
+          mkdir "$RUNNER_TEMP/nija-alpine-support"
+          for helper in alpine_runtime_candidate_checks.py sqlite_backport_candidate.py; do
+            test ! -L "scripts/$helper"
+            git ls-files --error-unmatch "scripts/$helper" >/dev/null
+            git diff --exit-code -- "scripts/$helper"
+            cp "scripts/$helper" "$RUNNER_TEMP/nija-alpine-support/"
+            cmp "scripts/$helper" "$RUNNER_TEMP/nija-alpine-support/$helper"
+            sha256sum "scripts/$helper" >> "$RUNNER_TEMP/nija-alpine/support-source-sha256.txt"
+          done
+          support_count=$(find "$RUNNER_TEMP/nija-alpine-support" -mindepth 1 -maxdepth 1 | wc -l)
+          [[ "$support_count" -eq 2 ]]
+          read -r context_digest _ < <(sha256sum "$RUNNER_TEMP/nija-alpine/support-source-sha256.txt")
+          jq -n --arg commit "$(git rev-parse HEAD)" --arg digest "$context_digest" \
+            --argjson count "$support_count" \
+            '{checkout_commit:$commit, context_name:"nija-candidate-support", file_count:$count,
+              file_names:["alpine_runtime_candidate_checks.py","sqlite_backport_candidate.py"],
+              helper_manifest_sha256:$digest,
+              production_dockerignore_changed:false}' \
+            > "$RUNNER_TEMP/nija-alpine/support-context.json"
+          python3 -I -S scripts/prepare_alpine_runtime_candidate.py \
+            --output "$RUNNER_TEMP/nija-alpine/Dockerfile.candidate" \
+            --manifest "$RUNNER_TEMP/nija-alpine/transformation.json"
+          python3 -I -S -m unittest discover -s tests -p test_alpine_runtime_candidate.py
+          python3 -I -S -m unittest discover -s tests -p test_sqlite_backport_candidate.py
+          python3 -I -S -m unittest discover -s tests -p test_protected_alpine_build_contract.py
+          python3 -I -S scripts/alpine_runtime_candidate_checks.py startup-probe \
+            --output "$RUNNER_TEMP/nija-alpine/startup-probe.py"
+          git diff --exit-code -- Dockerfile requirements.txt
+      - name: Build the complete unchanged runtime dependency set
+        id: build
+        env:
+          BUILDX_METADATA_PROVENANCE: max
+        run: |
+          set -euo pipefail
+          # CI build-origin signer only. Keep its private bytes outside both
+          # build contexts and all uploaded evidence; expose only a secret mount.
+          signer_directory="$RUNNER_TEMP/nija-sqlite-ci-private"
+          mkdir -m 700 "$signer_directory"
+          signer_file="$signer_directory/nija-sqlite-ci.rsa"
+          trap 'rm -f "$signer_file"; rmdir "$signer_directory"' EXIT
+          (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 \
+            -out "$signer_file" 2>/dev/null)
+          test -s "$signer_file"
+          docker buildx build --platform linux/amd64 --load --no-cache --progress=plain \
+            --build-context "nija-candidate-support=$RUNNER_TEMP/nija-alpine-support" \
+            --secret "id=nija-sqlite-ci-key,src=$signer_file" \
+            --metadata-file "$RUNNER_TEMP/nija-alpine/build-metadata.json" \
+            --build-arg "GIT_COMMIT=$GITHUB_SHA" \
+            --build-arg GIT_BRANCH=isolated-alpine-candidate \
+            -f "$RUNNER_TEMP/nija-alpine/Dockerfile.candidate" \
+            -t nija-alpine-candidate:local . \
+            2>&1 | tee "$RUNNER_TEMP/nija-alpine/build.log"
+          docker buildx build --platform linux/amd64 --target sqlite-review-evidence \
+            --build-context "nija-candidate-support=$RUNNER_TEMP/nija-alpine-support" \
+            --secret "id=nija-sqlite-ci-key,src=$signer_file" \
+            --build-arg "GIT_COMMIT=$GITHUB_SHA" --build-arg GIT_BRANCH=isolated-alpine-candidate \
+            --output "type=local,dest=$RUNNER_TEMP/nija-alpine" \
+            -f "$RUNNER_TEMP/nija-alpine/Dockerfile.candidate" .
+      - name: Bind evidence to the actual candidate image
+        id: scan-target
+        run: |
+          set -euo pipefail
+          image_id=$(docker image inspect --format '{{.Id}}' nija-alpine-candidate:local)
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          evidence="$RUNNER_TEMP/nija-alpine"
+          metadata="$evidence/build-metadata.json"
+          jq -e '."buildx.build.provenance" | type == "object" and length > 0' "$metadata" >/dev/null
+          config_digest=$(jq -r '."containerimage.config.digest" // empty' "$metadata")
+          manifest_digest=$(jq -r '."containerimage.digest" // empty' "$metadata")
+          if [[ -z "$config_digest" ]]; then
+            config_digest=$(sed -En 's/^#[0-9]+ exporting config (sha256:[0-9a-f]{64})( [0-9]+([.][0-9]+)?s)? done$/\1/p' "$evidence/build.log" | sort -u)
+          fi
+          if [[ -z "$manifest_digest" ]]; then
+            manifest_digest=$(sed -En 's/^#[0-9]+ exporting manifest (sha256:[0-9a-f]{64})( [0-9]+([.][0-9]+)?s)? done$/\1/p' "$evidence/build.log" | sort -u)
+          fi
+          [[ "$config_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$manifest_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          case "$image_id" in
+            "$config_digest") image_id_kind=config ;;
+            "$manifest_digest") image_id_kind=export_target ;;
+            *) echo "Candidate image does not match its build digests" >&2; exit 1 ;;
+          esac
+          printf 'id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+          jq -n --arg commit "$(git rev-parse HEAD)" \
+            --arg pr_head "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --arg local_image_id "$image_id" --arg image_id_kind "$image_id_kind" \
+            --arg config_digest "$config_digest" --arg manifest_digest "$manifest_digest" \
+            --arg base "$(jq -r '.python_base' "$evidence/transformation.json")" \
+            '{checkout_commit:$commit, pr_head:$pr_head, local_image_id:$local_image_id,
+              local_image_id_kind:$image_id_kind, build_config_digest:$config_digest,
+              build_manifest_digest:$manifest_digest, python_base:$base,
+              build_provenance_mode:"max", production_deployment_authorized:false,
+              independent_certification:false}' > "$evidence/scan-target.json"
+          container=$(docker create --entrypoint /bin/true "$image_id")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          for file in nija-pip-install.json nija-build-tools-install.json \
+            nija-pip-bootstrap.json nija-pip-bootstrap-requirements.txt nija-pip-bootstrap-verification.json \
+            nija-source-build-verification.json nija-source-constraints.txt nija-build-apk-installed.txt \
+            nija-runtime-apk-installed.txt nija-metadata-apk-installed.txt nija-build-constraints.txt \
+            nija-build-tool-versions.txt nija-cryptography-linkage.txt nija-sqlite-build-apk-installed.txt \
+            nija-psycopg-linkage.txt nija-libpq-linkage.txt; do
+            docker cp "$container:/opt/$file" "$evidence/$file"
+            test -s "$evidence/$file"
+          done
+          for scope in build metadata runtime sqlite-build; do
+            docker cp "$container:/opt/nija-$scope-apk-evidence" "$evidence/"
+            (cd "$evidence/nija-$scope-apk-evidence" && sha256sum --check SHA256SUMS.txt)
+          done
+          docker cp "$container:/opt/nija-sqlite-backport/SHA256SUMS.txt" "$RUNNER_TEMP/sqlite-image-manifest"
+          cmp "$RUNNER_TEMP/sqlite-image-manifest" "$evidence/nija-sqlite-backport/SHA256SUMS.txt"
+          (cd "$evidence/nija-sqlite-backport" && sha256sum --check SHA256SUMS.txt)
+          docker cp "$container:/opt/nija-xgboost-backport" "$evidence/"
+          (cd "$evidence/nija-xgboost-backport" && sha256sum --check SHA256SUMS.txt)
+      - name: Record scanner component scope from the exact image filesystem
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          container=$(docker create --entrypoint /bin/true "$SCAN_IMAGE_ID")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          test "$(docker inspect --format '{{len .Mounts}}' "$container")" = 0
+          docker export "$container" | python -I -c '
+          import json, re, sys, tarfile
+          from pathlib import PurePosixPath
+
+          cli, package_index, metadata, installers = [], [], [], []
+          observed = set()
+          required = {
+              "usr/local/bin/python3.11", "lib/apk/db/installed",
+              "opt/nija-pip-bootstrap-verification.json",
+          }
+          entries = 0
+          with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
+              for member in archive:
+                  if member.isdir():
+                      continue
+                  entries += 1
+                  path = str(PurePosixPath(member.name))
+                  parts = PurePosixPath(path).parts
+                  name = PurePosixPath(path).name
+                  if path in required and member.isfile():
+                      observed.add(path)
+                  if (any(part in {"pip", "ensurepip"} or part.startswith("pip-") for part in parts)
+                      or re.fullmatch(r"pip(?:[0-9]+(?:\.[0-9]+)?)?", name)):
+                      installers.append(path)
+                  if name in {"sqlite3", "sqlite3.exe"}:
+                      cli.append(path)
+                  if path.endswith("/setuptools/package_index.py"):
+                      package_index.append(path)
+                  if name == "METADATA" and PurePosixPath(path).parent.name.startswith("setuptools-"):
+                      metadata.append(path)
+          if observed != required or not metadata:
+              raise ValueError("Incomplete candidate filesystem inventory")
+          if installers:
+              raise ValueError("Build-only installer files are still present in the runtime image")
+          print(json.dumps({
+              "image_id": sys.argv[1],
+              "scope": "flattened unmounted image; paths and embedded metadata only",
+              "entries_checked": entries,
+              "sqlite_cli_named_entries": sorted(cli),
+              "setuptools_package_index_entries": sorted(package_index),
+              "setuptools_metadata_entries": sorted(metadata),
+              "pip_embedded_sbom": [],
+              "runtime_installer_policy": "build-only",
+              "runtime_installer_entries": installers,
+              "required_runtime_paths": sorted(observed),
+              "independent_certification": False,
+          }, indent=2))
+          ' "$SCAN_IMAGE_ID" > "$RUNNER_TEMP/nija-alpine/scanner-component-scope.json"
+      - name: Exercise native libraries without broker access
+        id: native-runtime
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 128 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=128m --entrypoint python \
+            -e NIJA_DEFER_RUNTIME_SITE_HOOKS=1 -e LIVE_TRADING=false \
+            -e NIJA_RUNTIME_EXECUTION_AUTHORITY=0 -e NIJA_RUNTIME_TRADING_STATE=OFF \
+            -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+            "$SCAN_IMAGE_ID" -I -S /app/scripts/alpine_runtime_candidate_checks.py runtime \
+            > "$RUNNER_TEMP/nija-alpine/native-runtime.json"
+      - name: Exercise both real shell front doors up to the isolated boundary
+        id: startup
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          # Patchers run in disposable writable containers; start.sh is intercepted
+          # by the existing offline fixture before any trading runtime executes.
+          for front_door in production_bootstrap render_entrypoint; do
+            docker run --rm --network none --cap-drop ALL \
+              --security-opt no-new-privileges --pids-limit 128 --entrypoint python \
+              -e NIJA_DEFER_RUNTIME_SITE_HOOKS=1 -e LIVE_TRADING=false \
+              -e NIJA_RUNTIME_EXECUTION_AUTHORITY=0 -e NIJA_RUNTIME_TRADING_STATE=OFF \
+              --mount "type=bind,src=$RUNNER_TEMP/nija-alpine/startup-probe.py,dst=/tmp/startup-probe.py,readonly" \
+              "$SCAN_IMAGE_ID" -I -S /tmp/startup-probe.py \
+              "/app/scripts/$front_door.sh" \
+              > "$RUNNER_TEMP/nija-alpine/startup-$front_door.log" 2>&1
+            grep -Fq 'ISOLATED_STARTUP_BOUNDARY_REACHED runtime_started=false orders_submitted=false' \
+              "$RUNNER_TEMP/nija-alpine/startup-$front_door.log"
+          done
+      - name: Verify protected final Python handoff on the exact candidate
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/nija-final-process-fixture"
+          mkdir -p "$fixture/tests"
+          for file in test_kraken_protected_startup_root.py test_kraken_startup_receipts.py test_kraken_canonical_startup_factory.py; do
+            test ! -L "tests/$file"
+            git ls-files --error-unmatch "tests/$file" >/dev/null
+            git diff HEAD --exit-code -- "tests/$file"
+            cp "tests/$file" "$fixture/tests/$file"
+            cmp "tests/$file" "$fixture/tests/$file"
+            sha256sum "tests/$file" >> "$RUNNER_TEMP/nija-alpine/final-python-fixtures-sha256.txt"
+          done
+          # Mount only synthetic tests and pure Python runner wheels; never
+          # overlay application code or install tests into the candidate image.
+          cat > "$fixture/requirements.txt" <<'EOF'
+          pytest==8.2.2 --hash=sha256:c434598117762e2bd304e526244f67bf66bbd7b5d6cf22138be51ff661980343
+          iniconfig==2.3.1 --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
+          packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+          pluggy==1.7.0 --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec
+          EOF
+          python3 -m pip --isolated install --index-url https://pypi.org/simple \
+            --disable-pip-version-check --only-binary=:all: --require-hashes --no-deps \
+            --target "$fixture/runner" -r "$fixture/requirements.txt"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 128 --workdir /app \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m --entrypoint python \
+            -e NIJA_DEFER_RUNTIME_SITE_HOOKS=1 -e LIVE_TRADING=false \
+            -e NIJA_RUNTIME_EXECUTION_AUTHORITY=0 -e NIJA_RUNTIME_TRADING_STATE=OFF \
+            -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+            -e PYTHONPATH=/app:/probe-runner:/usr/local/lib/python3.11/site-packages \
+            --mount "type=bind,src=$fixture/tests,dst=/app/tests,readonly" \
+            --mount "type=bind,src=$fixture/runner,dst=/probe-runner,readonly" \
+            "$SCAN_IMAGE_ID" -BS -m pytest -q -p no:cacheprovider --noconftest \
+              'tests/test_kraken_protected_startup_root.py::test_final_interpreter_registers_after_outer_exec_loses_old_registry' \
+              tests/test_kraken_protected_startup_root.py::test_owner_recovery_diagnostics_report_without_registering_for_admission \
+            > "$RUNNER_TEMP/nija-alpine/final-python.log" 2>&1
+          printf '%s\n' "$SCAN_IMAGE_ID" > "$RUNNER_TEMP/nija-alpine/final-python-image.txt"
+      - name: Scan the exact candidate with Trivy
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          bash scripts/run_trivy_scan.sh image --image-src docker --format json \
+            --output "$RUNNER_TEMP/nija-alpine/trivy.json" \
+            --severity HIGH,CRITICAL "$SCAN_IMAGE_ID"
+      - name: Scan the exact candidate with Grype
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2
+        id: grype-scan
+        with:
+          image: docker:${{ steps.scan-target.outputs.id }}
+          fail-build: true
+          severity-cutoff: high
+          cache-db: false
+      - name: Generate the exact-image software bill of materials
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          trivy image --image-src docker --format cyclonedx \
+            --output "$RUNNER_TEMP/nija-alpine/sbom.cdx.json" "$SCAN_IMAGE_ID"
+          jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' \
+            "$RUNNER_TEMP/nija-alpine/sbom.cdx.json" >/dev/null
+      - name: Require complete build, runtime and scan evidence
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/nija-alpine"
+          jq -e '.runtime_pin_count > 0 and .live_orders_enabled == false and
+            .pip_installer.version == "26.3" and
+            .python_openssl_version_info == [3,5,0,10,0] and
+            (.openssl_apk_versions.libssl3 | startswith("3.5.10-r")) and
+            (.openssl_apk_versions.libcrypto3 | startswith("3.5.10-r")) and
+            (.python_ssl_extension | startswith("/usr/local/lib/python3.11/lib-dynload/_ssl.")) and
+            all(.python_ssl_linkage.libssl | keys[]; startswith("/usr/lib/")) and
+            all(.python_ssl_linkage.libcrypto | keys[]; startswith("/usr/lib/")) and
+            .both_openssl_implementations_checked == true and .sqlite == "3.54.1" and
+            .sqlite_apk_version == "3.54.1-r100" and .libpq_compiled_version == 180007 and
+            .libpq_runtime_version == 180007 and
+            .xgboost_external_memory_mmap == "passed using temporary synthetic file-backed data"' \
+            "$evidence/native-runtime.json" >/dev/null
+          jq -e '.musl_mmap_probe == "passed" and .off_t_bits == 64 and .sparse_offset > 4294967296' \
+            "$evidence/nija-xgboost-backport/mmap-probe.json" >/dev/null
+          jq -e '.upstream_original_binary == false and .independent_certification == false and
+            .member_count == 565 and .version == "2.0.3"' \
+            "$evidence/nija-xgboost-backport/source-verification.json" >/dev/null
+          for front_door in production_bootstrap render_entrypoint; do
+            grep -Fq 'ISOLATED_STARTUP_BOUNDARY_REACHED runtime_started=false orders_submitted=false' \
+              "$evidence/startup-$front_door.log"
+          done
+          test "$(cat "$evidence/final-python-image.txt")" = "$SCAN_IMAGE_ID"
+          test -s "$evidence/final-python.log"
+          test -s "$evidence/final-python-fixtures-sha256.txt"
+          jq -e '.SchemaVersion and .Results' "$evidence/trivy.json" >/dev/null
+          jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$evidence/sbom.cdx.json" >/dev/null
+          jq -e 'any(.components[]; .name == "sqlite-libs" and .version == "3.54.1-r100") and
+            any(.components[]; .name == "cryptography" and .version == "50.0.0") and
+            any(.components[]; .name == "libpq" and .version == "18.7-r0") and
+            any(.components[]; .name == "psycopg2-binary" and .version == "2.9.13") and
+            any(.components[]; .name == "xgboost" and .version == "2.0.3")' \
+            "$evidence/sbom.cdx.json" >/dev/null
+          jq -e '.vendor_binary == false and .independent_certification == false and
+            .pkginfo.pkgver == ["3.54.1-r100"]' "$evidence/nija-sqlite-backport/package-verification.json" >/dev/null
+          test -n "$GRYPE_SARIF" && test -s "$GRYPE_SARIF"
+          jq -e '.version == "2.1.0" and (.runs | length > 0)' "$GRYPE_SARIF" >/dev/null
+          cp "$GRYPE_SARIF" "$evidence/grype.sarif"
+          git diff --exit-code -- Dockerfile requirements.txt
+      - name: Hash retained evidence including unsuccessful build output
+        if: ${{ always() && steps.recipe.outcome == 'success' }}
+        env:
+          GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/nija-alpine"
+          if [[ -n "$GRYPE_SARIF" && -s "$GRYPE_SARIF" ]]; then
+            cp "$GRYPE_SARIF" "$evidence/grype.sarif"
+          fi
+          cd "$evidence"
+          find . -type f ! -path ./SHA256SUMS.txt ! -name startup-probe.py \
+            -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Retain actual candidate results even when gates fail
+        if: ${{ always() && steps.recipe.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-alpine-runtime-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/nija-alpine/*
+            !${{ runner.temp }}/nija-alpine/startup-probe.py
