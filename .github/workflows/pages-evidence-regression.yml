@@ -1,0 +1,20 @@
+name: Pages evidence regression
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    name: Pages evidence regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run isolated synthetic evidence tests
+        run: |
+          python3 -m unittest discover -s tests -p test_pages_release_gate.py -v
+          python3 -m unittest discover -s tests -p test_pages_evidence_collector.py -v
