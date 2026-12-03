@@ -51,6 +51,21 @@ class TestDistributedNonceManagerAuthority(unittest.TestCase):
         self.addCleanup(patcher.stop)
         patcher.start()
 
+    def test_startup_jitter_uses_os_entropy_once_per_key(self) -> None:
+        backend = _PerKeyRedisBackend.__new__(_PerKeyRedisBackend)
+        backend._startup_backoff_done = set()
+        mod = "bot.distributed_nonce_manager"
+        with (
+            patch(f"{mod}._REDIS_LEASE_STARTUP_BACKOFF_MIN_S", 1.0),
+            patch(f"{mod}._REDIS_LEASE_STARTUP_BACKOFF_MAX_S", 3.0),
+            patch(f"{mod}.random.SystemRandom.uniform", return_value=2.0) as jitter,
+            patch(f"{mod}.time.sleep") as sleep,
+        ):
+            backend._maybe_apply_startup_backoff("synthetic-key")
+            backend._maybe_apply_startup_backoff("synthetic-key")
+        jitter.assert_called_once_with(1.0, 3.0)
+        sleep.assert_called_once_with(2.0)
+
     def test_get_nonce_rejects_empty_key_id(self) -> None:
         mgr = DistributedNonceManager(redis_client=None)
         with self.assertRaises(ValueError):
