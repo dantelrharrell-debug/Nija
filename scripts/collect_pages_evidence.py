@@ -3,7 +3,7 @@ import json
 import os
 import re
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from http.client import HTTPSConnection
 
 from scripts.verify_pages_release import REQUIRED, validate
 
@@ -16,13 +16,19 @@ def collect(sha, token):
         raise ValueError('Missing authenticated commit identity')
 
     def get(path, params=None):
-        url = f'https://api.github.com/repos/{REPO}/{path}'
+        url = f'/repos/{REPO}/{path}'
         if params:
             url += '?' + urlencode(params)
-        request = Request(url, headers={'Authorization': 'Bearer ' + token,
-            'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
-        with urlopen(request, timeout=20) as response:
+        connection = HTTPSConnection('api.github.com', timeout=20)
+        try:
+            connection.request('GET', url, headers={'Authorization': 'Bearer ' + token,
+                'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
+            response = connection.getresponse()
+            if response.status != 200:
+                raise OSError('GitHub evidence request failed')
             return json.load(response)
+        finally:
+            connection.close()
 
     def current():
         return get('branches/main')['commit']['sha']
