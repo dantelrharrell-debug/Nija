@@ -260,6 +260,37 @@ class InstanceDiagnosticTests(unittest.TestCase):
                 with self.subTest(workflow=path, source=source_path):
                     self.assertIn(digest, (repository / path).read_text())
 
+    def test_incomplete_api_log_page_never_returns_earlier_signals(self) -> None:
+        for completion in ({}, {"hasMore": True}, {"hasMore": 0}, {"hasMore": "false"}):
+            with self.subTest(completion=completion):
+                responses = [
+                    {"id": SERVICE, "ownerId": "tea-synthetic", "branch": RELEASE_BRANCH},
+                    [{"deploy": {
+                        "id": "dep-synthetic", "status": "live", "commit": {"id": BASELINE},
+                        "createdAt": "2026-11-02T00:00:00Z",
+                    }}],
+                    {"hasMore": False, "logs": [{
+                        "timestamp": "2026-11-02T00:00:01Z", "message": "KRAKEN_INITIALIZATION",
+                        "labels": [{"name": "instance", "value": SERVICE + "-zsc58"}],
+                    }]},
+                    {"logs": [], **completion},
+                ]
+                with patch.dict("os.environ", {
+                    "RENDER_API_KEY": "synthetic-only",  # pragma: allowlist secret (offline mocked HTTP fixture)
+                    "EXPECTED_RENDER_INSTANCE": SERVICE + "-7d458c8976-zsc58",
+                    "NIJA_APPROVED_RENDER_DEPLOYMENT_ID": "dep-synthetic",
+                }, clear=True), patch(
+                    "scripts.nija_kraken_instance_diagnostic._open_render_api",
+                    side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
+                ) as request:
+                    report = inspect_render_api()
+                self.assertEqual(request.call_count, 4)
+                self.assertEqual(report["status"], "BLOCKED")
+                self.assertEqual(report["log_signals"], {})
+                self.assertEqual(report["failures"], ["render_log_window_incomplete"])
+                self.assertNotIn("log_rows_returned", report)
+                self.assertFalse(report["allow_new_orders"])
+
     def test_api_logs_must_match_the_current_instance(self) -> None:
         for observed_instance, accepted in (
             ("wrong-instance", False), ("zsc58", False), (SERVICE + "-zsc58", True),
@@ -273,6 +304,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
                         "commit": {"id": BASELINE}, "createdAt": "2026-11-02T00:00:00Z",
                     }}],
                 ] + [{
+                    "hasMore": False,
                     "logs": [{
                         "timestamp": "2026-11-02T00:00:01Z",
                         "message": "EAPI:Invalid signature private-canary",
@@ -289,11 +321,16 @@ class InstanceDiagnosticTests(unittest.TestCase):
                 ) as request:
                     report = inspect_render_api()
                 self.assertEqual(request.call_count, 11)
+                windows = set()
                 for call in request.call_args_list[2:]:
                     query = parse_qs(urlsplit(call.args[0].full_url).query)
                     self.assertEqual(query.get("instance"), [SERVICE + "-zsc58"])
                     self.assertEqual(query.get("type"), ["app"])
                     self.assertEqual(query.get("resource"), [SERVICE])
+                    self.assertEqual(query.get("startTime"), ["2026-11-02T00:00:00Z"])
+                    windows.add(query["endTime"][0])
+                self.assertEqual(len(windows), 1)
+                self.assertTrue(windows.pop().endswith("Z"))
                 self.assertEqual("INVALID_SIGNATURE" in report["log_signals"], accepted)
                 self.assertNotIn("private-canary", json.dumps(report))
                 self.assertNotIn("synthetic-only", json.dumps(report))
@@ -310,7 +347,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
                         "id": "dep-synthetic", "status": "live",
                         "commit": {"id": BASELINE}, "createdAt": "2026-11-02T00:00:00Z",
                     }}],
-                    {"logs": [
+                    {"hasMore": False, "logs": [
                         {
                             "timestamp": "2026-11-02T00:00:01Z",
                             "message": "KRAKEN_INITIALIZATION",
@@ -331,7 +368,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
                             "labels": [{"name": "instance", "value": SERVICE + "-zsc58"}],
                         },
                     ]},
-                ] + [{"logs": []}] * 8
+                ] + [{"hasMore": False, "logs": []}] * 8
                 with patch.dict(os.environ, {
                     "RENDER_API_KEY": "synthetic-only",  # pragma: allowlist secret (offline mocked HTTP fixture)
                     "EXPECTED_RENDER_INSTANCE": expected_instance,

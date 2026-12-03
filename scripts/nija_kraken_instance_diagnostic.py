@@ -348,7 +348,10 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
         seen: set[str] = set()
         observed_instances: set[str] = set()
         matching_full_instances: set[str] = set()
-        result["log_rows_returned"] = 0
+        log_rows_returned = 0
+        window_end = datetime.fromtimestamp(
+            result["observed_at_epoch"], tz=timezone.utc
+        ).isoformat().replace("+00:00", "Z")
         # Fixed searches bound response size and avoid unrelated customer logs.
         for text in (
             "KRAKEN_INITIALIZATION", "KRAKEN_NONCE_STARTUP", "PRETRADE_INDEPENDENT",
@@ -359,13 +362,16 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
             query = urlencode({
                 "ownerId": owner, "resource": SERVICE, "instance": instance_label,
                 "type": "app", "text": text, "limit": 100, "direction": "backward",
-                "startTime": live[0]["createdAt"],
+                "startTime": live[0]["createdAt"], "endTime": window_end,
             })
             response = get("logs?" + query)
             if (not isinstance(response, dict) or not isinstance(response.get("logs"), list)
                     or len(response["logs"]) > 100):
                 raise ValueError("render_log_response_invalid")
-            result["log_rows_returned"] += len(response["logs"])
+            if response.get("hasMore") is not False:
+                result["failures"].append("render_log_window_incomplete")
+                return result
+            log_rows_returned += len(response["logs"])
             for row in response["logs"]:
                 if not isinstance(row, dict):
                     raise ValueError("render_log_response_invalid")
@@ -408,6 +414,7 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
                     continue
                 seen.add(identity)
                 counts.update(classify_log(stamp + " " + message, since=0))
+        result["log_rows_returned"] = log_rows_returned
         result["log_signals"] = dict(counts)
         result["observed_log_instances"] = sorted(observed_instances)
         result["status"] = "DIAGNOSTIC_ONLY"
@@ -417,7 +424,7 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
         result["failures"].append("render_api_http_" + str(exc.code))
         if exc.code == 400:
             detail = exc.read(4096).decode("utf-8", errors="replace").lower()
-            for parameter in ("ownerid", "resource", "instance", "text", "starttime", "limit", "direction"):
+            for parameter in ("ownerid", "resource", "instance", "text", "starttime", "endtime", "limit", "direction"):
                 if parameter in detail:
                     result["failures"].append("render_api_rejected_parameter_" + parameter)
     except (OSError, URLError):
