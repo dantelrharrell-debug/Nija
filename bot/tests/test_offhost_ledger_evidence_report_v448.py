@@ -20,7 +20,12 @@ def test_failed_verification_remains_fail_closed(capsys):
 
 
 def test_success_never_certifies_custody_or_trading(capsys):
-    with patch.object(reporter, "verify_snapshot", return_value={"sqlite_tables": {"trade_ledger": 3}}) as mock:
+    verified_snapshot = {
+        "sqlite_tables": {"trade_ledger": 3},
+        "expected_archive_sha256_matched": True,
+        "isolated_restore_test_verified": True,
+    }
+    with patch.object(reporter, "verify_snapshot", return_value=verified_snapshot) as mock:
         status = reporter.main(["--archive", "/offline/archive.tar.gz",
                                 "--expected-sha256", "a" * 64])
     output = json.loads(capsys.readouterr().out)
