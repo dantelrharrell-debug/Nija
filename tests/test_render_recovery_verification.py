@@ -524,10 +524,28 @@ class RecoveryVerificationTests(unittest.TestCase):
                 _read_render_instance_logs(SERVICE + "-zsc58", 1700000000, 1700000060)
         self.assertEqual(opener.call_count, 1)
 
+    def test_instance_log_api_requires_explicit_complete_window(self) -> None:
+        responses = (
+            {"logs": [], "hasMore": True},
+            {"logs": []},
+            {"logs": [], "hasMore": 0},
+            {"logs": [], "hasMore": "false"},
+        )
+        for payload in responses:
+            with self.subTest(payload=payload), patch.dict(
+                os.environ, {"RENDER_API_KEY": self.approval["approval_reference"]},
+            ), patch("scripts.nija_render_recovery_verification._open_render_api") as opener:
+                opener.return_value = io.BytesIO(json.dumps(payload).encode())
+                with self.assertRaisesRegex(
+                    VerificationDenied, "^render_instance_log_window_incomplete$",
+                ):
+                    _read_render_instance_logs(SERVICE + "-zsc58", 1700000000, 1700000060)
+                self.assertEqual(opener.call_count, 1)
+
     def test_instance_log_api_reads_only_bounded_fixed_scope(self) -> None:
         import unittest.mock
         fake = unittest.mock.MagicMock()
-        fake.__enter__.return_value = io.BytesIO(b'{"logs":[]}')
+        fake.__enter__.return_value = io.BytesIO(b'{"logs":[],"hasMore":false}')
         with patch.dict(os.environ, {"RENDER_API_KEY": "synthetic-api-key"}), patch(  # pragma: allowlist secret
             "scripts.nija_render_recovery_verification._open_render_api", return_value=fake,
         ) as opener:

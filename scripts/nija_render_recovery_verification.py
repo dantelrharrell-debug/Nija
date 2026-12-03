@@ -285,6 +285,10 @@ def _read_render_instance_logs(instance_label: str, start: float, end: float) ->
     if (not isinstance(payload, dict) or not isinstance(payload.get("logs"), list)
             or len(payload["logs"]) > 100):
         raise VerificationDenied("render_instance_log_response_invalid")
+    # A partial window cannot establish that no conflicting heartbeat exists.
+    # Keep the approval-scoped single-request budget rather than paging silently.
+    if payload.get("hasMore") is not False:
+        raise VerificationDenied("render_instance_log_window_incomplete")
     return payload["logs"]
 
 
