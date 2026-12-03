@@ -96,9 +96,13 @@ class AlpineRecipeTests(unittest.TestCase):
         copy_instruction = "COPY --from=alpine-dependencies " + site_packages + " " + site_packages
         instructions = runtime.splitlines()
         self.assertEqual(instructions.count(copy_instruction), 1)
-        cleanup = instructions[instructions.index(copy_instruction) - 1]
-        self.assertEqual(cleanup, "RUN rm -rf -- " + site_packages)
-        self.assertEqual(candidate.count(cleanup), 1)
+        cleanup = " ".join(line.strip().rstrip(chr(92)).rstrip() for line in
+                           instructions[instructions.index(copy_instruction) - 2:
+                                        instructions.index(copy_instruction)])
+        cleanup_paths = [site_packages, "/usr/local/lib/python3.11/ensurepip",
+                         "/usr/local/bin/pip", "/usr/local/bin/pip3", "/usr/local/bin/pip3.11"]
+        self.assertEqual(shlex.split(cleanup.removeprefix("RUN ")),
+                         ["rm", "-rf", "--", *cleanup_paths])
         base_files = {
             "pip/__init__.py": b"base pip",
             "pip-24.0.dist-info/METADATA": b"Version: 24.0\n",
@@ -110,9 +114,6 @@ class AlpineRecipeTests(unittest.TestCase):
             "base-only.pth": b"stale base hook",
         }
         builder_files = {
-            "pip/__init__.py": b"builder pip",
-            "pip-26.3.dist-info/METADATA": b"Version: 26.3\n",
-            "pip/_vendor/wheel/util.py": b"verified builder vendor",
             "setuptools/__init__.py": b"builder setuptools",
             "setuptools-84.1.0.dist-info/METADATA": b"Version: 84.1.0\n",
             "setuptools/_vendor/jaraco/context.py": b"verified builder vendor",
@@ -135,15 +136,21 @@ class AlpineRecipeTests(unittest.TestCase):
             overlay = {str(path.relative_to(destination)): path.read_bytes()
                        for path in destination.rglob("*") if path.is_file()}
             self.assertEqual(overlay, {**base_files, **builder_files})
-            arguments = shlex.split(cleanup.removeprefix("RUN "))
-            self.assertEqual(arguments, ["rm", "-rf", "--", site_packages])
-            arguments[0], arguments[-1] = "/bin/rm", str(destination)
+            bundled = fixture / "runtime" / "ensurepip" / "_bundled" / "pip.whl"
+            bundled.parent.mkdir(parents=True)
+            bundled.touch()
+            wrappers = tuple(fixture / "runtime" / name for name in ("pip", "pip3", "pip3.11"))
+            for wrapper in wrappers:
+                wrapper.touch()
+            arguments = ["/bin/rm", "-rf", "--", str(destination),
+                         str(bundled.parent.parent), *(str(p) for p in wrappers)]
             # Execute the reviewed cleanup with a fixed rm executable; rebind
             # the package operand to a private disposable fixture.
             subprocess.run(  # nosec B603
                 arguments, check=True, capture_output=True, timeout=5,
             )
             self.assertFalse(destination.exists())
+            self.assertFalse(any(p.exists() for p in (bundled, *wrappers)))
             self.assertEqual(outside.read_bytes(), b"preserve adjacent runtime files")
             shutil.copytree(builder, destination)
             replaced = {str(path.relative_to(destination)): path.read_bytes()
@@ -401,6 +408,9 @@ fi
         bootstrap = candidate.index("--report /opt/nija-pip-bootstrap.json")
         self.assertLess(bootstrap, candidate.index("RUN python -m venv /opt/nija-build-tools"))
         self.assertLess(bootstrap, candidate.index("--build-constraint /opt/nija-build-constraints.txt"))
+        uninstall = candidate.index("RUN python -m pip uninstall --yes pip")
+        self.assertLess(candidate.index("RUN python -m pip check"), uninstall)
+        self.assertLess(uninstall, candidate.index("\nFROM ${PYTHON_BASE} AS release-metadata"))
         self.assertIn("--only-binary=:all: --require-hashes --report /opt/nija-pip-bootstrap.json", candidate)
         self.assertIn("python -I -S /opt/alpine_runtime_candidate_checks.py pip-bootstrap", candidate)
         for artifact in ("nija-pip-bootstrap.json", "nija-pip-bootstrap-requirements.txt",
@@ -739,6 +749,30 @@ class PipBootstrapTests(unittest.TestCase):
                                                  "archive_info": {"hashes": {"sha256": check.PIP_SHA256}}}}]}
         requirement = "pip @ " + check.PIP_URL + " --hash=sha256:" + check.PIP_SHA256 + "\n"
         self.assertEqual(check.verify_pip_bootstrap(report, requirement, check.PIP_VERSION)["version"], "26.3")
+
+    def test_runtime_requires_absence_and_matching_build_receipt(self) -> None:
+        requirements = "pip @ " + check.PIP_URL + " --hash=sha256:" + check.PIP_SHA256 + "\n"
+        report = {"install": [{
+            "metadata": {"name": "pip", "version": check.PIP_VERSION},
+            "download_info": {"url": check.PIP_URL,
+                              "archive_info": {"hashes": {"sha256": check.PIP_SHA256}}},
+        }]}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            opt = root / "opt"
+            opt.mkdir()
+            (opt / "nija-pip-bootstrap.json").write_text(json.dumps(report))
+            (opt / "nija-pip-bootstrap-requirements.txt").write_text(requirements)
+            receipt = opt / "nija-pip-bootstrap-verification.json"
+            receipt.write_text(json.dumps(check.verify_pip_bootstrap(
+                report, requirements, check.PIP_VERSION)))
+            self.assertEqual(check.verify_build_only_pip(root, (), ())["scope"], "build-only")
+            for modules, scripts in ((("pip",), ()), (("ensurepip",), ()), ((), ("pip3",))):
+                with self.subTest(modules=modules, scripts=scripts), self.assertRaises(RuntimeError):
+                    check.verify_build_only_pip(root, modules, scripts)
+            receipt.write_text(json.dumps({"version": check.PIP_VERSION}))
+            with self.assertRaises(RuntimeError):
+                check.verify_build_only_pip(root, (), ())
 
     def test_rejects_old_installer_missing_hash_and_mismatched_report(self) -> None:
         valid = {"install": [{"metadata": {"name": "pip", "version": check.PIP_VERSION},

@@ -164,10 +164,15 @@ jobs:
           trap 'docker rm "$container" >/dev/null' EXIT
           test "$(docker inspect --format '{{len .Mounts}}' "$container")" = 0
           docker export "$container" | python -I -c '
-          import hashlib, json, sys, tarfile
+          import json, re, sys, tarfile
           from pathlib import PurePosixPath
 
-          cli, package_index, metadata, embedded_sbom = [], [], [], []
+          cli, package_index, metadata, installers = [], [], [], []
+          observed = set()
+          required = {
+              "usr/local/bin/python3.11", "lib/apk/db/installed",
+              "opt/nija-pip-bootstrap-verification.json",
+          }
           entries = 0
           with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
               for member in archive:
@@ -175,28 +180,23 @@ jobs:
                       continue
                   entries += 1
                   path = str(PurePosixPath(member.name))
+                  parts = PurePosixPath(path).parts
                   name = PurePosixPath(path).name
+                  if path in required and member.isfile():
+                      observed.add(path)
+                  if (any(part in {"pip", "ensurepip"} or part.startswith("pip-") for part in parts)
+                      or re.fullmatch(r"pip(?:[0-9]+(?:\.[0-9]+)?)?", name)):
+                      installers.append(path)
                   if name in {"sqlite3", "sqlite3.exe"}:
                       cli.append(path)
                   if path.endswith("/setuptools/package_index.py"):
                       package_index.append(path)
                   if name == "METADATA" and PurePosixPath(path).parent.name.startswith("setuptools-"):
                       metadata.append(path)
-                  if path.endswith("/pip/_vendor/bom.cdx.json"):
-                      if not member.isfile() or not 0 < member.size <= 2 * 1024 * 1024:
-                          raise ValueError("Invalid pip SBOM file")
-                      raw = archive.extractfile(member).read()
-                      components = json.loads(raw)["components"]
-                      embedded_sbom.append({
-                          "path": path,
-                          "sha256": hashlib.sha256(raw).hexdigest(),
-                          "setuptools": [
-                              {"version": item.get("version"), "purl": item.get("purl")}
-                              for item in components if item.get("name") == "setuptools"
-                          ],
-                      })
-          if not entries or not metadata or not embedded_sbom:
+          if observed != required or not metadata:
               raise ValueError("Incomplete candidate filesystem inventory")
+          if installers:
+              raise ValueError("Build-only installer files are still present in the runtime image")
           print(json.dumps({
               "image_id": sys.argv[1],
               "scope": "flattened unmounted image; paths and embedded metadata only",
@@ -204,7 +204,10 @@ jobs:
               "sqlite_cli_named_entries": sorted(cli),
               "setuptools_package_index_entries": sorted(package_index),
               "setuptools_metadata_entries": sorted(metadata),
-              "pip_embedded_sbom": sorted(embedded_sbom, key=lambda item: item["path"]),
+              "pip_embedded_sbom": [],
+              "runtime_installer_policy": "build-only",
+              "runtime_installer_entries": installers,
+              "required_runtime_paths": sorted(observed),
               "independent_certification": False,
           }, indent=2))
           ' "$SCAN_IMAGE_ID" > "$RUNNER_TEMP/nija-alpine/scanner-component-scope.json"
