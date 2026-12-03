@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import types
 import unittest
+from uuid import uuid4
 from unittest.mock import patch
 
 
@@ -47,7 +48,9 @@ class BalanceDiagnosticRedactionTests(unittest.TestCase):
             serialization.PrivateFormat.PKCS8,
             serialization.NoEncryption(),
         ).decode("ascii").replace("\n", "\\n")
-        env = {"COINBASE_API_KEY": "organizations/synthetic/apiKeys/local", "COINBASE_PEM_CONTENT": pem}
+        # The generated key and account identifier exist only during this test.
+        account_id = f"organizations/{uuid4()}/apiKeys/{uuid4()}"
+        env = {"COINBASE_API_KEY": account_id, "COINBASE_PEM_CONTENT": pem}
         output = io.StringIO()
         with patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(output):
             self.assertTrue(self.module.test_coinbase_credentials()[0])
