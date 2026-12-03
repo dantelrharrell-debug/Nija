@@ -12,8 +12,9 @@ Run neither the trading bootstrap nor the protected Python to perform this
 check. The command does not launch the application, contact Kraken or Redis,
 write files, register or install a collector, or place/cancel orders. It reads
 the two fixed protected paths using the production loader's file checks,
-verifies the three signed receipts with its existing verifier, and compares the
-protected Python bytes to the signed independent-review digest. It uses the
+verifies the receipt format selected by the provisioned trust pins (three
+role-signed receipts or one certified owner-release receipt), and compares the
+protected Python bytes to the signed source digest. It uses the
 actual Render service and commit environment metadata; do not override these
 values to obtain a passing production result.
 
