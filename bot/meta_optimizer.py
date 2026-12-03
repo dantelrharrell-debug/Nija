@@ -26,6 +26,7 @@ from typing import Dict, List, Tuple, Optional, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from collections import deque
+import hashlib
 import json
 import logging
 import math
@@ -338,18 +339,9 @@ class MetaLearningOptimizer:
         return params
     
     def _parameter_id(self, parameters: Dict[str, float]) -> str:
-        """Create unique ID for parameter set"""
-        # Sort keys for consistency
-        sorted_items = sorted(parameters.items())
-        
-        # Create string representation
-        param_str = "_".join(f"{k}:{v:.6f}" for k, v in sorted_items)
-        
-        # Hash it (simple string hash)
-        param_hash = str(hash(param_str))
-        
-        return param_hash
-    
+        """Keep the same tracker across process restarts."""
+        return _stable_parameter_id(parameters)
+
     def _get_default_search_space(self) -> Dict[str, Tuple[float, float]]:
         """Default parameter search space"""
         return {
@@ -467,6 +459,13 @@ def _parameters(value):
     return {name: _finite_number(number) for name, number in value.items()}
 
 
+def _stable_parameter_id(parameters):
+    # Retain the existing six-decimal grouping, with unambiguous framing.
+    canonical = json.dumps([(key, f"{value:.6f}") for key, value in sorted(parameters.items())],
+                           ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def _validated_state(state):
     if not isinstance(state, dict) or set(state) != {
         "schema_version", "parameter_performance", "performance_history", "best_parameters",
@@ -481,8 +480,11 @@ def _validated_state(state):
             "parameter_id", "parameters", "total_trades", "last_updated", *_METRICS,
         } or record["parameter_id"] != key or type(record["total_trades"]) is not int or record["total_trades"] < 0:
             raise ValueError("invalid_optimizer_record")
+        params = _parameters(record["parameters"])
+        if _stable_parameter_id(params) != key:
+            raise ValueError("optimizer_tracker_identity_mismatch")
         records[key] = ParameterPerformance(
-            parameter_id=key, parameters=_parameters(record["parameters"]),
+            parameter_id=key, parameters=params,
             total_trades=record["total_trades"], last_updated=datetime.fromisoformat(record["last_updated"]),
             **{name: _finite_number(record[name]) for name in _METRICS},
         )
@@ -495,8 +497,11 @@ def _validated_state(state):
             "parameter_id", "parameters", "trade_result", "performance_score", "timestamp",
         } or not isinstance(row["parameter_id"], str) or not isinstance(row["trade_result"], dict):
             raise ValueError("invalid_optimizer_history_row")
+        params = _parameters(row["parameters"])
+        if _stable_parameter_id(params) != row["parameter_id"] or row["parameter_id"] not in records:
+            raise ValueError("optimizer_observation_identity_mismatch")
         validated_history.append({
-            **row, "parameters": _parameters(row["parameters"]),
+            **row, "parameters": params,
             "performance_score": _finite_number(row["performance_score"]),
             "timestamp": datetime.fromisoformat(row["timestamp"]),
         })

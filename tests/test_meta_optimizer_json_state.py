@@ -1,7 +1,9 @@
 """Only data is read from the meta-optimizer's local snapshot."""
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import types
@@ -24,10 +26,12 @@ class MetaOptimizerJsonStateTests(unittest.TestCase):
     def test_learning_state_round_trip(self):
         optimizer = self.module.MetaLearningOptimizer()
         date = datetime(2026, 1, 5, 4, 3)
-        row = self.module.ParameterPerformance("example", {"threshold": 0.2}, last_updated=date)
-        optimizer.parameter_performance["example"] = row
+        params = {"threshold": 0.2}
+        identity = optimizer._parameter_id(params)
+        row = self.module.ParameterPerformance(identity, params, last_updated=date)
+        optimizer.parameter_performance[identity] = row
         optimizer.performance_history.append({
-            "parameter_id": "example", "parameters": {"threshold": 0.2},
+            "parameter_id": identity, "parameters": params,
             "trade_result": {"profit": 1}, "performance_score": 0.3, "timestamp": date,
         })
         optimizer.best_parameters = {"threshold": 0.2}
@@ -43,6 +47,38 @@ class MetaOptimizerJsonStateTests(unittest.TestCase):
             self.assertEqual(fresh.best_parameters, optimizer.best_parameters)
             self.assertEqual(fresh.ensemble_parameters, optimizer.ensemble_parameters)
             self.assertEqual(fresh.best_performance_score, optimizer.best_performance_score)
+
+    def test_restart_reuses_tracker_with_a_different_hash_seed(self):
+        code = """
+import json, sys, types
+package = types.ModuleType("bot")
+package.__path__ = [sys.argv[1]]
+sys.modules["bot"] = package
+from bot.meta_optimizer import MetaLearningOptimizer
+model = MetaLearningOptimizer()
+path, step = sys.argv[2:]
+if step == "restore":
+    if not model.load_state(path):
+        raise RuntimeError("fixture restore failed")
+model.update_performance({"threshold": 0.2}, {"profit": 1, "return_pct": 0.01})
+if step == "save":
+    model.save_state(path)
+print(json.dumps(sorted(row.total_trades for row in model.parameter_performance.values())))
+"""
+        package_path = Path(__file__).resolve().parents[1] / "bot"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "optimizer.json"
+            paths = tuple(str(Path(p).resolve()) for p in sys.path
+                          if p and "site-packages" in Path(p).parts)
+            for step, seed, expected in (("save", "17", [1]), ("restore", "31", [2])):
+                result = subprocess.run(
+                    [sys.executable, "-BS", "-c", code, str(package_path), str(path), step],
+                    cwd=tmp, capture_output=True, text=True, check=True, timeout=15,
+                    env={"PATH": os.defpath, "PYTHONPATH": os.pathsep.join(paths), "PYTHONHASHSEED": seed,
+                         "NIJA_DEFER_RUNTIME_SITE_HOOKS": "1", "LIVE_TRADING": "false",
+                         "NIJA_RUNTIME_EXECUTION_AUTHORITY": "0", "NIJA_RUNTIME_TRADING_STATE": "OFF"},
+                )
+                self.assertEqual(json.loads(result.stdout), expected)
 
     def test_bad_or_legacy_format_does_not_mutate_existing_optimizer(self):
         optimizer = self.module.MetaLearningOptimizer()
