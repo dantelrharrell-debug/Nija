@@ -107,7 +107,7 @@ def _check_pair(key_name: str, secret_name: str, label: str) -> tuple:
 
     # Detect placeholder values that were never replaced
     if key and _is_placeholder(key):
-        issues.append(f"{key_name} looks like a placeholder value: '{key}'")
+        issues.append(f"{key_name} looks like a placeholder value")
     if secret and _is_placeholder(secret):
         issues.append(f"{secret_name} looks like a placeholder value")
 
@@ -160,7 +160,7 @@ def _validate_kraken_platform() -> dict:
         # Detect placeholder values from .env templates (e.g. "your_kraken_api_key_here")
         if _is_placeholder(key):
             result["issues"].append(
-                f"KRAKEN_PLATFORM_API_KEY looks like a placeholder ('{key}') — "
+                "KRAKEN_PLATFORM_API_KEY looks like a placeholder — "
                 "replace it with your real Kraken Classic API key from "
                 "https://www.kraken.com/u/security/api"
             )
@@ -292,7 +292,7 @@ def _validate_alpaca() -> dict:
         # Alpaca paper keys start with PK, live keys start with AK
         if not (key.startswith("PK") or key.startswith("AK")):
             result["warnings"].append(
-                f"ALPACA_API_KEY prefix '{key[:2]}' is unexpected "
+                "ALPACA_API_KEY prefix is unexpected "
                 "(paper keys start with PK, live keys with AK)"
             )
 
@@ -385,7 +385,7 @@ def _validate_okx() -> dict:
     }
     if passphrase and passphrase.lower() in _PLACEHOLDER_PASSPHRASES:
         result["issues"].append(
-            f"OKX_API_PASSPHRASE looks like a placeholder: '{passphrase}'"
+            "OKX_API_PASSPHRASE looks like a placeholder"
         )
 
     result["valid"] = len(result["issues"]) == 0
@@ -430,8 +430,8 @@ def _check_kraken_nonce_health() -> dict:
             "ok": False,
             "message": "bot.global_kraken_nonce module not found — nonce manager unavailable",
         }
-    except Exception as exc:
-        return {"ok": False, "message": f"Nonce health check error: {exc}"}
+    except Exception:
+        return {"ok": False, "message": "Nonce health check error"}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -469,8 +469,8 @@ def _test_kraken_connection() -> dict:
                 )
         else:
             result["message"] = f"Kraken API returned HTTP {resp.status_code}"
-    except Exception as exc:
-        result["message"] = f"Could not reach Kraken API: {exc}"
+    except Exception:
+        result["message"] = "Could not reach Kraken API"
     return result
 
 
@@ -490,8 +490,8 @@ def _test_coinbase_connection() -> dict:
             result["message"] = "Coinbase API reachable"
         else:
             result["message"] = f"Coinbase API returned HTTP {resp.status_code}"
-    except Exception as exc:
-        result["message"] = f"Could not reach Coinbase API: {exc}"
+    except Exception:
+        result["message"] = "Could not reach Coinbase API"
     return result
 
 
@@ -647,15 +647,11 @@ def _check_var(name: str, label: Optional[str] = None) -> Tuple[bool, str]:
     """
     Check whether an env var is set and non-empty.
 
-    Returns (is_set, display_value) where display_value is a masked preview.
+    Returns (is_set, status); credential bytes are never included.
     """
-    val = _env(name)
-    display = label or name
-    if not val:
+    if not _env(name):
         return False, ""
-    # Show first 6 chars + masked tail so the user can confirm it's the right key
-    preview = val[:6] + "*" * min(len(val) - 6, 20) if len(val) > 6 else "***"
-    return True, preview
+    return True, "present"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. CREDENTIAL PRESENCE VALIDATION
@@ -869,7 +865,7 @@ def test_kraken_platform() -> bool:
     try:
         result = _kraken_public_request("Time", timeout=10)
         if result.get("error"):
-            fail(f"Kraken server time error: {result['error']}")
+            fail("Kraken server time request returned an error")
         else:
             server_ts  = result["result"]["unixtime"]
             local_ts   = int(time.time())
@@ -886,8 +882,8 @@ def test_kraken_platform() -> bool:
     except socket.timeout:
         fail("Timeout reaching Kraken public API (network issue)")
         return False
-    except Exception as exc:
-        fail(f"Could not reach Kraken public API: {exc}")
+    except Exception:
+        fail("Could not reach Kraken public API")
         return False
 
     # ── 2b. Private: balance ──────────────────────────────────────────────────
@@ -909,7 +905,7 @@ def test_kraken_platform() -> bool:
         error_str = " | ".join(errors)
 
         if "EAPI:Invalid nonce" in error_str or "nonce" in error_str.lower():
-            fail(f"Nonce error: {error_str}")
+            fail("Kraken rejected the nonce")
             warn(
                 "The nonce stored in the bot's data directory is out of sync with Kraken.\n"
                 "     This happens after a restart or if multiple processes share the same API key."
@@ -918,7 +914,7 @@ def test_kraken_platform() -> bool:
             return False
 
         if "EAPI:Invalid key" in error_str or "Invalid key" in error_str:
-            fail(f"Invalid API key: {error_str}")
+            fail("Kraken reported an invalid API key")
             warn(
                 "The API key or secret is wrong / revoked.\n"
                 "     → Log in to https://www.kraken.com/u/security/api and regenerate the key.\n"
@@ -927,15 +923,15 @@ def test_kraken_platform() -> bool:
             return False
 
         if "EAPI:Permission denied" in error_str or "permission" in error_str.lower():
-            fail(f"Permission denied: {error_str}")
+            fail("Kraken denied permission for the balance query")
             warn(
                 "The API key exists but lacks required permissions.\n"
-                "     Required permissions: Query Funds, Create & Modify Orders, Cancel Orders.\n"
+                "     This read-only diagnostic needs Query Funds, not order or withdrawal access.\n"
                 "     → Edit the key at https://www.kraken.com/u/security/api"
             )
             return False
 
-        fail(f"Kraken PLATFORM API error: {error_str}")
+        fail("Kraken PLATFORM API returned an error")
         return False
 
     except socket.timeout:
@@ -946,8 +942,8 @@ def test_kraken_platform() -> bool:
             "     • Kraken may be under maintenance — check https://status.kraken.com"
         )
         return False
-    except Exception as exc:
-        fail(f"Kraken PLATFORM connection failed: {exc}")
+    except Exception:
+        fail("Kraken PLATFORM connection failed")
         return False
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1004,7 +1000,7 @@ def test_coinbase() -> bool:
         error_str = str(exc)
 
         if "401" in error_str or "Unauthorized" in error_str.lower():
-            fail(f"Coinbase 401 Unauthorized: {error_str}")
+            fail("Coinbase 401 Unauthorized")
             warn(
                 "The API key or secret is invalid or has been revoked.\n"
                 "     Common causes:\n"
@@ -1018,7 +1014,7 @@ def test_coinbase() -> bool:
             return False
 
         if "403" in error_str or "Forbidden" in error_str.lower():
-            fail(f"Coinbase 403 Forbidden: {error_str}")
+            fail("Coinbase 403 Forbidden")
             warn(
                 "The API key exists but lacks required permissions.\n"
                 "     Required scopes: wallet:accounts:read, wallet:orders:create, wallet:orders:read\n"
@@ -1026,7 +1022,7 @@ def test_coinbase() -> bool:
             )
             return False
 
-        fail(f"Coinbase connection failed: {error_str}")
+        fail("Coinbase connection failed")
         return False
 
     # ── Raw HTTPS fallback (no SDK) ───────────────────────────────────────────
@@ -1040,8 +1036,8 @@ def test_coinbase() -> bool:
             ok(f"Coinbase API reachable (server epoch: {epoch})")
             info("SDK not installed — cannot verify credentials without coinbase-advanced-py")
             return False
-    except Exception as exc:
-        fail(f"Cannot reach Coinbase API: {exc}")
+    except Exception:
+        fail("Cannot reach Coinbase API")
         return False
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1283,8 +1279,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n\nValidation cancelled.")
         sys.exit(1)
-    except Exception as exc:
-        import traceback
-        print(f"\n{red('Fatal error during validation:')}")
-        traceback.print_exc()
+    except Exception:
+        print(f"\n{red('Fatal error during validation.')}", file=sys.stderr)
         sys.exit(1)
