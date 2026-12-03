@@ -302,6 +302,8 @@ class GodModeEngine:
         exit_price: float,
         profit_loss: float,
         parameters_used: Dict[str, float],
+        *,
+        realized_net_return: Optional[float] = None,
     ):
         """
         Record trade exit and update learning systems
@@ -311,7 +313,8 @@ class GodModeEngine:
             market_data: Market data at exit
             indicators: Indicators at exit
             exit_price: Exit price
-            profit_loss: Profit/loss in dollars
+            profit_loss: Realized net profit/loss in dollars, after fees
+            realized_net_return: Realized net P&L divided by positive entry notional
             parameters_used: Parameters used for this trade
         """
         # Calculate trade result
@@ -332,6 +335,7 @@ class GodModeEngine:
                 market_state,
                 exit_price,
                 profit_loss,
+                realized_net_return=realized_net_return,
             )
         
         # Update Bayesian priors periodically

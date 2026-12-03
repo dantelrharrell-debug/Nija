@@ -201,6 +201,7 @@ def example_learning_loop():
             exit_price=exit_price,
             profit_loss=profit_loss,
             parameters_used=parameters_used,
+            realized_net_return=profit_loss / (entry_price * 10),
         )
         
         logger.info(f"Exited trade {trade_id} at ${exit_price:.2f}")
@@ -250,6 +251,7 @@ def example_state_persistence():
             105.0,
             50.0,
             recommendation.recommended_parameters,
+            realized_net_return=0.05,
         )
     
     # Save state

@@ -33,13 +33,14 @@ class LiveFeedbackJsonStateTests(unittest.TestCase):
 
         def close(trade_id, price):
             model.record_trade_entry(trade_id, state, 1, 100.0)
-            model.record_trade_exit(trade_id, later, price, price - 100.0)
+            model.record_trade_exit(trade_id, later, price, price - 100.0,
+                                    realized_net_return=(price - 100.0) / 100.0)
 
         close("synthetic-profit", 110.0)
         first = model.closed_trades[-1]
         self.assertAlmostEqual(model.rl_selector.get_q_values(state)[1],
                                model.rl_selector.learning_rate * first.reward)
-        model.record_trade_exit("synthetic-profit", later, 110.0, 10.0)
+        model.record_trade_exit("synthetic-profit", later, 110.0, 10.0, realized_net_return=0.1)
         self.assertEqual(model.total_updates, 1)
         self.assertEqual(model.rl_selector.episodes, 0)
         self.assertEqual(model.rl_selector.epsilon, epsilon)
@@ -60,6 +61,31 @@ class LiveFeedbackJsonStateTests(unittest.TestCase):
             self.assertEqual(fresh.strategy_stats, model.strategy_stats)
             self.assertEqual(fresh.rl_selector.episodes, 1)
             self.assertEqual(fresh.rl_selector.total_steps, 2)
+
+    def test_short_and_fee_adjusted_outcomes_follow_realized_net_return(self):
+        m = self.module
+        model = m.LiveRLFeedbackLoop(2, {"penalty_per_day": 0})
+        state = m.MarketState(0.2, 0.3, 0.4, -0.1, 5, 6)
+        model.record_trade_entry("short", state, 0, 100.0)
+        model.record_trade_exit("short", state, 90.0, 19.0, realized_net_return=0.095)
+        model.record_trade_entry("fee-loss", state, 1, 100.0)
+        model.record_trade_exit("fee-loss", state, 101.0, -1.0, realized_net_return=-0.01)
+        self.assertAlmostEqual(model.closed_trades[0].reward, 0.095)
+        self.assertAlmostEqual(model.closed_trades[1].reward, -0.01)
+        self.assertEqual(model.total_updates, 2)
+
+    def test_missing_or_invalid_outcome_is_not_used_to_train(self):
+        m = self.module
+        model = m.LiveRLFeedbackLoop(2)
+        state = m.MarketState(0.2, 0.3, 0.4, -0.1, 5, 6)
+        for i, value in enumerate((None, float("nan"), float("inf"), -0.1, True)):
+            trade_id = f"unusable-{i}"
+            model.record_trade_entry(trade_id, state, 0, 100.0)
+            model.record_trade_exit(trade_id, state, 90.0, 19.0, realized_net_return=value)
+        self.assertEqual(model.total_updates, 0)
+        self.assertFalse(model.rl_selector.q_table)
+        self.assertFalse(model.rl_selector.replay_buffer)
+        self.assertFalse(model.closed_trades)
 
     def test_rejects_invalid_update_frequency_before_recording_trades(self):
         for invalid in (0, -1, True, 1.5, "2"):

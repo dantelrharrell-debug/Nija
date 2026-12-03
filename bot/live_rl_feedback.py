@@ -235,6 +235,8 @@ class LiveRLFeedbackLoop:
         market_state: MarketState,
         exit_price: float,
         profit_loss: float,
+        *,
+        realized_net_return: Optional[float] = None,
     ):
         """
         Record trade exit and calculate reward
@@ -243,26 +245,36 @@ class LiveRLFeedbackLoop:
             trade_id: Unique trade identifier
             market_state: Market state at exit
             exit_price: Exit price
-            profit_loss: Profit/loss in dollars
+            profit_loss: Realized net profit/loss in dollars, after fees
+            realized_net_return: Realized net P&L divided by positive entry
+                notional, supplied by the caller. A missing return never trains.
         """
         if trade_id not in self.open_trades:
             logger.warning(f"Trade {trade_id} not found in open trades")
             return
         
+        try:
+            net_return = _finite(_array_scalar(realized_net_return)
+                                 if isinstance(realized_net_return, (np.integer, np.floating))
+                                 else realized_net_return)
+            net_pnl = _finite(_array_scalar(profit_loss)
+                              if isinstance(profit_loss, (np.integer, np.floating))
+                              else profit_loss)
+            if (net_return > 0) != (net_pnl > 0) or (net_return < 0) != (net_pnl < 0):
+                raise ValueError("inconsistent_realized_outcome")
+        except (ValueError, OverflowError):
+            logger.warning("Skipping learner update: missing or inconsistent realized outcome")
+            return
+
         experience = self.open_trades[trade_id]
-        
+
         # Fill in exit information
         experience.exit_state = market_state
         experience.exit_time = datetime.utcnow()
         experience.exit_price = exit_price
-        experience.profit_loss = profit_loss
-        
-        # Calculate return percentage
-        if experience.entry_price > 0:
-            experience.return_pct = (exit_price - experience.entry_price) / experience.entry_price
-        else:
-            experience.return_pct = 0.0
-        
+        experience.profit_loss = net_pnl
+        experience.return_pct = net_return
+
         # Calculate reward
         experience.reward = self._calculate_reward(experience)
         experience.is_closed = True
