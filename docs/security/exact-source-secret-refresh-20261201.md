@@ -267,6 +267,15 @@ remain unchanged. One diagnostic consumer pin had already changed before this
 follow-up; this review preserves its actual prior baseline identity and makes
 no claim that it equals the older initial source's pin.
 
+### December 3 test-fixture coordinate refresh
+
+Commit `b9b1078bee7d74c8e64653536e92657b90e28aad` adds assertions and an
+incomplete-proof case to `bot/tests/test_offhost_ledger_evidence_report_v448.py`.
+The complete file and its diff from the previously pinned bytes were inspected.
+The three existing public Git identifiers are unchanged; their detector lines
+move from 95–97 to 98–100. The baseline and source pin reflect those bytes;
+no detector identity, audit flag, or scanner exclusion was added.
+
 The current manifest now binds 34 complete file byte sequences. For this
 nine-file follow-up, eight complete files were read (4,406 source lines), and
 the complete affected `KrakenBroker.connect` function was read (1,418 lines,

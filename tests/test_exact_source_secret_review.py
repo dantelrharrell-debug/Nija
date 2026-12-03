@@ -810,6 +810,20 @@ def test_observed_full_scan_metadata_delta_is_fixed_and_nonmutating(current_revi
         assert current_review_row(comparison, item) == {**current, "line_number": item["historical_line"]}
 
 
+def test_offhost_fixture_refresh_preserves_reviewed_identities(current_review_fixture):
+    root, baseline, review = current_review_fixture
+    path = "bot/tests/test_offhost_ledger_evidence_report_v448.py"
+    additions = [item for item in review["full_scan_additions"] if item["path"] == path]
+    moved = next(item for item in review["full_scan_metadata_moves"] if item["path"] == path)
+    assert [item["line"] for item in additions] == [98, 99]
+    assert (moved["previous_baseline_line"], moved["historical_line"], moved["current_line"]) == (73, 73, 100)
+    for item in additions + [moved]:
+        row = current_review_row(baseline, item)
+        assert row["line_number"] == item.get("line", item.get("current_line"))
+        assert row["is_secret"] is False and row["is_verified"] is False
+    normalize_current_review_for_historical_comparison(root, baseline)
+
+
 @pytest.mark.parametrize("row_index", range(4))
 def test_full_scan_metadata_review_rejects_restored_obsolete_allowance(current_review_fixture, row_index):
     root, baseline, review = current_review_fixture
