@@ -56,3 +56,53 @@ class ProtectedBuildContract(unittest.TestCase):
         self.assertIn("docker run --rm --network none --read-only", workflow)
         self.assertIn("production_deployment_authorized:false", workflow)
         self.assertNotIn("continue-on-error", workflow)
+
+    def _build_report(self):
+        version, digest, url = checks.BUILD_ARCHIVES["setuptools"]
+        return {"install": [{
+            "metadata": {"name": "setuptools", "version": version},
+            "download_info": {"url": url, "archive_info": {"hashes": {"sha256": digest}}},
+        }]}
+
+    def test_selected_builder_wheel_is_bound_to_the_pin(self):
+        report = self._build_report()
+        self.assertEqual(checks.verified_setuptools_wheel(report)["scope"], "build-only")
+        report["install"][0]["download_info"]["archive_info"]["hashes"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(RuntimeError, "reviewed build backend wheel"):
+            checks.verified_setuptools_wheel(report)
+
+    def test_build_dependency_removed_before_final_copy_without_removing_scans(self):
+        candidate = prepare.prepare_candidate(self.source)
+        remove = candidate.index("RUN python -m pip uninstall --yes setuptools && python -m pip check")
+        self.assertLess(remove, candidate.index("RUN python -m pip uninstall --yes pip"))
+        self.assertLess(remove, candidate.index("COPY --from=alpine-dependencies /usr/local/lib"))
+        workflow = (ROOT / ".github/workflows/kraken-alpine-runtime-candidate.yml").read_text()
+        self.assertIn("-I -u /app/scripts/alpine_runtime_candidate_checks.py normal-site", workflow)
+        self.assertIn('(.name | ascii_downcase) != "setuptools"', workflow)
+
+    def test_verification_rejects_a_retained_build_backend(self):
+        from unittest.mock import patch
+        with patch.object(checks.importlib.metadata, "distribution"), \
+             self.assertRaisesRegex(RuntimeError, "distribution entered"):
+            checks.verify_setuptools_absent()
+
+    def test_verification_rejects_a_loaded_site_hook(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with patch.object(checks.importlib.metadata, "distribution",
+                          side_effect=checks.importlib.metadata.PackageNotFoundError), \
+             patch.object(checks.importlib.util, "find_spec", return_value=None), \
+             patch.object(checks, "sys", SimpleNamespace(modules={"_distutils_hack": object()})), \
+             self.assertRaisesRegex(RuntimeError, "build artifact entered"):
+            checks.verify_setuptools_absent()
+
+    def test_normal_site_probe_rejects_no_site_or_active_order_flags(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with patch.object(checks, "sys", SimpleNamespace(flags=SimpleNamespace(no_site=True))), \
+             self.assertRaisesRegex(RuntimeError, "normal site initialization required"):
+            checks.verify_normal_site_imports()
+        normal = SimpleNamespace(flags=SimpleNamespace(no_site=False), modules={"site": object()})
+        with patch.object(checks, "sys", normal), patch.dict(checks.os.environ, {}, clear=True), \
+             self.assertRaisesRegex(RuntimeError, "isolated runtime flags missing"):
+            checks.verify_normal_site_imports()

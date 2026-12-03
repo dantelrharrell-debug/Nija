@@ -178,6 +178,8 @@ RUN python -m pip check && \\
     grep -Fq 'Shared library: [libssl.so.3]' /opt/nija-libpq-linkage.txt && \\
     grep -Fq 'Shared library: [libcrypto.so.3]' /opt/nija-libpq-linkage.txt && \\
     apk info -vv > /opt/nija-build-apk-installed.txt
+# Keep setuptools available only while building; preserve its reviewed acquisition.
+RUN python -m pip uninstall --yes setuptools && python -m pip check
 # Remove the complete installer after the verified build, never its SBOM alone.
 RUN python -m pip uninstall --yes pip
 
@@ -354,6 +356,7 @@ def main() -> None:
         "amd64_base_manifest": AMD64_MANIFEST,
         "runtime_requirements_changed": False,
         "production_recipe_changed": False,
+        "experimental_build_only": ["pip", "setuptools"],
         "production_deployment_authorized": False,
         "sqlite_candidate": "Original SQLite 3.54.1 rebuilt as experimental signed r100 on Alpine 3.24.",
         "cryptography_candidate": "Unchanged 50.0.0 source built against signed system OpenSSL; actual linkage must pass.",

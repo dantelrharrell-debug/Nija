@@ -235,7 +235,7 @@ def _site_packages() -> None:
             sys.path.append(path)
 
 
-def verify_pins(requirements: Path) -> dict[str, str]:
+def verify_pins(requirements: Path, *, after_build: bool = False) -> dict[str, str]:
     """Verify every direct runtime pin is present at its unchanged version."""
     installed = {}
     for line in requirements.read_text(encoding="utf-8").splitlines():
@@ -245,6 +245,9 @@ def verify_pins(requirements: Path) -> dict[str, str]:
         match = re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\[[^]]+\])?==([^\s]+)", line)
         _require(match is not None, "runtime requirement is not an exact pin")
         name, expected = match.groups()
+        if after_build and _canonical(name) == "setuptools":
+            _require(expected == BUILD_ARCHIVES["setuptools"][0], "build-only setuptools pin changed")
+            continue
         actual = importlib.metadata.version(name)
         _require(actual == expected, "installed runtime dependency differs from its pin: " + name)
         installed[_canonical(name)] = actual
@@ -371,6 +374,47 @@ def verify_source_archives(report: dict, xgboost_directory: Path = XGBOOST_DIREC
     return verified
 
 
+def verified_setuptools_wheel(report: dict) -> dict[str, str]:
+    """Bind the installed build backend to the reviewed universal wheel."""
+    rows = [row for row in report["install"]
+            if _canonical(row["metadata"]["name"]) == "setuptools"]
+    _require(len(rows) == 1, "setuptools acquisition provenance missing or duplicated")
+    item, = rows
+    version, digest, url = BUILD_ARCHIVES["setuptools"]
+    info = item["download_info"]
+    _require(item["metadata"]["version"] == version and info["url"] == url
+             and info["archive_info"]["hashes"]["sha256"] == digest,
+             "setuptools differs from the reviewed build backend wheel")
+    return {"scope": "build-only", "version": version, "sha256": digest, "url": url}
+
+
+def verify_setuptools_absent() -> None:
+    """Require both distribution metadata and importable tooling to be absent."""
+    try:
+        importlib.metadata.distribution("setuptools")
+    except importlib.metadata.PackageNotFoundError:
+        pass
+    else:
+        raise RuntimeError("setuptools distribution entered the runtime")
+    for name in ("setuptools", "_distutils_hack", "pkg_resources"):
+        _require(name not in sys.modules and importlib.util.find_spec(name) is None,
+                 "setuptools build artifact entered the runtime")
+
+
+def verify_normal_site_imports() -> dict:
+    """Imports only, in a network-disabled candidate container with normal site."""
+    _require(not sys.flags.no_site and "site" in sys.modules, "normal site initialization required")
+    for name, wanted in (("NIJA_DEFER_RUNTIME_SITE_HOOKS", "1"), ("LIVE_TRADING", "false"),
+                         ("NIJA_RUNTIME_EXECUTION_AUTHORITY", "0"), ("NIJA_RUNTIME_TRADING_STATE", "OFF")):
+        _require(os.environ.get(name) == wanted, "isolated runtime flags missing")
+    verify_setuptools_absent()
+    modules = ("sqlalchemy", "flask", "redis", "psycopg2", "cryptography", "sqlite3")
+    for name in modules:
+        importlib.import_module(name)
+    return {"normal_site": True, "setuptools_absent": True, "tested_imports": list(modules),
+            "engine_started": False}
+
+
 def verify_build() -> None:
     """Retain the dependency/source checks from the intermediate build stage."""
     _site_packages()
@@ -381,6 +425,7 @@ def verify_build() -> None:
     psycopg_extension = psycopg_library()
     result = {
         "runtime_pins": verify_pins(requirements),
+        "setuptools_builder": verified_setuptools_wheel(report),
         "pip_installer": installed_pip_bootstrap(),
         "verified_source_archives": verify_source_archives(report),
         "requirements_sha256": hashlib.sha256(requirements.read_bytes()).hexdigest(),
@@ -561,7 +606,8 @@ def verify_runtime() -> dict:
                      "KRAKEN_PLATFORM_API_KEY", "KRAKEN_PLATFORM_API_SECRET", "REDIS_URL"):
         _require(not os.environ.get(variable), "production credential was supplied to an isolated probe")
     _site_packages()
-    pins = verify_pins(Path("/app/requirements.txt"))
+    verify_setuptools_absent()
+    pins = verify_pins(Path("/app/requirements.txt"), after_build=True)
     active_modules = tuple(name for name in ("pip", "ensurepip")
                            if importlib.util.find_spec(name) is not None)
     entry_points = tuple(name for name in ("pip", "pip3", "pip3.11") if shutil.which(name))
@@ -589,6 +635,12 @@ def verify_runtime() -> dict:
     crypto_library = cryptography_library()
     crypto_digest = hashlib.sha256(crypto_library.read_bytes()).hexdigest()
     build_verification = json.loads(Path("/opt/nija-source-build-verification.json").read_text())
+    installer_report = json.loads(Path("/opt/nija-pip-install.json").read_text())
+    setuptools_builder = verified_setuptools_wheel(installer_report)
+    _require(build_verification.get("setuptools_builder") == setuptools_builder,
+             "build backend receipt changed")
+    _require(build_verification.get("runtime_pins") == {**pins, "setuptools": setuptools_builder["version"]},
+             "runtime differs from the original pin inventory beyond build-only setuptools")
     _require(crypto_digest == build_verification.get("cryptography_extension_sha256"),
              "cryptography extension changed after ELF linkage verification")
     linkage = Path("/opt/nija-cryptography-linkage.txt").read_text()
@@ -704,6 +756,8 @@ def verify_runtime() -> dict:
         "sqlite_package_sha256": sqlite_package["package_sha256"],
         "native_library_sha256": native_libraries,
         "runtime_pin_count": len(pins),
+        "setuptools_builder": setuptools_builder,
+        "runtime_setuptools_absent": True,
         "pip_installer": pip_installer,
         "requirements_sha256": hashlib.sha256(Path("/app/requirements.txt").read_bytes()).hexdigest(),
         "native_model_tests": "passed with synthetic arrays; no strategy or exchange invoked",
@@ -722,11 +776,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("build", "runtime", "startup-probe", "source-constraints",
                                         "build-constraints", "cryptography-library", "psycopg-library",
-                                        "xgboost-source", "pip-bootstrap"))
+                                        "xgboost-source", "pip-bootstrap", "normal-site"))
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.mode == "build":
         verify_build()
+    elif args.mode == "normal-site":
+        print(json.dumps(verify_normal_site_imports(), indent=2))
     elif args.mode == "pip-bootstrap":
         print(json.dumps(installed_pip_bootstrap(), indent=2))
     elif args.mode == "cryptography-library":

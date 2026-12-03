@@ -228,6 +228,18 @@ jobs:
             -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
             "$SCAN_IMAGE_ID" -I -S /app/scripts/alpine_runtime_candidate_checks.py runtime \
             > "$RUNNER_TEMP/nija-alpine/native-runtime.json"
+      - name: Verify normal site startup without the build backend
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 128 --entrypoint python \
+            -e NIJA_DEFER_RUNTIME_SITE_HOOKS=1 -e LIVE_TRADING=false \
+            -e NIJA_RUNTIME_EXECUTION_AUTHORITY=0 -e NIJA_RUNTIME_TRADING_STATE=OFF \
+            "$SCAN_IMAGE_ID" -I -u /app/scripts/alpine_runtime_candidate_checks.py normal-site \
+            > "$RUNNER_TEMP/nija-alpine/normal-site.json"
       - name: Exercise both real shell front doors up to the isolated boundary
         id: startup
         if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
@@ -326,7 +338,8 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/nija-alpine"
           jq -e '.runtime_pin_count > 0 and .live_orders_enabled == false and
-            .pip_installer.version == "26.3" and
+            .pip_installer.version == "26.3" and .runtime_setuptools_absent == true and
+            .setuptools_builder.version == "84.1.0" and .setuptools_builder.scope == "build-only" and
             .python_openssl_version_info == [3,5,0,10,0] and
             (.openssl_apk_versions.libssl3 | startswith("3.5.10-r")) and
             (.openssl_apk_versions.libcrypto3 | startswith("3.5.10-r")) and
@@ -350,9 +363,12 @@ jobs:
           test "$(cat "$evidence/final-python-image.txt")" = "$SCAN_IMAGE_ID"
           test -s "$evidence/final-python.log"
           test -s "$evidence/final-python-fixtures-sha256.txt"
+          jq -e '.normal_site and .setuptools_absent and .engine_started == false and
+            (.tested_imports | length == 6)' "$evidence/normal-site.json" >/dev/null
           jq -e '.SchemaVersion and .Results' "$evidence/trivy.json" >/dev/null
           jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$evidence/sbom.cdx.json" >/dev/null
-          jq -e 'any(.components[]; .name == "sqlite-libs" and .version == "3.54.1-r100") and
+          jq -e 'all(.components[]; (.name | ascii_downcase) != "setuptools") and
+            any(.components[]; .name == "sqlite-libs" and .version == "3.54.1-r100") and
             any(.components[]; .name == "cryptography" and .version == "50.0.0") and
             any(.components[]; .name == "libpq" and .version == "18.7-r0") and
             any(.components[]; .name == "psycopg2-binary" and .version == "2.9.13") and
