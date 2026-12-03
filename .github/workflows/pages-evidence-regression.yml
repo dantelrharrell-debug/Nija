@@ -15,4 +15,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Run isolated synthetic evidence tests
-        run: python3 -m unittest discover -s tests -p test_pages_release_gate.py -v
+        run: |
+          python3 -m unittest discover -s tests -p test_pages_release_gate.py -v
+          python3 -m unittest discover -s tests -p test_pages_evidence_collector.py -v
