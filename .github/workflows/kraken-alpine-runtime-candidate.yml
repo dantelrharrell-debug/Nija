@@ -287,7 +287,6 @@ jobs:
           cat > "$fixture/requirements.txt" <<'EOF'
           pytest==8.2.2 --hash=sha256:c434598117762e2bd304e526244f67bf66bbd7b5d6cf22138be51ff661980343
           iniconfig==2.3.1 --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
-          packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
           pluggy==1.7.0 --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec
           EOF
           python3 -m pip --isolated install --index-url https://pypi.org/simple \
@@ -299,12 +298,25 @@ jobs:
             -e NIJA_DEFER_RUNTIME_SITE_HOOKS=1 -e LIVE_TRADING=false \
             -e NIJA_RUNTIME_EXECUTION_AUTHORITY=0 -e NIJA_RUNTIME_TRADING_STATE=OFF \
             -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
-            -e PYTHONPATH=/app:/probe-runner:/usr/local/lib/python3.11/site-packages \
+            -e PYTHONPATH=/app:/usr/local/lib/python3.11/site-packages:/probe-runner \
             --mount "type=bind,src=$fixture/tests,dst=/app/tests,readonly" \
             --mount "type=bind,src=$fixture/runner,dst=/probe-runner,readonly" \
-            "$SCAN_IMAGE_ID" -BS -m pytest -q -p no:cacheprovider --noconftest \
+            "$SCAN_IMAGE_ID" -BS -c '
+          import sys
+          from pathlib import Path
+          import packaging
+          import pytest
+          image_site = Path("/usr/local/lib/python3.11/site-packages")
+          if packaging.__version__ != "25.0" or not Path(packaging.__file__).resolve().is_relative_to(image_site):
+              raise SystemExit("Packaging must resolve to image-pinned 25.0")
+          if pytest.__version__ != "8.2.2" or not Path(pytest.__file__).resolve().is_relative_to("/probe-runner"):
+              raise SystemExit("Pytest must resolve to the isolated fixture runner")
+          print(f"Image packaging: {packaging.__version__}; fixture pytest: {pytest.__version__}", flush=True)
+          raise SystemExit(pytest.main(sys.argv[1:]))
+            ' -q -p no:cacheprovider --noconftest \
               'tests/test_kraken_protected_startup_root.py::test_final_interpreter_registers_after_outer_exec_loses_old_registry' \
               tests/test_kraken_protected_startup_root.py::test_owner_recovery_diagnostics_report_without_registering_for_admission \
+              tests/test_kraken_protected_startup_root.py::test_real_bot_main_calls_protected_registration_after_strategy_before_install_and_engine \
             > "$RUNNER_TEMP/nija-alpine/final-python.log" 2>&1
           printf '%s\n' "$SCAN_IMAGE_ID" > "$RUNNER_TEMP/nija-alpine/final-python-image.txt"
       - name: Scan the exact candidate with Trivy
