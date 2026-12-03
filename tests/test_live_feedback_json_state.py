@@ -21,6 +21,51 @@ class LiveFeedbackJsonStateTests(unittest.TestCase):
         with patch.dict(sys.modules, {"bot": package, "bot.meta_ai": subpackage}):
             cls.module = importlib.import_module("bot.live_rl_feedback")
 
+    def test_synthetic_close_updates_selector_once_and_survives_restore(self):
+        m = self.module
+        config = {"update_frequency": 2}
+        model = m.LiveRLFeedbackLoop(2, config)
+        state = m.MarketState(0.2, 0.3, 0.4, -0.1, 5, 6)
+        later = m.MarketState(0.6, 0.3, 0.4, -0.1, 5, 6)
+        model.rl_selector.get_q_values(state)[:] = [0, 0]
+        model.rl_selector.get_q_values(later)[:] = [100, 100]
+        epsilon = model.rl_selector.epsilon
+
+        def close(trade_id, price):
+            model.record_trade_entry(trade_id, state, 1, 100.0)
+            model.record_trade_exit(trade_id, later, price, price - 100.0)
+
+        close("synthetic-profit", 110.0)
+        first = model.closed_trades[-1]
+        self.assertAlmostEqual(model.rl_selector.get_q_values(state)[1],
+                               model.rl_selector.learning_rate * first.reward)
+        model.record_trade_exit("synthetic-profit", later, 110.0, 10.0)
+        self.assertEqual(model.total_updates, 1)
+        self.assertEqual(model.rl_selector.episodes, 0)
+        self.assertEqual(model.rl_selector.epsilon, epsilon)
+        close("synthetic-loss", 90.0)
+        self.assertEqual(model.total_updates, 2)
+        self.assertEqual(model.rl_selector.total_steps, 2)
+        self.assertEqual(len(model.rl_selector.replay_buffer), 2)
+        self.assertTrue(all(exp.done for exp in model.rl_selector.replay_buffer))
+        self.assertEqual(model.rl_selector.episodes, 1)
+        self.assertLess(model.rl_selector.epsilon, epsilon)
+        self.assertEqual(model.strategy_stats[1]["trades"], 2)
+        self.assertFalse(model.open_trades)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "close.json"
+            model.save_state(str(path))
+            fresh = m.LiveRLFeedbackLoop(2, config)
+            self.assertTrue(fresh.load_state(str(path)))
+            self.assertEqual(fresh.strategy_stats, model.strategy_stats)
+            self.assertEqual(fresh.rl_selector.episodes, 1)
+            self.assertEqual(fresh.rl_selector.total_steps, 2)
+
+    def test_rejects_invalid_update_frequency_before_recording_trades(self):
+        for invalid in (0, -1, True, 1.5, "2"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.module.LiveRLFeedbackLoop(2, {"update_frequency": invalid})
+
     def test_snapshot_preserves_q_table_replay_closed_trades_and_stats(self):
         m = self.module
         model = m.LiveRLFeedbackLoop(2)

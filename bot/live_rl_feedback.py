@@ -138,7 +138,9 @@ class LiveRLFeedbackLoop:
         self.max_reward = self.config.get('max_reward', 1.0)
         
         # Learning parameters
-        self.update_frequency = self.config.get('update_frequency', 1)  # Update every N trades
+        self.update_frequency = self.config.get('update_frequency', 1)
+        if type(self.update_frequency) is not int or self.update_frequency < 1:
+            raise ValueError("update_frequency must be a positive integer")
         self.batch_size = self.config.get('batch_size', 10)  # Batch learning
         
         # Performance tracking
@@ -323,35 +325,28 @@ class LiveRLFeedbackLoop:
         Args:
             experience: Completed trade experience
         """
-        # Create experience tuple
-        rl_experience = Experience(
-            state=experience.entry_state,
-            action=experience.strategy_used,
-            reward=experience.reward,
-            next_state=experience.exit_state,
-            done=True,
-            timestamp=experience.exit_time,
-        )
-        
-        # Add to RL selector's replay buffer
-        self.rl_selector.add_experience(rl_experience)
-        
-        # Update Q-values
-        self.rl_selector.update(rl_experience)
-        
+        transition = {
+            "state": experience.entry_state,
+            "action": experience.strategy_used,
+            "reward": experience.reward,
+            "next_state": experience.exit_state,
+            "done": True,
+        }
+        self.rl_selector.update_q_value(**transition)
+        self.rl_selector.add_experience(**transition)
+
         # Track updates
         self.total_updates += 1
         self.cumulative_reward += experience.reward
         
-        # Batch learning (update multiple times every N trades)
+        # Close the selector's episode and decay exploration every N closes.
         if self.total_updates % self.update_frequency == 0:
             logger.info(
                 f"🔄 RL model updated (update #{self.total_updates}, "
                 f"avg reward={self.cumulative_reward / self.total_updates:.4f})"
             )
             
-            # Decay exploration rate
-            self.rl_selector.decay_epsilon()
+            self.rl_selector.end_episode()
     
     def get_status(self, market_state: Optional[MarketState] = None) -> RLFeedbackResult:
         """
