@@ -8,9 +8,9 @@ from scripts.verify_pages_release import REQUIRED
 SHA = 'a' * 40
 
 class CollectorTests(unittest.TestCase):
-    def response(self, request, timeout):
-        self.assertEqual(request.get_header('Authorization'), 'Bearer synthetic')
-        url = request.full_url
+    def response(self, method, url, headers):
+        self.assertEqual(method, 'GET')
+        self.assertEqual(headers['Authorization'], 'Bearer synthetic')
         if '/branches/main' in url:
             data = {'commit': {'sha': SHA}}
         elif '/workflows/' in url:
@@ -20,23 +20,28 @@ class CollectorTests(unittest.TestCase):
             workflow = next(w for w in WORKFLOWS if f'/runs/{w}/' in url)
             jobs = [dict(name=n, status='completed', conclusion='success') for n in REQUIRED if (n.startswith(('Docker Image', 'Python Package', 'Build Artifact', 'License Compliance'))) == (workflow == WORKFLOWS[1])]
             data = {'total_count': len(jobs), 'jobs': jobs}
-        return io.BytesIO(json.dumps(data).encode())
+        response = io.BytesIO(json.dumps(data).encode())
+        response.status = 200
+        self.connection.getresponse.return_value = response
 
-    @patch('scripts.collect_pages_evidence.urlopen')
+    @patch('scripts.collect_pages_evidence.HTTPSConnection')
     def test_complete(self, api):
-        api.side_effect = self.response
+        self.connection = api.return_value
+        self.connection.request.side_effect = self.response
         self.assertTrue(collect(SHA, 'synthetic'))
 
-    @patch('scripts.collect_pages_evidence.urlopen')
+    @patch('scripts.collect_pages_evidence.HTTPSConnection')
     def test_wrong_main(self, api):
-        api.return_value = io.BytesIO(b'{"commit":{"sha":"wrong"}}')
+        response = io.BytesIO(b'{"commit":{"sha":"wrong"}}')
+        response.status = 200
+        api.return_value.getresponse.return_value = response
         self.assertFalse(collect(SHA, 'synthetic'))
 
     def test_missing_token(self):
         with self.assertRaises(ValueError):
             collect(SHA, '')
 
-    @patch('scripts.collect_pages_evidence.urlopen', side_effect=OSError('unavailable'))
+    @patch('scripts.collect_pages_evidence.HTTPSConnection', side_effect=OSError('unavailable'))
     def test_api_failure(self, api):
         with self.assertRaises(OSError):
             collect(SHA, 'synthetic')
