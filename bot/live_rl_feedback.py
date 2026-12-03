@@ -431,11 +431,17 @@ class LiveRLFeedbackLoop:
         """Write only bounded, versioned data; never serialize executable objects."""
         learner = self.rl_selector
         state = {
-            "schema_version": 1,
+            "schema_version": 2,
             "num_strategies": self.num_strategies,
             "q_table": [[list(key), list(values)] for key, values in sorted(learner.q_table.items())],
             "replay": [{**asdict(row), "timestamp": row.timestamp.isoformat()}
                        for row in learner.replay_buffer],
+            "open_trades": [
+                {"trade_id": trade_id, "entry_state": asdict(row.entry_state),
+                 "entry_time": row.entry_time.isoformat(), "entry_price": row.entry_price,
+                 "strategy_used": row.strategy_used}
+                for trade_id, row in sorted(self.open_trades.items())
+            ],
             "closed_trades": [{**asdict(row), "entry_time": row.entry_time.isoformat(),
                                "exit_time": row.exit_time.isoformat()} for row in self.closed_trades],
             "strategy_stats": [self.strategy_stats[index] for index in range(self.num_strategies)],
@@ -460,11 +466,12 @@ class LiveRLFeedbackLoop:
                 raise ValueError("feedback_state_too_large")
             state = json.loads(raw, object_pairs_hook=_unique_fields, parse_constant=_finite,
                                parse_float=lambda token: _finite(float(token)))
-            learner, closed, stats, updates, reward = self._prepare_restore(state)
+            learner, pending, closed, stats, updates, reward = self._prepare_restore(state)
         except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
             logger.warning("Live-learning snapshot rejected; keeping current state")
             return False
         self.rl_selector = learner
+        self.open_trades = pending
         self.closed_trades = closed
         self.strategy_stats = stats
         self.total_updates = updates
@@ -473,9 +480,9 @@ class LiveRLFeedbackLoop:
         return True
 
     def _prepare_restore(self, state):
-        _fields(state, {"schema_version", "num_strategies", "q_table", "replay", "closed_trades",
+        _fields(state, {"schema_version", "num_strategies", "q_table", "replay", "open_trades", "closed_trades",
                         "strategy_stats", "total_updates", "cumulative_reward", "selector_stats"})
-        if type(state["schema_version"]) is not int or state["schema_version"] != 1:
+        if type(state["schema_version"]) is not int or state["schema_version"] != 2:
             raise ValueError("feedback_state_version")
         if _integer(state["num_strategies"]) != self.num_strategies:
             raise ValueError("feedback_strategy_count")
@@ -512,6 +519,22 @@ class LiveRLFeedbackLoop:
                 reward=_finite(row["reward"]), next_state=_market(row["next_state"]),
                 done=row["done"], timestamp=datetime.fromisoformat(row["timestamp"]),
             ))
+        pending = {}
+        for row in _rows(state["open_trades"], _MAX_PENDING_ENTRIES):
+            _fields(row, {"trade_id", "entry_state", "entry_time", "entry_price", "strategy_used"})
+            trade_id = row["trade_id"]
+            if (type(trade_id) is not str or not 1 <= len(trade_id) <= 256
+                    or not trade_id.isprintable() or trade_id in pending):
+                raise ValueError("feedback_state_pending_id")
+            entered = datetime.fromisoformat(row["entry_time"])
+            price = _finite(row["entry_price"])
+            # Entry timestamps use the learner's existing naive-UTC convention.
+            if entered.tzinfo is not None or price <= 0:
+                raise ValueError("feedback_state_pending_entry")
+            pending[trade_id] = LiveTradeExperience(
+                entry_state=_market(row["entry_state"]), entry_time=entered, entry_price=price,
+                strategy_used=_integer(row["strategy_used"], self.num_strategies - 1),
+            )
         closed = deque(maxlen=1000)
         metrics = {"entry_price", "exit_price", "profit_loss", "return_pct", "reward"}
         for row in _rows(state["closed_trades"], closed.maxlen):
@@ -536,10 +559,11 @@ class LiveRLFeedbackLoop:
             _fields(row, {"trades", "total_reward", "avg_reward"})
             stats[index] = {"trades": _integer(row["trades"]), "total_reward": _finite(row["total_reward"]),
                             "avg_reward": _finite(row["avg_reward"])}
-        return learner, closed, stats, _integer(state["total_updates"]), _finite(state["cumulative_reward"])
+        return learner, pending, closed, stats, _integer(state["total_updates"]), _finite(state["cumulative_reward"])
 
 
 _SNAPSHOT_BYTES = 32 * 1024 * 1024
+_MAX_PENDING_ENTRIES = 10_000
 _SELECTOR_STATS = ("epsilon", "episodes", "total_steps", "cumulative_reward", "episode_rewards")
 
 

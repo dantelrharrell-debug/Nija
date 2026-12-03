@@ -62,6 +62,42 @@ class LiveFeedbackJsonStateTests(unittest.TestCase):
             self.assertEqual(fresh.rl_selector.episodes, 1)
             self.assertEqual(fresh.rl_selector.total_steps, 2)
 
+    def test_restart_between_entry_and_close_retains_learning_context(self):
+        m = self.module
+        state = m.MarketState(0.2, 0.3, 0.4, -0.1, 5, 6)
+        old = m.LiveRLFeedbackLoop(2)
+        old.record_trade_entry("pending", state, 1, 100.0)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "state.json"
+            old.save_state(str(path))
+            fresh = m.LiveRLFeedbackLoop(2)
+            self.assertTrue(fresh.load_state(str(path)))
+            self.assertEqual(fresh.open_trades["pending"], old.open_trades["pending"])
+            self.assertEqual(fresh.total_updates, 0)
+            fresh.record_trade_exit("pending", state, 95.0, 5.0, realized_net_return=0.05)
+            fresh.save_state(str(path))
+            later = m.LiveRLFeedbackLoop(2)
+            self.assertTrue(later.load_state(str(path)))
+            later.record_trade_exit("pending", state, 95.0, 5.0, realized_net_return=0.05)
+            self.assertEqual(later.total_updates, 1)
+            self.assertFalse(later.open_trades)
+
+    def test_duplicate_pending_ids_leave_existing_state_unchanged(self):
+        m = self.module
+        state = m.MarketState(0.2, 0.3, 0.4, -0.1, 5, 6)
+        old = m.LiveRLFeedbackLoop(2)
+        old.record_trade_entry("pending", state, 1, 100.0)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "state.json"
+            old.save_state(str(path))
+            snapshot = json.loads(path.read_text())
+            snapshot["open_trades"].append(snapshot["open_trades"][0])
+            path.write_text(json.dumps(snapshot))
+            fresh = m.LiveRLFeedbackLoop(2)
+            fresh.record_trade_entry("keep", state, 0, 50.0)
+            self.assertFalse(fresh.load_state(str(path)))
+            self.assertEqual(set(fresh.open_trades), {"keep"})
+
     def test_short_and_fee_adjusted_outcomes_follow_realized_net_return(self):
         m = self.module
         model = m.LiveRLFeedbackLoop(2, {"penalty_per_day": 0})
