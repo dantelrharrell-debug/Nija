@@ -170,7 +170,7 @@ jobs:
           import json, re, sys, tarfile
           from pathlib import PurePosixPath
 
-          cli, package_index, metadata, installers = [], [], [], []
+          cli, setuptools_entries, installers = [], [], []
           observed = set()
           required = {
               "usr/local/bin/python3.11", "lib/apk/db/installed",
@@ -192,21 +192,26 @@ jobs:
                       installers.append(path)
                   if name in {"sqlite3", "sqlite3.exe"}:
                       cli.append(path)
-                  if path.endswith("/setuptools/package_index.py"):
-                      package_index.append(path)
-                  if name == "METADATA" and PurePosixPath(path).parent.name.startswith("setuptools-"):
-                      metadata.append(path)
-          if observed != required or not metadata:
+                  if "site-packages" in parts:
+                      installed = parts[parts.index("site-packages") + 1:]
+                      if installed and (
+                          installed[0] in {"setuptools", "pkg_resources", "_distutils_hack", "distutils-precedence.pth"}
+                          or (installed[0].startswith("setuptools-")
+                              and installed[0].endswith((".dist-info", ".egg-info")))
+                      ):
+                          setuptools_entries.append(path)
+          if observed != required:
               raise ValueError("Incomplete candidate filesystem inventory")
           if installers:
               raise ValueError("Build-only installer files are still present in the runtime image")
+          if setuptools_entries:
+              raise ValueError("Build-only setuptools artifacts are still present in the runtime image")
           print(json.dumps({
               "image_id": sys.argv[1],
               "scope": "flattened unmounted image; paths and embedded metadata only",
               "entries_checked": entries,
               "sqlite_cli_named_entries": sorted(cli),
-              "setuptools_package_index_entries": sorted(package_index),
-              "setuptools_metadata_entries": sorted(metadata),
+              "runtime_setuptools_entries": sorted(setuptools_entries),
               "pip_embedded_sbom": [],
               "runtime_installer_policy": "build-only",
               "runtime_installer_entries": installers,
@@ -365,6 +370,10 @@ jobs:
           test -s "$evidence/final-python-fixtures-sha256.txt"
           jq -e '.normal_site and .setuptools_absent and .engine_started == false and
             (.tested_imports | length == 6)' "$evidence/normal-site.json" >/dev/null
+          jq -e --arg image "$SCAN_IMAGE_ID" '.image_id == $image and
+            .runtime_installer_policy == "build-only" and .runtime_installer_entries == [] and
+            .runtime_setuptools_entries == [] and (.required_runtime_paths | length == 3)' \
+            "$evidence/scanner-component-scope.json" >/dev/null
           jq -e '.SchemaVersion and .Results' "$evidence/trivy.json" >/dev/null
           jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$evidence/sbom.cdx.json" >/dev/null
           jq -e 'all(.components[]; (.name | ascii_downcase) != "setuptools") and

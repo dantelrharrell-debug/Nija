@@ -106,3 +106,49 @@ class ProtectedBuildContract(unittest.TestCase):
         with patch.object(checks, "sys", normal), patch.dict(checks.os.environ, {}, clear=True), \
              self.assertRaisesRegex(RuntimeError, "isolated runtime flags missing"):
             checks.verify_normal_site_imports()
+
+    def _scope_inventory(self, extras=(), omit=None):
+        import io
+        import subprocess
+        import sys
+        import tarfile
+        from textwrap import dedent
+
+        workflow = (ROOT / ".github/workflows/kraken-alpine-runtime-candidate.yml").read_text()
+        step = workflow.split("Record scanner component scope from the exact image filesystem", 1)[1]
+        program = dedent(step.split("python -I -c '\n", 1)[1].split("\n          ' ", 1)[0])
+        required = [
+            "usr/local/bin/python3.11",
+            "lib/apk/db/installed",
+            "opt/nija-pip-bootstrap-verification.json",
+        ]
+        payload = io.BytesIO()
+        with tarfile.open(fileobj=payload, mode="w") as archive:
+            for path in [p for p in required if p != omit] + list(extras):
+                archive.addfile(tarfile.TarInfo(path))
+        return subprocess.run(
+            [sys.executable, "-I", "-c", program, "fixture-image"],
+            input=payload.getvalue(), capture_output=True, check=False,
+        )
+
+    def test_scope_accepts_complete_runtime_without_build_backend(self):
+        import json
+        result = self._scope_inventory()
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        report = json.loads(result.stdout)
+        self.assertEqual(report["image_id"], "fixture-image")
+        self.assertEqual(report["runtime_setuptools_entries"], [])
+
+    def test_scope_rejects_leftover_build_backend_files(self):
+        for path in ("setuptools/__init__.py", "setuptools-84.1.0.dist-info/METADATA",
+                     "_distutils_hack/__init__.py", "distutils-precedence.pth"):
+            with self.subTest(path=path):
+                result = self._scope_inventory(["usr/local/lib/python3.11/site-packages/" + path])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"Build-only setuptools artifacts are still present", result.stderr)
+
+    def test_scope_still_rejects_an_incomplete_tree_or_runtime_pip(self):
+        result = self._scope_inventory(omit="lib/apk/db/installed")
+        self.assertIn(b"Incomplete candidate filesystem inventory", result.stderr)
+        result = self._scope_inventory(["usr/local/bin/pip3.11"])
+        self.assertIn(b"Build-only installer files are still present", result.stderr)
