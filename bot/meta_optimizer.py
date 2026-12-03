@@ -23,10 +23,15 @@ Date: January 29, 2026
 import numpy as np
 import pandas as pd
 from typing import Dict, List, Tuple, Optional, Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from collections import deque
+import json
 import logging
+import math
+from pathlib import Path
+
+from bot.report_json import write_report_json
 
 logger = logging.getLogger("nija.meta_optimizer")
 
@@ -391,41 +396,114 @@ class MetaLearningOptimizer:
         return "\n".join(lines)
     
     def save_state(self, filepath: str):
-        """Save optimizer state to file"""
-        import pickle
-        
-        state = {
-            'parameter_performance': self.parameter_performance,
-            'performance_history': list(self.performance_history),
-            'best_parameters': self.best_parameters,
-            'best_performance_score': self.best_performance_score,
-            'ensemble_parameters': self.ensemble_parameters,
-            'exploration_rate': self.exploration_rate,
-            'learning_rate': self.learning_rate,
+        """Save versioned data without an executable serialization format."""
+        rows = {key: {**asdict(record), "last_updated": record.last_updated.isoformat()}
+                for key, record in self.parameter_performance.items()}
+        history = [{**row, "timestamp": row["timestamp"].isoformat()} for row in self.performance_history]
+        snapshot = {
+            "schema_version": 1,
+            "parameter_performance": rows,
+            "performance_history": history,
+            "best_parameters": self.best_parameters,
+            "best_performance_score": self.best_performance_score,
+            "ensemble_parameters": self.ensemble_parameters,
+            "exploration_rate": self.exploration_rate,
+            "learning_rate": self.learning_rate,
         }
-        
-        with open(filepath, 'wb') as f:
-            pickle.dump(state, f)
-        
-        logger.info(f"💾 Saved meta-optimizer state to {filepath}")
-    
-    def load_state(self, filepath: str):
-        """Load optimizer state from file"""
-        import pickle
-        
+        encoded = json.dumps(snapshot, allow_nan=False, indent=2) + "\n"
+        if len(encoded.encode("utf-8")) > _STATE_MAX_BYTES:
+            raise ValueError("optimizer_state_too_large")
+        _validated_state(json.loads(encoded))
+        write_report_json(Path(filepath), snapshot)
+        logger.info("Saved meta-optimizer state")
+
+    def load_state(self, filepath: str) -> bool:
+        """Validate a complete snapshot before replacing any active state."""
         try:
-            with open(filepath, 'rb') as f:
-                state = pickle.load(f)
-            
-            self.parameter_performance = state['parameter_performance']
-            self.performance_history = deque(state['performance_history'], maxlen=1000)
-            self.best_parameters = state['best_parameters']
-            self.best_performance_score = state['best_performance_score']
-            self.ensemble_parameters = state['ensemble_parameters']
-            self.exploration_rate = state['exploration_rate']
-            self.learning_rate = state['learning_rate']
-            
-            logger.info(f"📂 Loaded meta-optimizer state from {filepath}")
-            logger.info(f"   Restored {len(self.parameter_performance)} parameter sets")
-        except Exception as e:
-            logger.error(f"Failed to load meta-optimizer state: {e}")
+            with Path(filepath).open("rb") as source:
+                raw = source.read(_STATE_MAX_BYTES + 1)
+            if len(raw) > _STATE_MAX_BYTES:
+                raise ValueError("optimizer_state_too_large")
+            state = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_finite_number,
+                               parse_float=lambda value: _finite_number(float(value)))
+            records, history, best, score, ensemble, exploration, learning = _validated_state(state)
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            logger.warning("Meta-optimizer state rejected; keeping current state")
+            return False
+        self.parameter_performance = records
+        self.performance_history = history
+        self.best_parameters = best
+        self.best_performance_score = score
+        self.ensemble_parameters = ensemble
+        self.exploration_rate = exploration
+        self.learning_rate = learning
+        logger.info("Restored meta-optimizer state")
+        return True
+
+
+_STATE_MAX_BYTES = 16 * 1024 * 1024
+_METRICS = ("win_rate", "profit_factor", "sharpe_ratio", "max_drawdown", "total_return",
+            "performance_score", "confidence")
+
+
+def _finite_number(value):
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError("invalid_optimizer_number")
+    return value
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_optimizer_field")
+        result[key] = value
+    return result
+
+
+def _parameters(value):
+    if not isinstance(value, dict):
+        raise ValueError("invalid_optimizer_parameters")
+    return {name: _finite_number(number) for name, number in value.items()}
+
+
+def _validated_state(state):
+    if not isinstance(state, dict) or set(state) != {
+        "schema_version", "parameter_performance", "performance_history", "best_parameters",
+        "best_performance_score", "ensemble_parameters", "exploration_rate", "learning_rate",
+    } or type(state["schema_version"]) is not int or state["schema_version"] != 1:
+        raise ValueError("invalid_optimizer_schema")
+    if not isinstance(state["parameter_performance"], dict):
+        raise ValueError("invalid_optimizer_records")
+    records = {}
+    for key, record in state["parameter_performance"].items():
+        if not isinstance(record, dict) or set(record) != {
+            "parameter_id", "parameters", "total_trades", "last_updated", *_METRICS,
+        } or record["parameter_id"] != key or type(record["total_trades"]) is not int or record["total_trades"] < 0:
+            raise ValueError("invalid_optimizer_record")
+        records[key] = ParameterPerformance(
+            parameter_id=key, parameters=_parameters(record["parameters"]),
+            total_trades=record["total_trades"], last_updated=datetime.fromisoformat(record["last_updated"]),
+            **{name: _finite_number(record[name]) for name in _METRICS},
+        )
+    history = state["performance_history"]
+    if not isinstance(history, list) or len(history) > 1000:
+        raise ValueError("invalid_optimizer_history")
+    validated_history = deque(maxlen=1000)
+    for row in history:
+        if not isinstance(row, dict) or set(row) != {
+            "parameter_id", "parameters", "trade_result", "performance_score", "timestamp",
+        } or not isinstance(row["parameter_id"], str) or not isinstance(row["trade_result"], dict):
+            raise ValueError("invalid_optimizer_history_row")
+        validated_history.append({
+            **row, "parameters": _parameters(row["parameters"]),
+            "performance_score": _finite_number(row["performance_score"]),
+            "timestamp": datetime.fromisoformat(row["timestamp"]),
+        })
+    best, ensemble = state["best_parameters"], state["ensemble_parameters"]
+    score = _finite_number(state["best_performance_score"])
+    exploration, learning = map(_finite_number, (state["exploration_rate"], state["learning_rate"]))
+    if not 0 <= exploration <= 1 or not 0 <= learning <= 1:
+        raise ValueError("invalid_optimizer_rate")
+    return (records, validated_history, None if best is None else _parameters(best), score,
+            None if ensemble is None else _parameters(ensemble), exploration, learning)

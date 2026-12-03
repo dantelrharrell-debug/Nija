@@ -422,7 +422,7 @@ class GodModeEngine:
         
         try:
             if self.meta_optimizer:
-                path = os.path.join(self.config.state_dir, "meta_optimizer.pkl")
+                path = os.path.join(self.config.state_dir, "meta_optimizer.json")
                 self.meta_optimizer.save_state(path)
             
             if self.live_rl:
@@ -437,9 +437,12 @@ class GodModeEngine:
         """Load state of all learning systems"""
         try:
             if self.meta_optimizer:
-                path = os.path.join(self.config.state_dir, "meta_optimizer.pkl")
+                path = os.path.join(self.config.state_dir, "meta_optimizer.json")
                 if os.path.exists(path):
-                    self.meta_optimizer.load_state(path)
+                    if not self.meta_optimizer.load_state(path):
+                        logger.warning("Meta-optimizer snapshot was not restored")
+                elif os.path.exists(os.path.join(self.config.state_dir, "meta_optimizer.pkl")):
+                    logger.warning("Legacy meta-optimizer snapshot left untouched; it was not loaded")
             
             if self.live_rl:
                 path = os.path.join(self.config.state_dir, "live_rl.pkl")
