@@ -10,6 +10,9 @@ on:
       - 'tests/test_alpine_runtime_candidate.py'
       - 'tests/test_sqlite_backport_candidate.py'
       - 'tests/test_render_container_startup.py'
+      - 'tests/test_kraken_protected_startup_root.py'
+      - 'tests/test_kraken_startup_receipts.py'
+      - 'tests/test_kraken_canonical_startup_factory.py'
       - 'Dockerfile'
       - '.dockerignore'
       - 'requirements.txt'
@@ -240,6 +243,47 @@ jobs:
             grep -Fq 'ISOLATED_STARTUP_BOUNDARY_REACHED runtime_started=false orders_submitted=false' \
               "$RUNNER_TEMP/nija-alpine/startup-$front_door.log"
           done
+      - name: Verify protected final Python handoff on the exact candidate
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/nija-final-process-fixture"
+          mkdir -p "$fixture/tests"
+          for file in test_kraken_protected_startup_root.py test_kraken_startup_receipts.py test_kraken_canonical_startup_factory.py; do
+            test ! -L "tests/$file"
+            git ls-files --error-unmatch "tests/$file" >/dev/null
+            git diff HEAD --exit-code -- "tests/$file"
+            cp "tests/$file" "$fixture/tests/$file"
+            cmp "tests/$file" "$fixture/tests/$file"
+            sha256sum "tests/$file" >> "$RUNNER_TEMP/nija-alpine/final-python-fixtures-sha256.txt"
+          done
+          # Mount only synthetic tests and pure Python runner wheels; never
+          # overlay application code or install tests into the candidate image.
+          cat > "$fixture/requirements.txt" <<'EOF'
+          pytest==8.2.2 --hash=sha256:c434598117762e2bd304e526244f67bf66bbd7b5d6cf22138be51ff661980343
+          iniconfig==2.3.1 --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
+          packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+          pluggy==1.7.0 --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec
+          EOF
+          python3 -m pip --isolated install --index-url https://pypi.org/simple \
+            --disable-pip-version-check --only-binary=:all: --require-hashes --no-deps \
+            --target "$fixture/runner" -r "$fixture/requirements.txt"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 128 --workdir /app \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m --entrypoint python \
+            -e NIJA_DEFER_RUNTIME_SITE_HOOKS=1 -e LIVE_TRADING=false \
+            -e NIJA_RUNTIME_EXECUTION_AUTHORITY=0 -e NIJA_RUNTIME_TRADING_STATE=OFF \
+            -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+            -e PYTHONPATH=/app:/probe-runner:/usr/local/lib/python3.11/site-packages \
+            --mount "type=bind,src=$fixture/tests,dst=/app/tests,readonly" \
+            --mount "type=bind,src=$fixture/runner,dst=/probe-runner,readonly" \
+            "$SCAN_IMAGE_ID" -BS -m pytest -q -p no:cacheprovider --noconftest \
+              'tests/test_kraken_protected_startup_root.py::test_final_interpreter_registers_after_outer_exec_loses_old_registry[signed-diagnostic]' \
+              tests/test_kraken_protected_startup_root.py::test_owner_recovery_diagnostics_report_without_registering_for_admission \
+            > "$RUNNER_TEMP/nija-alpine/final-python.log" 2>&1
+          printf '%s\n' "$SCAN_IMAGE_ID" > "$RUNNER_TEMP/nija-alpine/final-python-image.txt"
       - name: Scan the exact candidate with Trivy
         if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
         env:
@@ -271,6 +315,7 @@ jobs:
         if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
         env:
           GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/nija-alpine"
@@ -296,6 +341,9 @@ jobs:
             grep -Fq 'ISOLATED_STARTUP_BOUNDARY_REACHED runtime_started=false orders_submitted=false' \
               "$evidence/startup-$front_door.log"
           done
+          test "$(cat "$evidence/final-python-image.txt")" = "$SCAN_IMAGE_ID"
+          test -s "$evidence/final-python.log"
+          test -s "$evidence/final-python-fixtures-sha256.txt"
           jq -e '.SchemaVersion and .Results' "$evidence/trivy.json" >/dev/null
           jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$evidence/sbom.cdx.json" >/dev/null
           jq -e 'any(.components[]; .name == "sqlite-libs" and .version == "3.54.1-r100") and

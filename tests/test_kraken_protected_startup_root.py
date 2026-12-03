@@ -445,8 +445,26 @@ def test_environment_paths_or_approval_flags_cannot_select_code(protected, monke
     assert root.register_from_protected_root() == "protected_startup_artifacts_missing"
 
 
-def test_final_interpreter_registers_after_outer_exec_loses_old_registry(protected):
+@pytest.mark.parametrize("diagnostic_only", [False, True], ids=["signed-release", "signed-diagnostic"])
+def test_final_interpreter_registers_after_outer_exec_loses_old_registry(
+    protected, owner_approval, diagnostic_only,
+):
     # The only signers and protected sources here are ephemeral synthetic fixtures.
+    expected = "protected_startup_factory_registered"
+    if diagnostic_only:
+        trust, payload = owner_approval
+        kind = startup.OWNER_RELEASE
+        signed = protected.wiring.signed
+        signed.trust = trust
+        payload.update(status="diagnostic", artifacts={"protected_source": hashlib.sha256(SOURCE).hexdigest()})
+
+        def use_diagnostic_envelope(manifest):
+            manifest["trust"]["public_keys"] = {kind: trust.public_keys[kind].hex()}
+            manifest["receipts"] = {kind: signed.sign(kind, payload)}
+
+        protected.write(change=use_diagnostic_envelope)
+        expected = "protected_startup_recovery_diagnostics_registered"
+
     prefix = (
         f"import sys, types; sys.path[:] = {sys.path!r}; "
         "package = types.ModuleType('bot'); package.__path__ = ['bot']; sys.modules['bot'] = package; "
@@ -463,7 +481,7 @@ def test_final_interpreter_registers_after_outer_exec_loses_old_registry(protect
     )
     result = subprocess.run([sys.executable, "-S", "-c", bootstrap],
                             cwd=Path(__file__).parents[1], capture_output=True, text=True, timeout=15, check=True)
-    assert result.stdout.strip() == "protected_startup_factory_registered"
+    assert result.stdout.strip() == expected
     assert result.stderr == ""
     assert startup.startup_binding_registration_state() == "missing"
 
