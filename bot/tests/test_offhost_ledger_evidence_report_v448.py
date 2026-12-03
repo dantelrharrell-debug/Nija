@@ -34,6 +34,8 @@ def test_success_never_certifies_custody_or_trading(capsys):
     mock.assert_called_once_with(Path("/offline/archive.tar.gz"),
                                  expected_sha256="a" * 64, exercise_restore=True)
     assert output["verification"] == "archive_integrity_and_isolated_restore_passed"
+    assert output["expected_archive_sha256_matched"] is True
+    assert output["isolated_restore_test_verified"] is True
     assert output["backup_restore_verified"] is False
     assert output["off_host_custody_independently_established"] is False
     assert output["historical_reconciliation_verified"] is False
@@ -42,6 +44,7 @@ def test_success_never_certifies_custody_or_trading(capsys):
 
 @pytest.mark.parametrize("proof", [
     {},
+    {"sqlite_tables": {"trade_ledger": 3}},
     {"expected_archive_sha256_matched": True},
     {"isolated_restore_test_verified": True},
     {"expected_archive_sha256_matched": True, "isolated_restore_test_verified": "true"},
@@ -206,4 +209,3 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         result = self.run_verifier("NOT_A_SHA")
         self.assertEqual(result.returncode, 2)
         self.assertIn("INDEPENDENTLY_CONFIRMED_DEPLOY_SHA", result.stderr)
-
