@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -31,7 +32,11 @@ class PrecommitReportTests(unittest.TestCase):
                     status = run(path)
                 kwargs = execute.call_args_list[0].kwargs
                 self.assertEqual(execute.call_args_list[0].args[0], COMMAND)
-                self.assertEqual(COMMAND, ["pre-commit", "run", "--all-files", "--show-diff-on-failure"])
+                self.assertEqual(
+                    COMMAND, [sys.executable, "-I", "-m", "pre_commit",
+                              "run", "--all-files", "--show-diff-on-failure"],
+                )
+                self.assertTrue(Path(COMMAND[0]).is_absolute())
                 self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
                 self.assertEqual(kwargs["timeout"], 1200)
                 self.assertTrue(kwargs["capture_output"])

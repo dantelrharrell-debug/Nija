@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 HOOKS = {
     "Verify reviewed secret source context": "reviewed-secret-context",
@@ -42,7 +43,9 @@ HOOKS = {
     "Enforce ExecutionPipeline routing": "check-direct-broker-execution",
     "🔒 RISK FREEZE - Check for unauthorized risk parameter changes": "risk_freeze_check",
 }
-COMMAND = ["pre-commit", "run", "--all-files", "--show-diff-on-failure"]
+# Run the installed scanner through the same Python environment as this
+# wrapper, without resolving a launcher on PATH or importing from the checkout.
+COMMAND = [sys.executable, "-I", "-m", "pre_commit", "run", "--all-files", "--show-diff-on-failure"]
 
 
 def summarize(output: str, error_output: str = "") -> dict:
