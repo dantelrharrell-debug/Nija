@@ -147,6 +147,7 @@ def init_database(
             pool_timeout=pool_timeout,
             pool_recycle=pool_recycle,
             echo=echo,
+            hide_parameters=True,
             connect_args=connect_args
         )
 
@@ -178,7 +179,7 @@ def init_database(
         logger.info(f"   Pool recycle: {pool_recycle}s")
 
     except Exception as e:
-        logger.error(f"Failed to initialize database: {e}")
+        logger.error("Failed to initialize database (%s)", type(e).__name__)
         raise
 
 
@@ -229,7 +230,7 @@ def get_db_session():
         session.commit()
     except Exception as e:
         session.rollback()
-        logger.error(f"Database session error: {e}")
+        logger.error("Database session error (%s)", type(e).__name__)
         raise
     finally:
         session.close()
@@ -285,10 +286,10 @@ def check_database_health() -> Dict[str, Any]:
         }
 
     except Exception as e:
-        logger.error(f"Database health check failed: {e}")
+        logger.error("Database health check failed (%s)", type(e).__name__)
         return {
             'healthy': False,
-            'error': str(e)
+            'error': 'Database health check failed'
         }
 
 
@@ -314,7 +315,7 @@ def test_connection() -> bool:
                 return False
 
     except Exception as e:
-        logger.error(f"Database connection test failed: {e}")
+        logger.error("Database connection test failed (%s)", type(e).__name__)
         return False
 
 

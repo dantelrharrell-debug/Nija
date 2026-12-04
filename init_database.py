@@ -28,8 +28,7 @@ from database.db_connection import (
     get_engine,
     get_session,
     close_database,
-    test_connection,
-    get_database_url
+    test_connection
 )
 
 # Configure logging
@@ -94,7 +93,7 @@ def create_demo_user():
 
     except Exception as e:
         session.rollback()
-        logger.error(f"Failed to create demo user: {e}")
+        logger.error("Failed to create demo user (%s)", type(e).__name__)
         raise
     finally:
         session.close()
@@ -123,7 +122,7 @@ def verify_database():
         return True
 
     except Exception as e:
-        logger.error(f"Database verification failed: {e}")
+        logger.error("Database verification failed (%s)", type(e).__name__)
         return False
     finally:
         session.close()
@@ -147,11 +146,6 @@ def main():
     logger.info("=" * 60)
     logger.info("🚀 NIJA Database Initialization")
     logger.info("=" * 60)
-
-    # Get database URL (without displaying password)
-    db_url = get_database_url()
-    safe_url = db_url.split('@')[1] if '@' in db_url else db_url
-    logger.info(f"Database: {safe_url}")
 
     try:
         # Initialize database connection
@@ -188,9 +182,7 @@ def main():
             return 1
 
     except Exception as e:
-        logger.error(f"❌ Database initialization failed: {e}")
-        import traceback
-        traceback.print_exc()
+        logger.error("Database initialization failed (%s)", type(e).__name__)
         return 1
 
     finally:
