@@ -496,11 +496,10 @@ def test_unreadable_protected_artifact_has_distinct_fail_closed_status(
     protected.wiring.private_call.assert_not_called()
 
 
-def test_owner_signed_source_uses_same_protected_loader(protected, owner_approval, monkeypatch):
+def test_certified_owner_only_receipt_is_denied_before_reading_source(protected, owner_approval, monkeypatch):
     trust, payload = owner_approval
     kind = startup.OWNER_RELEASE
     w = protected.wiring
-    w.signed.trust = trust
     payload["artifacts"]["protected_source"] = hashlib.sha256(SOURCE).hexdigest()
 
     def use_owner_envelope(manifest):
@@ -508,13 +507,16 @@ def test_owner_signed_source_uses_same_protected_loader(protected, owner_approva
         manifest["receipts"] = {kind: w.signed.sign(kind, payload)}
 
     protected.write(change=use_owner_envelope)
-    monkeypatch.setattr(canonical, "compose_authenticated_kraken_collector_sources",
-                        lambda **kwargs: w.signed.binding.providers)
-    assert root.register_from_protected_root() == "protected_startup_factory_registered"
-    assert startup.install_from_canonical_startup(w.sources.manager, w.sources.strategy) == (
-        "diagnostic_collector_installed"
-    )
-    assert attestation.inspect_authenticated_attestations("platform:kraken")["authorizes_orders"] is False
+    read_protected = Mock(wraps=root._read_protected)
+    monkeypatch.setattr(root, "_read_protected", read_protected)
+
+    assert root.register_from_protected_root() == "protected_startup_receipts_denied"
+    read_protected.assert_called_once_with(root.MANIFEST_NAME, 65536)
+    assert root.MODULE_NAME not in sys.modules
+    assert startup.startup_binding_registration_state() == "missing"
+    assert attestation._COLLECTOR is None
+    protected.bridge.build.assert_not_called()
+    w.private_call.assert_not_called()
 
 
 @pytest.mark.parametrize("sample_case", ["complete", "missing_risk", "unavailable"])

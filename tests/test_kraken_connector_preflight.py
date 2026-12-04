@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sys
+from unittest.mock import Mock
 
 import pytest
 
@@ -27,13 +28,9 @@ def test_valid_signed_source_is_not_imported_or_registered(protected, capsys):
     protected.wiring.private_call.assert_not_called()
 
 
-@pytest.mark.parametrize(("receipt_status", "change_source", "expected"), [
-    ("certified", False, preflight.PASS),
-    ("certified", True, "protected_source_digest_mismatch"),
-    ("diagnostic", False, "protected_receipts_or_runtime_scope_denied"),
-])
-def test_owner_receipt_checks_exact_source_without_installing_collector(
-    protected, owner_approval, receipt_status, change_source, expected,
+@pytest.mark.parametrize("receipt_status", ["certified", "diagnostic"])
+def test_owner_only_receipt_cannot_pass_admission_preflight(
+    protected, owner_approval, monkeypatch, receipt_status,
 ):
     trust, payload = owner_approval
     kind = startup.OWNER_RELEASE
@@ -49,12 +46,11 @@ def test_owner_receipt_checks_exact_source_without_installing_collector(
         manifest["receipts"] = {kind: protected.wiring.signed.sign(kind, payload)}
 
     protected.write(source=source, change=use_owner_envelope)
-    if change_source:
-        path = protected.directory / root.SOURCE_NAME
-        path.chmod(0o600)
-        path.write_bytes(source + b"\n# unreviewed")
+    read_protected = Mock(wraps=preflight._read_protected)
+    monkeypatch.setattr(preflight, "_read_protected", read_protected)
 
-    assert preflight.inspect_protected_artifacts() == expected
+    assert preflight.inspect_protected_artifacts() == "protected_receipts_or_runtime_scope_denied"
+    read_protected.assert_called_once_with(root.MANIFEST_NAME, 65536)
     assert root.MODULE_NAME not in sys.modules
     assert startup.startup_binding_registration_state() == "missing"
     protected.wiring.private_call.assert_not_called()
