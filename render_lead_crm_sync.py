@@ -83,7 +83,7 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
-def _prepare(conn: sqlite3.Connection) -> None:
+def _prepare(conn: sqlite3.Connection, *, recover_recent: bool = True) -> None:
     conn.execute(
         """CREATE TABLE IF NOT EXISTS website_lead_crm_sync (
             event_key TEXT PRIMARY KEY,
@@ -106,7 +106,7 @@ def _prepare(conn: sqlite3.Connection) -> None:
     website_table = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='website_leads'"
     ).fetchone()
-    if website_table:
+    if website_table and recover_recent:
         conn.execute(
             """INSERT OR IGNORE INTO website_lead_crm_sync
                (event_key, email, name, updated_at)
@@ -297,6 +297,16 @@ def _hold_local_mirror_for_review(
         return
 
 
+def enqueue_sqlite_lead(conn: sqlite3.Connection, canonical: dict[str, str], event_key: str) -> None:
+    """Queue a lead in an initialized database using the caller's transaction."""
+    conn.execute(
+        """INSERT OR IGNORE INTO website_lead_crm_sync
+           (event_key, email, name, phone, updated_at) VALUES (?, ?, ?, ?, ?)""",
+        (event_key, canonical["email"].lower(), canonical.get("name", "")[:200],
+         _validated_contact_phone(canonical.get("phone")), _now_iso()),
+    )
+
+
 def enqueue_lead(canonical: dict[str, str], event_key: str) -> bool:
     """Queue after the website lead has been persisted; never delay HTTP receipt.
 
@@ -322,12 +332,7 @@ def enqueue_lead(canonical: dict[str, str], event_key: str) -> bool:
     try:
         with _WORKER_LOCK, _connect() as conn:
             _prepare(conn)
-            conn.execute(
-                """INSERT OR IGNORE INTO website_lead_crm_sync
-                   (event_key, email, name, phone, updated_at) VALUES (?, ?, ?, ?, ?)""",
-                (event_key, canonical["email"].lower(), canonical.get("name", "")[:200],
-                 _validated_contact_phone(canonical.get("phone")), _now_iso()),
-            )
+            enqueue_sqlite_lead(conn, canonical, event_key)
             if redis_already_synced:
                 # SQLite may be recreated after a Render restart. Redis's
                 # confirmed delivery must not become locally pending again.
@@ -551,10 +556,10 @@ def _sync_pending_redis(client, key: str, max_batch: int) -> dict[str, int]:
     return counts
 
 
-def _sync_pending_sqlite(key: str, max_batch: int) -> dict[str, int]:
+def _sync_pending_sqlite(key: str, max_batch: int, *, recover_recent: bool = True) -> dict[str, int]:
     counts = {"attempted": 0, "synced": 0, "retry": 0, "waiting": 0}
     with _connect() as conn:
-        _prepare(conn)
+        _prepare(conn, recover_recent=recover_recent)
         now = time.time()
         selected = conn.execute(
             """SELECT event_key, email, name, phone, attempts

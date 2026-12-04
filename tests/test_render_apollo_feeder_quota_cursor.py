@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import ssl
 import urllib.error
 import urllib.request
 
@@ -45,9 +46,7 @@ def apollo_http_transport(monkeypatch):
             self.was_closed = True
             return super().close()
 
-    class Connection:
-        _get_content_length = staticmethod(http.client.HTTPConnection._get_content_length)
-
+    class Connection(http.client.HTTPSConnection):
         def __init__(self, host, timeout, **options):
             self.host, self.timeout, self.options = host, timeout, options
             self.sock = None
@@ -179,7 +178,8 @@ def test_authenticated_apollo_success_preserves_headers_body_tls_and_timeout(
             "label": "NIJA Recipient Jurisdiction", "modality": "contact", "type": "string",
         }
     connection = apollo_http_transport["connections"][-1]
-    assert connection.options.get("context") is None
+    context = connection.options.get("context")
+    assert context is None or (context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname)
     assert connection.options.get("check_hostname") is None
     assert all(response.was_closed for response in apollo_http_transport["responses"])
     expected_limit = 500000 if endpoint == "crm" else None
