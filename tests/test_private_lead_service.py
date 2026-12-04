@@ -8,6 +8,8 @@ import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timezone
+from http.client import IncompleteRead
+from threading import Event
 from unittest.mock import MagicMock
 
 import pytest
@@ -34,9 +36,9 @@ def lead(**changes):
                 email_suppressed=False, consent_marketing_email=False, **changes)
 
 
-def request(app, payload, token=None, path="/api/leads/intake"):
+def request(app, payload, token=None, path="/api/leads/intake", method="POST"):
     body = json.dumps(payload).encode()
-    environ = {"PATH_INFO": path, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+    environ = {"PATH_INFO": path, "REQUEST_METHOD": method, "CONTENT_TYPE": "application/json",
                "CONTENT_LENGTH": str(len(body)), "wsgi.input": io.BytesIO(body)}
     if token:
         environ["HTTP_AUTHORIZATION"] = "Bearer " + token
@@ -86,7 +88,7 @@ def test_suppression_no_implicit_crm_and_no_historical_replay(private_service):
     app.accept({**lead(), "receipt_requested": False, "crm_allowed": False})
     assert not app.dispatch_receipt()
     assert {row["mail_state"] for row in rows(path, "private_lead_dispatch")} == {"suppressed", "skipped"}
-    assert crm._sync_pending_sqlite(config["apollo_key"], 20, recover_recent=False)["attempted"] == 0
+    assert not app.dispatch_crm()
     assert len(rows(path, "website_leads")) == 2
     assert rows(path, "website_lead_crm_sync") == []
 
@@ -125,7 +127,7 @@ def test_apollo_resend_concurrent_dispatch_restart_and_sqlite_restore(private_se
 
     monkeypatch.setattr(crm, "_open_apollo", apollo)
     monkeypatch.setattr(service.NO_REDIRECT, "open", resend)
-    assert crm._sync_pending_sqlite(config["apollo_key"], 20, recover_recent=False)["synced"] == 1
+    assert app.dispatch_crm()
     restarted = service.PrivateLeadService(**config)
     with ThreadPoolExecutor(8) as pool:
         assert sum(pool.map(lambda _: restarted.dispatch_receipt(), range(12))) == 1
@@ -141,7 +143,7 @@ def test_apollo_resend_concurrent_dispatch_restart_and_sqlite_restore(private_se
     restored = service.PrivateLeadService(**config)
     assert restored.accept(event)["duplicate"]
     assert not restored.dispatch_receipt()
-    assert crm._sync_pending_sqlite(config["apollo_key"], 20, recover_recent=False)["attempted"] == 0
+    assert not restored.dispatch_crm()
     assert rows(backup, "private_lead_dispatch") == rows(path, "private_lead_dispatch")
 
 
@@ -166,3 +168,111 @@ def test_interrupted_claim_is_held(private_service):
         conn.execute("UPDATE private_lead_dispatch SET mail_state='sending', claim_until=1")
     assert not app.dispatch_receipt()
     assert rows(path, "private_lead_dispatch")[0]["mail_state"] == "uncertain"
+
+
+@pytest.mark.parametrize("lease_expires", [False, True])
+def test_overlapping_workers_cannot_resend_or_finalize_an_expired_crm_claim(
+    private_service, monkeypatch, lease_expires,
+):
+    app, config, path = private_service
+    app.accept(lead())
+    other = service.PrivateLeadService(**config)
+    sending = Event()
+    release = Event()
+    calls = []
+
+    def apollo(request, **kwargs):
+        calls.append(request)
+        sending.set()
+        assert release.wait(5)
+        return mocked_response({"created_contacts": [{"email": "qa@example.com", "id": "fixture"}]})
+
+    monkeypatch.setattr(crm, "_open_apollo", apollo)
+    with ThreadPoolExecutor(1) as pool:
+        delivery = pool.submit(app.dispatch_crm)
+        try:
+            assert sending.wait(5)
+            assert rows(path, "website_lead_crm_sync")[0]["state"] == "sending"
+            if lease_expires:
+                with closing(sqlite3.connect(path)) as conn, conn:
+                    conn.execute("UPDATE private_lead_dispatch SET crm_claim_until=1")
+            assert not other.dispatch_crm()
+        finally:
+            release.set()
+        assert delivery.result(timeout=5)
+
+    assert len(calls) == 1
+    assert rows(path, "website_lead_crm_sync")[0]["state"] == ("uncertain" if lease_expires else "synced")
+    assert not other.dispatch_crm()
+
+
+def test_worker_processes_remaining_work_after_truncated_provider_bodies(private_service, monkeypatch):
+    app, _, path = private_service
+    app.accept(lead())
+    second = {**lead(), "email": "another@example.com"}
+    app.accept(second)
+    apollo_calls = []
+    mail_calls = []
+
+    def apollo(request, **kwargs):
+        email = json.loads(request.data)["contacts"][0]["email"]
+        response = mocked_response({"created_contacts": [{"email": email, "id": "fixture"}]})
+        if not apollo_calls:
+            response.read.side_effect = IncompleteRead(b"")
+        apollo_calls.append(email)
+        return response
+
+    def resend(request, **kwargs):
+        response = mocked_response({"id": "fixture"})
+        if not mail_calls:
+            response.read.side_effect = IncompleteRead(b"")
+        mail_calls.append(request)
+        return response
+
+    class CycleComplete(Exception):
+        pass
+
+    monkeypatch.setattr(crm, "_open_apollo", apollo)
+    monkeypatch.setattr(service.NO_REDIRECT, "open", resend)
+    monkeypatch.setattr(app.wake, "wait", MagicMock(side_effect=CycleComplete))
+    with pytest.raises(CycleComplete):
+        app.run_worker()
+
+    assert len(apollo_calls) == len(mail_calls) == 2
+    assert {row["state"] for row in rows(path, "website_lead_crm_sync")} == {"uncertain", "synced"}
+    assert {row["mail_state"] for row in rows(path, "private_lead_dispatch")} == {"uncertain", "accepted"}
+    assert not app.dispatch_crm()
+    assert not app.dispatch_receipt()
+
+
+def test_old_database_holds_previous_crm_retries(private_service):
+    app, config, path = private_service
+    app.accept(lead())
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("ALTER TABLE private_lead_dispatch DROP COLUMN crm_claim_token")
+        conn.execute("ALTER TABLE private_lead_dispatch DROP COLUMN crm_claim_until")
+        conn.execute("UPDATE website_lead_crm_sync SET attempts=1")
+    restarted = service.PrivateLeadService(**config)
+    assert not restarted.dispatch_crm()
+    current = rows(path, "website_lead_crm_sync")[0]
+    assert current["state"] == "uncertain"
+    assert current["last_error_code"] == "legacy_retry_requires_reconciliation"
+
+
+def test_readiness_distinguishes_held_delivery_from_dead_or_stalled_worker(private_service, monkeypatch):
+    app, _, _ = private_service
+
+    def health():
+        return request(app, {}, path="/healthz", method="GET")
+
+    worker = MagicMock()
+    monkeypatch.setattr(service, "Thread", MagicMock(return_value=worker))
+    assert health() == (200, {"status": "ok"})
+    app.start_worker()
+    worker.start.assert_called_once()
+    assert health() == (200, {"status": "ok"})
+    worker.is_alive.return_value = False
+    assert health() == (503, {"error": "outbox_unavailable"})
+    worker.is_alive.return_value = True
+    app._worker_heartbeat -= service.WORKER_STALE_SECONDS + 1
+    assert health() == (503, {"error": "outbox_unavailable"})
