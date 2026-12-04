@@ -142,7 +142,21 @@ def _configure_archive_reader(connection: sqlite3.Connection) -> None:
     connection.execute('PRAGMA query_only=ON')
 
 
-def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[str,str]]]:
+def _pending_position_link_count(reader: sqlite3.Connection) -> int | None:
+    """Count archived position links, keeping old schemas distinguishable."""
+    columns = {row[1] for row in reader.execute('PRAGMA table_info(pending_kraken_closes)')}
+    if 'matched_position_id' not in columns:
+        return None
+    linked = 0
+    for row in reader.execute('SELECT matched_position_id FROM pending_kraken_closes'):
+        value = row[0]
+        if value is not None and not isinstance(value, str):
+            raise ValueError('archived pending position link has invalid type')
+        linked += int(bool(value and value.strip()))
+    return linked
+
+
+def database_inventory(db_bytes: bytes) -> tuple[dict[str, int], list[dict[str, str]], int | None]:
     with tempfile.TemporaryDirectory(prefix='nija-archive-audit-') as folder:
         db_path=Path(folder)/'archived.db'
         with db_path.open('xb') as out:
@@ -165,6 +179,7 @@ def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[st
             pending=[{field:str(x[field]) if x[field] is not None else ''
                       for field in ('order_id','symbol','side','broker','account_scope','state','verification_level')}
                      for x in status]
+            linked = _pending_position_link_count(reader)
             # Prove the archive's SQLite image can be restored in disposable storage.
             restored=Path(folder)/'isolated-restored.db'
             writer=sqlite3.connect(restored)
@@ -180,7 +195,9 @@ def database_inventory(db_bytes: bytes) -> tuple[dict[str,int|None],list[dict[st
                 for name,n in counts.items():
                     if check.execute(TABLE_COUNT_QUERIES[name]).fetchone()[0]!=n:
                         raise ValueError('isolated restore count mismatch')
-            return counts,pending
+                if _pending_position_link_count(check) != linked:
+                    raise ValueError('isolated restore position-link count mismatch')
+            return counts, pending, linked
         finally:
             reader.close()
 
@@ -207,7 +224,7 @@ def audit(archive: Path, crosswalk: Path, expected_archive_sha256: str)->dict[st
     for name,meta in tracked.items():
         if not isinstance(meta,dict) or meta.get('bytes')!=len(inner[name]) or meta.get('sha256')!=hash_bytes(inner[name]):
             raise ValueError('nested file digest/size mismatch')
-    counts,pending=database_inventory(inner['trade_ledger.db'])
+    counts,pending,linked=database_inventory(inner['trade_ledger.db'])
     for table,value in counts.items():
         if manifest.get('sqlite_tables',{}).get(table)!=value:
             raise ValueError('manifest database counts mismatch')
@@ -224,22 +241,26 @@ def audit(archive: Path, crosswalk: Path, expected_archive_sha256: str)->dict[st
             raise ValueError('account JSON not object')
     csv_raw=_pinned_read_file(crosswalk,MAX_CSV_BYTES)
     text=csv_raw.decode('utf-8-sig')
-    rdr=csv.DictReader(io.StringIO(text))
-    if rdr.fieldnames is None or len(rdr.fieldnames)!=len(set(rdr.fieldnames)) or not set(REQUIRED_CSV).issubset(rdr.fieldnames):
-        raise ValueError('crosswalk header invalid')
-    records=list(rdr)
-    if any(None in row for row in records):
+    rdr=csv.DictReader(io.StringIO(text, newline=''), strict=True)
+    try:
+        fields = rdr.fieldnames
+        if fields is None or len(fields) != len(set(fields)) or not set(REQUIRED_CSV).issubset(fields):
+            raise ValueError('crosswalk header invalid')
+        records=list(rdr)
+    except csv.Error:
+        raise ValueError('malformed crosswalk CSV') from None
+    if any(None in row or any(row[field] is None for field in REQUIRED_CSV) for row in records):
         raise ValueError('malformed crosswalk CSV')
-    evidence_ids=[str(row['nija_order_id']).strip() for row in records]
+    evidence_ids=[row['nija_order_id'].strip() for row in records]
     if any(not x for x in evidence_ids) or len(set(evidence_ids))!=len(evidence_ids):
         raise ValueError('crosswalk order ids missing or duplicate')
     by_id={x['order_id']:x for x in pending}
     record_ids=set(evidence_ids)
     if record_ids != set(by_id):
         raise ValueError('crosswalk order IDs differ from archived pending orders')
-    mismatches=[row['case'] for row in records if (
-        row['nija_symbol']!=by_id[row['nija_order_id']]['symbol'] or
-        row['nija_side'].lower()!=by_id[row['nija_order_id']]['side'].lower()
+    mismatches=[row['case'] for row, order_id in zip(records, evidence_ids, strict=True) if (
+        row['nija_symbol']!=by_id[order_id]['symbol'] or
+        row['nija_side'].lower()!=by_id[order_id]['side'].lower()
     )]
     if mismatches:
         raise ValueError('crosswalk symbol/side conflicts with archived ledger')
@@ -266,6 +287,7 @@ def audit(archive: Path, crosswalk: Path, expected_archive_sha256: str)->dict[st
         'account_position_json_files':len(positions),
         'entry_price_json_files':len(entry_prices),
         'archived_pending_kraken_orders':len(pending),
+        'archived_pending_with_matched_position_id':linked,
         'crosswalk_orders':len(records),
         'crosswalk_ids_equal_archive_ids':record_ids==set(by_id),
         'symbol_side_mismatch_cases':mismatches,
