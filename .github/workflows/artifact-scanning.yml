@@ -232,15 +232,25 @@ jobs:
           trivy-results-${{ matrix.dockerfile }}.sarif
           ${{ steps.grype-scan.outputs.sarif }}
 
+    - name: Set up Python for the installed-wheel scan
+      id: exact-wheel-python
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' && matrix.dockerfile == 'Dockerfile' }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        update-environment: false
+
     - name: Scan installed Linux wheels with pinned GuardDog
       id: exact-linux-guarddog
       if: ${{ !cancelled() && steps.scan-target.outcome == 'success' && matrix.dockerfile == 'Dockerfile' }}
       env:
         NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
+        SCAN_PYTHON: ${{ steps.exact-wheel-python.outputs.python-path }}
       run: |
         set -euo pipefail
         umask 077
-        python3 -B -m unittest discover -s tests -p 'test_stage_exact_guarddog_wheels.py'
+        test -x "$SCAN_PYTHON"
+        "$SCAN_PYTHON" -B -m unittest discover -s tests -p 'test_stage_exact_guarddog_wheels.py'
         workdir=$(mktemp -d)
         trap 'rm -rf "$workdir"' EXIT
         evidence=exact-linux-guarddog-evidence
@@ -248,10 +258,11 @@ jobs:
         cp trading-pip-install-artifacts.json "$evidence/"
         commit=$(git rev-parse HEAD)
         image_digest=$(sed -n 's/^build_manifest_digest=//p' container-scan-target.txt)
-        python3 -I -S scripts/stage_exact_guarddog_wheels.py \
+        "$SCAN_PYTHON" -I -S scripts/stage_exact_guarddog_wheels.py \
           trading-pip-install-artifacts.json "$commit" "$image_digest" "$workdir/wheels"
-        python3 -m venv "$workdir/tool"
-        "$workdir/tool/bin/python" -I -m pip install 'guarddog==3.2.0'
+        "$SCAN_PYTHON" -m venv "$workdir/tool"
+        # pygit2 must use a compatible wheel so CI does not compile against a runner-dependent libgit2.
+        "$workdir/tool/bin/python" -I -m pip install --only-binary=pygit2 'guarddog==3.2.0'
         exit_status=0
         shopt -s nullglob
         wheels=("$workdir"/wheels/*.whl)
@@ -264,7 +275,7 @@ jobs:
             --output-format json --exit-non-zero-on-finding \
             > "$evidence/$stem.json" 2> "$evidence/$stem.stderr" || status=$?
           printf '%s %s\n' "$stem" "$status" >> "$evidence/scanner-exits.txt"
-          if [[ "$status" -ne 0 ]] || ! python3 -I -m json.tool "$evidence/$stem.json" >/dev/null; then
+          if [[ "$status" -ne 0 ]] || ! "$SCAN_PYTHON" -I -m json.tool "$evidence/$stem.json" >/dev/null; then
             exit_status=1
           fi
         done
