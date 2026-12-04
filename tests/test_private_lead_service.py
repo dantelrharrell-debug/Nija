@@ -10,6 +10,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from http.client import IncompleteRead
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -245,18 +246,72 @@ def test_worker_processes_remaining_work_after_truncated_provider_bodies(private
     assert not app.dispatch_receipt()
 
 
-def test_old_database_holds_previous_crm_retries(private_service):
+@pytest.mark.parametrize("attempts", [0, 1])
+@pytest.mark.parametrize("claim_columns_present", [False, True])
+def test_upgrade_holds_all_old_pending_crm_rows(private_service, attempts, claim_columns_present):
     app, config, path = private_service
     app.accept(lead())
     with closing(sqlite3.connect(path)) as conn, conn:
-        conn.execute("ALTER TABLE private_lead_dispatch DROP COLUMN crm_claim_token")
-        conn.execute("ALTER TABLE private_lead_dispatch DROP COLUMN crm_claim_until")
-        conn.execute("UPDATE website_lead_crm_sync SET attempts=1")
+        if not claim_columns_present:
+            conn.execute("ALTER TABLE private_lead_dispatch DROP COLUMN crm_claim_token")
+            conn.execute("ALTER TABLE private_lead_dispatch DROP COLUMN crm_claim_until")
+        conn.execute("PRAGMA user_version = 0")
+        conn.execute("UPDATE website_lead_crm_sync SET attempts=?", (attempts,))
     restarted = service.PrivateLeadService(**config)
     assert not restarted.dispatch_crm()
     current = rows(path, "website_lead_crm_sync")[0]
     assert current["state"] == "uncertain"
-    assert current["last_error_code"] == "legacy_retry_requires_reconciliation"
+    assert current["attempts"] == attempts
+    assert current["last_error_code"] == "legacy_dispatch_requires_reconciliation"
+    restarted.accept({**lead(), "email": "new@example.com"})
+    service.PrivateLeadService(**config)
+    assert {row["state"] for row in rows(path, "website_lead_crm_sync")} == {"pending", "uncertain"}
+
+
+def test_claim_fence_samples_time_after_waiting_for_writer_lock(private_service, monkeypatch):
+    app, _, path = private_service
+    app.accept(lead())
+    sending = Event()
+    return_response = Event()
+    finalizing = Event()
+    current_time = time.time()
+    original_connect = service.intake._connect
+
+    def connect():
+        conn = original_connect()
+        if return_response.is_set():
+            def observe(sql):
+                if sql.startswith("BEGIN"):
+                    finalizing.set()
+            conn.set_trace_callback(observe)
+        return conn
+
+    def provider(row):
+        sending.set()
+        assert return_response.wait(5)
+        return "synced", ""
+
+    monkeypatch.setattr(service, "time", SimpleNamespace(time=lambda: current_time))
+    monkeypatch.setattr(service.intake, "_connect", connect)
+    monkeypatch.setattr(app, "_send_crm_contact", provider)
+
+    with ThreadPoolExecutor(1) as pool:
+        dispatch = pool.submit(app.dispatch_crm)
+        try:
+            assert sending.wait(5)
+            with closing(sqlite3.connect(path)) as writer, writer:
+                writer.execute("BEGIN IMMEDIATE")
+                return_response.set()
+                assert finalizing.wait(5)
+                current_time += service.CLAIM_SECONDS + 1
+        finally:
+            return_response.set()
+        assert dispatch.result(timeout=5)
+
+    assert not app.dispatch_crm()
+    current = rows(path, "website_lead_crm_sync")[0]
+    assert current["state"] == "uncertain"
+    assert current["last_error_code"] == "claim_expired"
 
 
 def test_readiness_distinguishes_held_delivery_from_dead_or_stalled_worker(private_service, monkeypatch):
