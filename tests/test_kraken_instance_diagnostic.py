@@ -11,7 +11,7 @@ import time
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, sentinel
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPSHandler
 from urllib.response import addinfourl
@@ -204,16 +204,18 @@ class InstanceDiagnosticTests(unittest.TestCase):
 
     def test_authenticated_render_read_rejects_redirects(self) -> None:
         destinations = []
+        fixture_marker = str(sentinel.render_read_only_fixture)
 
         def redirect(_handler, request):
             destinations.append(request.full_url)
+            self.assertEqual(request.get_header("Authorization"), "Bearer " + fixture_marker)
             headers = Message()
             headers["Location"] = "https://example.invalid/redirected"
             response = addinfourl(io.BytesIO(b""), headers, request.full_url, 302)
             response.msg = "Found"
             return response
 
-        with patch.dict(os.environ, {"RENDER_API_KEY": "fixture-only"}, clear=True), patch.object(
+        with patch.dict(os.environ, {"RENDER_API_KEY": fixture_marker}, clear=True), patch.object(
             HTTPSHandler, "https_open", redirect,
         ):
             report = inspect_render_api(deployment_only=True)
