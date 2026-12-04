@@ -71,7 +71,9 @@ class DockerCiImageParityTests(unittest.TestCase):
 
         runtime = pins("requirements.txt")
         notebooks = pins("requirements-notebooks.txt")
-        self.assertTrue({"jupyterlab", "jupyter_server", "ipykernel", "debugpy"} <= notebooks)
+        notebook_tools = {"jupyterlab", "jupyter_server", "ipykernel", "debugpy"}
+        notebook_support = {"async-lru", "babel", "fastjsonschema", "json5"}
+        self.assertTrue((notebook_tools | notebook_support) <= notebooks)
         self.assertFalse(runtime & notebooks)
         for path in (*DOCKERFILES, "Dockerfile.realtime-dashboard", "render.yaml"):
             with self.subTest(path=path):

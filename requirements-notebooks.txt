@@ -1,16 +1,20 @@
 # Optional notebook and debugger tools.
 # For NIJA notebooks install with: python -m pip install -r requirements.txt -r requirements-notebooks.txt
 asttokens==3.0.1
+async-lru==2.0.5
+babel==2.17.0
 bleach==6.4.0
 comm==0.2.3
 debugpy==1.8.17
 decorator==5.2.1
 defusedxml==0.7.1
 executing==2.2.1
+fastjsonschema==2.21.2
 ipykernel==7.1.0
 ipython==9.7.0
 ipython_pygments_lexers==1.1.1
 jedi==0.19.2
+json5==0.12.1
 jupyter-events==0.12.0
 jupyter-lsp==2.3.0
 jupyter-server-mathjax==0.2.6
