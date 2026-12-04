@@ -1,13 +1,13 @@
 # REVIEWER WALKTHROUGH - NIJA Trading Application
 
-**For Apple App Review Team**  
-**Application:** NIJA - Independent Trading Tool  
-**Version:** 1.0.0  
+**For Apple App Review Team**\
+**Application:** NIJA - Independent Trading Tool\
+**Version:** 1.0.0\
 **Review Date:** February 2026
 
 ---
 
-> **CRITICAL SAFETY GUARANTEE**  
+> **CRITICAL SAFETY GUARANTEE**\
 > **Tier-based capital protection is enforced in all environments and cannot be bypassed.**
 
 ---
@@ -38,7 +38,7 @@ This guide helps you quickly test NIJA's core functionality without any setup.
    - Observe immediate halt of all activity
    - Status changes to 🚨 "EMERGENCY STOP"
 
-**Total Time:** ~2 minutes  
+**Total Time:** ~2 minutes\
 **Result:** All core features tested without any credentials
 
 ---
@@ -420,19 +420,19 @@ Period: Last 30 Days (Simulation)
 
 **Common Questions Answered:**
 
-**Q: Can users lose money?**  
+**Q: Can users lose money?**\
 A: Yes. Trading involves risk, and users can lose their entire investment. This is clearly disclosed in multiple places before enabling live trading.
 
-**Q: Does the app trade automatically?**  
+**Q: Does the app trade automatically?**\
 A: Only if the user explicitly configures it to do so. Users define all strategy parameters, must acknowledge risks, and must manually enable trading. The app doesn't trade on its own.
 
-**Q: Where are API credentials stored?**  
+**Q: Where are API credentials stored?**\
 A: Locally on the user's device using platform-secure storage (iOS Keychain). Never transmitted to our servers.
 
-**Q: Can this be used for gambling?**  
+**Q: Can this be used for gambling?**\
 A: No. NIJA is a technical analysis tool for trading financial instruments on regulated exchanges. It requires user configuration, understanding, and active management.
 
-**Q: What if the exchange goes down?**  
+**Q: What if the exchange goes down?**\
 A: NIJA handles all failure modes gracefully (API outage, network loss, etc.) and never crashes. Trading automatically pauses, and the user is notified.
 
 ---
@@ -441,24 +441,24 @@ A: NIJA handles all failure modes gracefully (API outage, network loss, etc.) an
 
 NIJA meets all Apple App Store Review Guidelines for financial applications:
 
-**Guideline 2.1 - App Completeness:** ✅  
+**Guideline 2.1 - App Completeness:** ✅
 - Fully functional demo mode
 - All features accessible
 - No crashes or errors
 
-**Guideline 3.1.1 - Business:** ✅  
+**Guideline 3.1.1 - Business:** ✅
 - User-directed tool (not investment service)
 - No return promises
 - Clear risk disclosure
 - User maintains control
 
-**Guideline 5.1.1 - Privacy:** ✅  
+**Guideline 5.1.1 - Privacy:** ✅
 - Comprehensive privacy policy
 - Clear data handling explanation
 - User controls available
 - Compliant with GDPR/CCPA
 
-**Guideline 2.3 - Accurate Metadata:** ✅  
+**Guideline 2.3 - Accurate Metadata:** ✅
 - Honest, transparent descriptions
 - No misleading claims
 - Proper disclaimers
@@ -469,6 +469,6 @@ NIJA meets all Apple App Store Review Guidelines for financial applications:
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** February 3, 2026  
+**Document Version:** 1.0\
+**Last Updated:** February 3, 2026\
 **Next Update:** As needed based on reviewer feedback

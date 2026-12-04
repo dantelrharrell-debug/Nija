@@ -1,7 +1,7 @@
 # Institutional-Grade Execution Spec - Definition of Done
 
-**Version**: 1.0  
-**Last Updated**: January 31, 2026  
+**Version**: 1.0\
+**Last Updated**: January 31, 2026\
 **Purpose**: Comprehensive completion criteria and deployment readiness scorecard
 
 ## Overview
