@@ -51,14 +51,22 @@ def test_member_and_validator_share_per_key_sequence_and_wire_order():
         observed.append(int(kwargs["data"]["nonce"]))
         return Mock(status_code=200, json=lambda: {"error": [], "result": {}})
 
-    def urlopen(req, **kwargs):
+    def connect(host, *, timeout):
+        assert host == "api.kraken.com"
+        assert timeout == 15
         assert active.held
-        observed.append(int(parse_qs(req.data.decode())["nonce"][0]))
-        response = Mock()
+
+        def request(method, path, *, body, headers):
+            assert method == "POST"
+            assert path == "/0/private/Balance"
+            assert active.held
+            observed.append(int(parse_qs(body.decode())["nonce"][0]))
+
+        response = Mock(status=200)
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         response.read.return_value = json.dumps({"error": [], "result": {}}).encode()
-        return response
+        return Mock(request=request, getresponse=Mock(return_value=response))
 
     def verify(index):
         if index % 2:
@@ -67,7 +75,7 @@ def test_member_and_validator_share_per_key_sequence_and_wire_order():
 
     with patch.object(authority, "_load_authority", side_effect=load), \
             patch.object(member.requests, "post", side_effect=post), \
-            patch.object(validator.urllib.request, "urlopen", side_effect=urlopen):
+            patch.object(validator.http.client, "HTTPSConnection", side_effect=connect):
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(verify, range(24)))
 
@@ -79,13 +87,13 @@ def test_member_and_validator_share_per_key_sequence_and_wire_order():
 def test_missing_authority_never_sends_either_request(error):
     with patch.object(authority, "_load_authority", side_effect=error), \
             patch.object(member.requests, "post") as post, \
-            patch.object(validator.urllib.request, "urlopen") as urlopen:
+            patch.object(validator.http.client, "HTTPSConnection") as connect:
         with pytest.raises(member.KrakenVerificationError):
             member.verify_kraken_readonly("shared-key", SECRET)
         with pytest.raises(type(error)):
             validator._kraken_private_request("Balance", "shared-key", SECRET)
         post.assert_not_called()
-        urlopen.assert_not_called()
+        connect.assert_not_called()
 
 
 @pytest.mark.parametrize("value", [True, -1, 0, 2**64, "123"])
