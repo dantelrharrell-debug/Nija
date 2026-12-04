@@ -32,7 +32,8 @@ class OpeningPeriodTests(unittest.TestCase):
         db.close()
         shutil.copyfile(self.ledger, self.backup)
         self.digest = hashlib.sha256(self.backup.read_bytes()).hexdigest()
-        self.boundary = dict(account_scope="platform:kraken", wallet="default", cutoff=20, coverage_start=8,
+        self.ledger_digest = self.digest
+        self.boundary = dict(ledger_sha256=self.ledger_digest, account_scope="platform:kraken", wallet="default", cutoff=20, coverage_start=8,
                              coverage_end=40, opening_balances={"USD": "1", "BTC": "0.00000001", "BABY": "0.00000002"},
                              history_cursor_exhausted=True, writer_fenced_through_interval=True,
                              intent_inventory_complete=True, movements=[], outstanding_intents=[])
@@ -48,7 +49,7 @@ class OpeningPeriodTests(unittest.TestCase):
                                   for i, (k,v) in enumerate(results)})
 
     def compare(self):
-        return rehearse(self.boundary, self.left, self.right, self.ledger, self.backup, self.digest)
+        return rehearse(self.boundary, self.left, self.right, self.ledger, self.ledger_digest, self.backup, self.digest)
 
     def test_replay_keeps_unknown_attribution_and_preserves_both_databases(self):
         result = self.compare()
@@ -63,7 +64,25 @@ class OpeningPeriodTests(unittest.TestCase):
     def test_changed_exception_denies(self):
         with sqlite3.connect(self.ledger) as db:
             db.execute("UPDATE pending_kraken_closes SET fill_price=3 WHERE rowid=1")
+        self.ledger_digest = hashlib.sha256(self.ledger.read_bytes()).hexdigest()
+        self.boundary["ledger_sha256"] = self.ledger_digest
         with self.assertRaisesRegex(ValueError, "historical_exceptions_changed"):
+            self.compare()
+
+    def test_ledger_bytes_must_match_even_when_close_rows_are_unchanged(self):
+        with sqlite3.connect(self.ledger) as db:
+            db.execute("CREATE TABLE unrelated_fixture (id INTEGER PRIMARY KEY)")
+        with self.assertRaisesRegex(ValueError, "ledger_digest_mismatch"):
+            self.compare()
+
+    def test_boundary_must_bind_the_current_ledger(self):
+        self.boundary["ledger_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "boundary_ledger_pin_mismatch"):
+            self.compare()
+
+    def test_ledger_sidecar_denies_even_if_its_target_is_missing(self):
+        self.ledger.with_name(self.ledger.name + "-wal").symlink_to(self.ledger.parent / "missing")
+        with self.assertRaisesRegex(ValueError, "standalone_ledger_required"):
             self.compare()
 
     def test_movements_and_incomplete_sources_deny(self):
@@ -118,7 +137,7 @@ class OpeningPeriodTests(unittest.TestCase):
 
     def test_cli_checks_pins_and_prints_only_counts(self):
         args = [sys.executable, "-BS", "-m", "scripts.rehearse_kraken_opening_period",
-                "--ledger", str(self.ledger), "--backup", str(self.backup), "--backup-sha256", self.digest]
+                "--ledger", str(self.ledger), "--ledger-sha256", self.ledger_digest, "--backup", str(self.backup), "--backup-sha256", self.digest]
         pins = []
         for name, content in (("before", self.left), ("after", self.right), ("boundary", self.boundary)):
             if name == "boundary":
