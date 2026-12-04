@@ -7,7 +7,8 @@ The IONOS server dispatch claim owns handoff to Render. Render owns Apollo conta
 Use a lead-only service with manual deploys and a dedicated persistent mount. Leave the trading and billing services outside this deployment.
 
 - Build with `python -m pip install -r requirements-private-leads.txt`.
-- Start with `gunicorn -c python:private_lead_service --workers 1 --threads 4 private_lead_service:application`.
+- Start with `python -I -m gunicorn -c python:private_lead_service --workers 1 --threads 4 private_lead_service:application`. Python isolation keeps the repository's trading `sitecustomize.py` out of interpreter startup. Gunicorn loads the lead service from the repository after initialization.
+- Set the Render HTTP health check to `/healthz`. With provider delivery enabled, it returns 503 when the outbox worker stops or its heartbeat goes stale.
 - Set `NIJA_PRIVATE_LEAD_MOUNT` to the mount path and `NIJA_LEAD_DB_PATH` to `nija_private_leads.sqlite3` inside it. The service refuses to boot on an ephemeral directory.
 - Provision the same generated, dedicated `NIJA_LEAD_WEBHOOK_TOKEN` privately to Render and the IONOS server only. Use a domain-scoped Resend sending key and a dedicated Apollo key with contact-write access. Set `NIJA_LEAD_RESEND_FROM` to the verified transactional sender.
 - Set `NIJA_PRIVATE_LEAD_ACTIVATED_AT` to the authorized cutoff and `NIJA_PRIVATE_LEADS_ENABLED=true` only on the intended target. Use distinct QA and production credentials and cutoffs. The service rejects events created before its cutoff. Set `NIJA_PRIVATE_LEAD_DELIVERY_ENABLED=true` only when the outbox is authorized to contact providers. With delivery disabled, authenticated intake still persists an event and its queued work.
@@ -23,5 +24,7 @@ Record Render's correlated acceptance on the existing claim. Retry only the same
 ## Acceptance and recovery
 
 Use a controlled nonmarketing submission and privately correlate the PocketBase event, Render lead ID, Apollo contact acknowledgment and Resend provider message ID. Verify final delivery or suppression in Resend independently of API acceptance. `private_lead_dispatch.mail_state='uncertain'` requires reconciliation against the provider and must never be reset automatically. Use the source event tag when manually matching a provider record. Keep provider details and lead data in protected evidence.
+
+SQLite serializes CRM claims across overlapping workers. A truncated provider response, an expired claim, or a retry carried over from the previous outbox implementation puts the CRM row into `uncertain` for read-only reconciliation. Stop any older private outbox worker and reconcile its pending work with Apollo before upgrading an existing install. Reconcile uncertain CRM rows against Apollo before any approved retry.
 
 For rollback, disable the IONOS private transport while keeping lead capture and claims intact. Leave pending and uncertain deliveries on hold and preserve the current database. Take an encrypted off-host snapshot using SQLite's online backup API and verify it in a separate environment with sends disabled. An older snapshot may predate provider acceptance. Reconcile its pending rows against provider records before allowing that backup to dispatch.
