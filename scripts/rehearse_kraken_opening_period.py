@@ -13,6 +13,15 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .nija_offline_archive_reconciliation_audit_v460 import (
+        _no_duplicate_json_keys, _pinned_read_file, _reject_nonfinite_json_constant,
+    )
+else:
+    from nija_offline_archive_reconciliation_audit_v460 import (
+        _no_duplicate_json_keys, _pinned_read_file, _reject_nonfinite_json_constant,
+    )
+
 # The preflight is stdlib-only. Loading its fixed path avoids bot package startup hooks.
 _compare_history = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bot" /
                                       "kraken_sqlite_readonly_preflight_v488.py"))["_compare_history"]
@@ -102,17 +111,14 @@ def observe(report: dict) -> tuple[float, float, dict]:
 
 
 def read_pinned(path: Path, digest: str) -> dict:
-    """Read JSON matching an externally supplied digest, rejecting duplicate keys."""
-    def unique(pairs: list) -> dict:
-        obj = dict(pairs)
-        require(len(obj) == len(pairs), "duplicate_json_key")
-        return obj
-
-    require(HASH.fullmatch(digest) is not None and path.is_file() and not path.is_symlink(), "source_pin_invalid")
-    with path.open("rb") as stream:
-        data = stream.read(LIMIT + 1)
-    require(len(data) <= LIMIT and hashlib.sha256(data).hexdigest() == digest, "source_digest_mismatch")
-    return json.loads(data, object_pairs_hook=unique)
+    """Read a pinned regular file containing one unambiguous JSON object."""
+    require(HASH.fullmatch(digest) is not None, "source_pin_invalid")
+    data = _pinned_read_file(path, LIMIT)
+    require(hashlib.sha256(data).hexdigest() == digest, "source_digest_mismatch")
+    result = json.loads(data, object_pairs_hook=_no_duplicate_json_keys,
+                        parse_constant=_reject_nonfinite_json_constant)
+    require(isinstance(result, dict), "invalid_source_document")
+    return result
 
 
 def rehearse(boundary: dict, before: dict, after: dict, ledger: Path, backup: Path, backup_sha256: str) -> dict:
@@ -152,7 +158,7 @@ def main() -> int:
         require(inputs[0]["inventory_sha256"] == [args.before_sha256, args.after_sha256]
                 and inputs[0]["historical_sha256"] == args.backup_sha256, "boundary_pin_mismatch")
         result = rehearse(*inputs, args.ledger, args.backup, args.backup_sha256)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, sqlite3.Error, ArithmeticError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, sqlite3.Error, ArithmeticError):
         print('{"comparison":"denied","period_created":false,"authorizes_orders":false}')
         return 2
     del result["opening_inventory"]  # Exact quantities stay inside the private rehearsal.

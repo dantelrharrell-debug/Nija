@@ -96,6 +96,25 @@ class OpeningPeriodTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read_pinned(path, digest)
 
+    def test_pinned_source_requires_finite_json_object(self):
+        path = self.ledger.parent / "source.json"
+        for raw in (b'[]', b'null', b'{"amount":NaN}', b'{"amount":Infinity}'):
+            with self.subTest(raw=raw):
+                path.write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    read_pinned(path, hashlib.sha256(raw).hexdigest())
+
+    def test_pinned_source_requires_direct_regular_file(self):
+        path = self.ledger.parent / "source.json"
+        source = self.ledger.parent / "original.json"
+        raw = b'{"scope":"synthetic"}'
+        source.write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        path.symlink_to(source)
+        with self.assertRaises(OSError):
+            read_pinned(path, digest)
+        self.assertEqual(read_pinned(source, digest), {"scope": "synthetic"})
+
 
     def test_cli_checks_pins_and_prints_only_counts(self):
         args = [sys.executable, "-BS", "-m", "scripts.rehearse_kraken_opening_period",
