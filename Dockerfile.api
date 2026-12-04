@@ -28,6 +28,12 @@ RUN /opt/venv/bin/python -I -c "import psycopg2"
 
 # Copy application code
 COPY . .
+RUN test -r alembic.ini \
+    && test -r alembic/env.py \
+    && test -r alembic/versions/001_initial.py \
+    && test -r alembic/versions/add_education_mode.py \
+    && test -r alembic/versions/mobile_schema_merge.py \
+    && test -r scripts/prepare_mobile_schema.py
 
 # Create non-root user for security
 RUN useradd -m -u 1000 nija && chown -R nija:nija /app
