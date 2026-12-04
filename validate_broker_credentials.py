@@ -29,9 +29,8 @@ import socket
 import hashlib
 import hmac
 import base64
+import http.client
 import urllib.parse
-import urllib.request
-import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Tuple
@@ -782,12 +781,30 @@ def validate_credentials() -> dict:
 # 2. KRAKEN PLATFORM CONNECTION TEST
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _provider_json(
+    host: str,
+    path: str,
+    timeout: int,
+    *,
+    method: str = "GET",
+    body: bytes | None = None,
+    headers: dict[str, str] | None = None,
+) -> dict:
+    """Read a provider response over HTTPS without following redirects."""
+    connection = http.client.HTTPSConnection(host, timeout=timeout)
+    try:
+        connection.request(method, path, body=body, headers={"User-Agent": "NIJA-Validator/1.0", **(headers or {})})
+        with connection.getresponse() as response:
+            if not 200 <= response.status < 300:
+                raise ValueError("Provider request did not succeed")
+            return json.loads(response.read())
+    finally:
+        connection.close()
+
+
 def _kraken_public_request(endpoint: str, timeout: int = 10) -> dict:
     """Make a public (unauthenticated) Kraken API request."""
-    url = f"https://api.kraken.com/0/public/{endpoint}"
-    req = urllib.request.Request(url, headers={"User-Agent": "NIJA-Validator/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode())
+    return _provider_json("api.kraken.com", f"/0/public/{endpoint}", timeout)
 
 def _kraken_private_request(
     endpoint: str,
@@ -817,7 +834,6 @@ def _kraken_private_request_with_nonce(
     """Sign and send while the caller holds the coordinated request lock."""
 
     url_path = f"/0/private/{endpoint}"
-    url = f"https://api.kraken.com{url_path}"
 
     nonce = str(allocated_nonce)
     post_data = {"nonce": nonce}
@@ -836,12 +852,9 @@ def _kraken_private_request_with_nonce(
         "API-Key": api_key,
         "API-Sign": signature,
         "Content-Type": "application/x-www-form-urlencoded",
-        "User-Agent": "NIJA-Validator/1.0",
     }
 
-    req = urllib.request.Request(url, data=encoded, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode())
+    return _provider_json("api.kraken.com", url_path, timeout, method="POST", body=encoded, headers=headers)
 
 def test_kraken_platform() -> bool:
     """
@@ -1026,14 +1039,11 @@ def test_coinbase() -> bool:
     # ── Raw HTTPS fallback (no SDK) ───────────────────────────────────────────
     step("Raw HTTPS connectivity check to Coinbase API…")
     try:
-        url = "https://api.coinbase.com/v2/time"
-        req = urllib.request.Request(url, headers={"User-Agent": "NIJA-Validator/1.0"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode())
-            epoch = data.get("data", {}).get("epoch", "?")
-            ok(f"Coinbase API reachable (server epoch: {epoch})")
-            info("SDK not installed — cannot verify credentials without coinbase-advanced-py")
-            return False
+        data = _provider_json("api.coinbase.com", "/v2/time", 10)
+        epoch = data.get("data", {}).get("epoch", "?")
+        ok(f"Coinbase API reachable (server epoch: {epoch})")
+        info("SDK not installed — cannot verify credentials without coinbase-advanced-py")
+        return False
     except Exception:
         fail("Cannot reach Coinbase API")
         return False
