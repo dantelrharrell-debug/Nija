@@ -149,10 +149,11 @@ def _verify_receipt_set(
         if not _positive_number(now):
             return False
         if OWNER_RELEASE in trust.public_keys:
+            if not diagnostic_only:
+                return False
             expected["contract"] = OWNER_CONTRACT
-            if diagnostic_only:
-                expected["status"] = "diagnostic"
-            required_artifacts = {"protected_source"} if diagnostic_only else OWNER_ARTIFACTS
+            expected["status"] = "diagnostic"
+            required_artifacts = {"protected_source"}
             payload = _verified_payload(_receipt(receipts[OWNER_RELEASE]), trust.public_keys[OWNER_RELEASE], OWNER_FIELDS)
             if any(payload.get(key) != value for key, value in expected.items()):
                 return False

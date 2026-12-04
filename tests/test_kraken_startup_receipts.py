@@ -16,6 +16,7 @@ from bot import pretrade_independent_attestation as attestation
 from bot.kraken_operator_authorization import _canonical
 from bot.kraken_startup_receipts import (
     CONTRACT, StartupReceiptTrust, make_startup_receipt_verifier, register_signed_kraken_startup,
+    verify_owner_diagnostic_receipt,
 )
 from bot.pretrade_attestation_validation_v452 import REQUIRED, SOURCES, PROOF_BY_SOURCE
 
@@ -251,15 +252,31 @@ def owner_approval(fixture, monkeypatch):
     return trust, payload
 
 
-def test_one_owner_signature_with_all_artifacts_uses_existing_installer(fixture, owner_approval):
+def test_one_owner_signature_with_all_artifacts_cannot_use_existing_installer(fixture, owner_approval):
     trust, payload = owner_approval
     kind = startup.OWNER_RELEASE
     binding = replace(fixture.binding, receipts={kind: fixture.sign(kind, payload)})
     register_signed_kraken_startup(lambda **kwargs: binding, trust, clock=lambda: fixture.now)
     assert startup.install_from_canonical_startup(binding.manager, binding.strategy) == (
-        "diagnostic_collector_installed"
+        "authenticated_release_receipts_required"
     )
-    assert attestation.inspect_authenticated_attestations("platform:kraken")["authorizes_orders"] is False
+    assert attestation._COLLECTOR is None
+
+
+def test_owner_signature_is_limited_to_recovery_diagnostics(fixture, owner_approval):
+    trust, payload = owner_approval
+    diagnostic_payload = {
+        **payload,
+        "status": "diagnostic",
+        "artifacts": {"protected_source": payload["artifacts"]["protected_source"]},
+    }
+    receipt = fixture.sign(startup.OWNER_RELEASE, diagnostic_payload)
+    receipts = {startup.OWNER_RELEASE: receipt}
+
+    assert verify_owner_diagnostic_receipt(receipts, trust, clock=lambda: fixture.now) is True
+    assert make_startup_receipt_verifier(trust, clock=lambda: fixture.now)(replace(
+        fixture.binding, receipts=receipts,
+    )) is False
 
 
 @pytest.mark.parametrize("change", [
