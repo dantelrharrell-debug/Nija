@@ -30,8 +30,9 @@ if config.config_file_name is not None:
 # Set target metadata for autogenerate support
 target_metadata = Base.metadata
 
-# Override sqlalchemy.url with environment variable
-config.set_main_option('sqlalchemy.url', get_database_url())
+# Escape ConfigParser interpolation, not the database URL itself.
+# ConfigParser restores each doubled percent before Alembic uses the URL.
+config.set_main_option('sqlalchemy.url', get_database_url().replace('%', '%%'))
 
 
 def run_migrations_offline() -> None:

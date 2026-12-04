@@ -265,7 +265,7 @@ postgresql://<credentials>@host:port/database
 
 **Solution:**
 1. Check CORS settings in `mobile_backend_server.py`
-2. Ensure `eventlet` worker is used (not threaded)
+2. Use one Gunicorn `gthread` worker with four threads and verify that Engine.IO can import `simple_websocket`.
 3. Verify firewall allows WebSocket connections
 
 ### Issue: IAP verification fails

@@ -112,7 +112,7 @@ python mobile_backend_server.py
 
 # Production mode
 export FLASK_ENV=production
-gunicorn mobile_backend_server:app -b 0.0.0.0:5000 -w 4 --worker-class eventlet
+gunicorn mobile_backend_server:app --bind 0.0.0.0:5000 --workers 1 --worker-class gthread --threads 4 --timeout 120
 ```
 
 The server will start on `http://localhost:5000` with:
