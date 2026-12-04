@@ -132,15 +132,17 @@ jobs:
         severity-cutoff: high
         cache-db: false
 
-    # Operational failures and HIGH/CRITICAL findings are both hard errors.
-    - name: Validate Grype scan output
-      if: always() && steps.grype-scan.outputs.sarif != ''
+    # This verifies the evidence independently of the scanner's own exit gate.
+    - name: Validate and bind both scanner reports
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
       env:
         GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
+        SCAN_DOCKERFILE: ${{ matrix.dockerfile }}
       run: |
         set -euo pipefail
-        test -n "$GRYPE_SARIF" && test -s "$GRYPE_SARIF"
-        python -m json.tool "$GRYPE_SARIF" > /dev/null
+        python3 -I -S scripts/verify_container_scan_reports.py \
+          container-scan-target.txt "trivy-results-${SCAN_DOCKERFILE}.sarif" "$GRYPE_SARIF" \
+          > container-scan-evidence.json
 
     - name: Upload Grype scan results
       uses: github/codeql-action/upload-sarif@v3
@@ -228,6 +230,7 @@ jobs:
         name: container-scan-${{ matrix.dockerfile }}
         path: |
           container-scan-target.txt
+          container-scan-evidence.json
           trading-pip-install-artifacts.json
           trivy-results-${{ matrix.dockerfile }}.sarif
           ${{ steps.grype-scan.outputs.sarif }}
