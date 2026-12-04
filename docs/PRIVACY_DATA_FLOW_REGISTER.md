@@ -2,6 +2,8 @@
 
 **Review date:** November 26, 2026 (America/Los_Angeles).
 
+**Targeted Render privacy update:** December 4, 2026.
+
 **Source baseline:** `2864e8f997a618d69f61b266d3b6b80ba34b2330`.
 
 **Status:** Source inventory and evidence-gap register; production verification remains open.
@@ -41,33 +43,15 @@ IDs, account-specific export links, credentials, support attachments or raw logs
 An email address hash, contact identifier or pseudonymous client ID can still be
 linkable data; do not treat hashing alone as anonymization.
 
-## Render inquiry: recorded scope and remaining questions
+## Render inquiry: updated assurances and remaining questions
 
-**Provider statement, November 20, 2026 Pacific:** Render support stated that the
-four newly named providers were not receiving data from NIJA's services at that
-time. It described Anthropic and TypeSafe AI as intended for AI features that
-were not yet released. The support threads were subsequently closed on
-November 24 Pacific. The evidence source is private provider correspondence;
-its contents and account identifiers are not reproduced here.
+**Provider statements — November 20 and December 3, 2026 Pacific.** Render reaffirmed that Anthropic, Grafana Labs, Temporal Technologies and TypeSafe AI were not receiving NIJA service data as of December 3. Upcoming Anthropic and TypeSafe AI features will be fully opt-in; feature purposes and data categories will be described at announcement. Render accepts objections after November 20.
 
-This is dated assurance about service data. It does not establish future
-activation rules, mandatory opt-in, a disable control, no-training terms,
-prompt/output retention, or the treatment of account, usage and support data.
-It is not an independent test of NIJA's application controls. Preserve those
-distinctions in public-facing descriptions and vendor decisions.
+These resolve current non-receipt, future AI opt-in and operational availability of late objections at the provider-statement level only. They do not establish independent runtime certification.
 
-The public [Render subprocessor list](https://render.com/security) identifies
-Anthropic and TypeSafe AI for AI/machine learning, Grafana Labs for observability,
-and Temporal for workflow orchestration. Entity country is not a full processing
-location map. Listing a vendor does not prove it received NIJA data.
+The public [subprocessor list](https://render.com/security) identifies AI, observability and workflow orchestration purposes. Entity country does not establish processing location. The public [DPA](https://render.com/dpa), sections 4.2–4.5, describes written objections within ten days, alternatives or discontinuation of affected services, and comparable subprocessor obligations. Section 9 distinguishes account and usage data. The applicable NIJA agreement version, deadline reconciliation and duration of late-objection acceptance remain unverified.
 
-The indexed [Render DPA](https://render.com/dpa), marked December 19, 2024,
-distinguishes customer data from Render account/usage data and describes a
-ten-day new-subprocessor objection process. The private notice's stated deadline
-needs reconciliation with the applicable agreement version and receipt time.
-Neither a closed ticket nor a request for clarification proves an objection was
-accepted, waived or extended. Record the provider's written clarification and
-the owner's resulting decision before marking that issue resolved.
+Outstanding: account, usage and support data scope; provider-specific payloads, locations, onward transfers, access and encryption; training, evaluation, human review and secondary use; retention and deletion; activation permissions and disable controls. Do not authorize optional AI processing or expanded access before owner-approved review. Preserve private correspondence separately; no private links or identifiers in this repository.
 
 ## A. Data routes and purposes
 
@@ -184,7 +168,7 @@ permission to pay, cancel, activate hibernation, change retention or delete data
 
 | Priority / gap | Proposed accountable owner | Evidence required to close |
 |---|---|---|
-| **High — Render assurance and future use** | NIJA owner with Render privacy/support | Applicable agreement/notice versions; written reconciliation of notice/deadline; definition of service versus account/usage/support data; feature triggers/defaults; payload categories; training/use, retention and deletion terms; available disable/objection route. Record decision separately from ticket state. |
+| **High — Render contractual and technical assurance** | NIJA owner with Render privacy/support | Applicable DPA, objection remedies and duration, account/support data scope, retention, training restrictions, locations and activation/disable controls. December 3 opt-in and late-objection assurances resolved at provider-statement level. |
 | **High — Deletion scope and access revocation** | NIJA engineering; NIJA owner approves retention decisions | Exact deployed coordinator/schema and gateways; synthetic lifecycle tests proving issued-token rejection and preventing device re-registration after account removal; explicit covered/outside-coverage stores; authenticated workflows for uncovered stores; stable cross-store identity mapping and partial-failure handling. A partial-cleanup error does not confirm access revocation. Source disclosure corrections alone are not full erasure or a revocation repair. |
 | **High — Secrets, access and support evidence** | NIJA engineering and account administrators | MFA/role and production-environment review, credential scope/custody, auth-token/TOTP storage protections, sanitized logs/support samples, and access evidence for backup exports. Record findings without secrets. |
 | **High — JustCall preservation** | NIJA owner with provider support | Provider inventory/export scope, actual secured export, record/field reconciliation, restoration/readability, exact preservation/deletion conditions and deadline. An offer or conditional plan does not close this row. |
@@ -211,6 +195,13 @@ Targeted acceptance gates (reuse existing A16 and conversion-attribution work, i
 - [ ] Review any required jurisdiction-specific consent language, record retention, and actual publication date. Require owner approval, exact deployed readback and evidence before marking certified. Do not publish or change live settings under this review.
 
 Official references: [Google EU User Consent Policy](https://www.google.com/about/company/user-consent-policy/), [Consent Mode setup](https://developers.google.com/tag-platform/security/guides/consent), [Basic versus Advanced Consent Mode](https://developers.google.com/tag-platform/security/concepts/consent-mode), and [Google partner-site data use](https://policies.google.com/technologies/partner-sites). Preserve account-specific evidence privately; no private correspondence, account IDs, customer data or raw logs in the repository.
+
+### Render optional AI activation gates
+
+- [ ] Verify training and secondary-use restrictions, retention, deletion, locations and onward transfers.
+- [ ] Verify affirmative opt-in, administrator permissions and disable controls.
+- [ ] Verify sensitive credentials, trading records and financial data cannot enter unauthorized AI routes.
+- [ ] Obtain explicit owner approval before activation.
 
 ## Evidence acceptance and update procedure
 
@@ -244,7 +235,7 @@ tracked on [the follow-up PR](https://github.com/dantelrharrell-debug/Nija/pull/
 | A4–A5 | NIJA owner and engineering. Member vault, provider keys and broker/ledger records remain outside the deletion coordinator. Map identity and confirm obligations before separate cleanup. |
 | A7–A10 | NIJA owner and vendors. Website/lead, CRM, consent and outreach records remain outside the coordinator. JustCall confirmed one JustCall contact and 25 SalesDialer contacts. The vendor initially offered a backend export, then suggested an API workaround before resuming escalation if needed. No verified export or existing report was located. File readability, actual row counts and usable opt-out evidence remain unverified. |
 | A11–A13 | Billing and education owners. Payment, dispute, entitlement and course-progress stores remain outside the coordinator. Preserve valid entitlements pending owner-approved lifecycle rules. |
-| A14–A17 | NIJA owner, engineering and providers. Support mail, backups, analytics and logs remain outside the coordinator. IONOS acknowledged an investigation-only escalation to its Email Back-Office and requested preservation. Affected intervals, recovered or unrecoverable mail, and successful restore evidence remain outstanding. The Render privacy follow-up appears as sent in the existing private thread. No substantive reply was verified. |
+| A14–A17 | NIJA owner, engineering and providers. Support mail, backups, analytics and logs remain outside the coordinator. IONOS acknowledged an investigation-only escalation to its Email Back-Office and requested preservation. Affected intervals, recovered or unrecoverable mail, and successful restore evidence remain outstanding. Render's December 3 Pacific response reaffirmed non-receipt of NIJA service data, confirmed affirmative AI opt-in and acceptance of late objections. Contractual terms, account/support data handling, retention, training restrictions and runtime verification remain open. |
 
 ### Retention proposals for owner approval
 
