@@ -232,6 +232,51 @@ jobs:
           trivy-results-${{ matrix.dockerfile }}.sarif
           ${{ steps.grype-scan.outputs.sarif }}
 
+    - name: Scan installed Linux wheels with pinned GuardDog
+      id: exact-linux-guarddog
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' && matrix.dockerfile == 'Dockerfile' }}
+      env:
+        NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
+      run: |
+        set -euo pipefail
+        umask 077
+        python3 -B -m unittest discover -s tests -p 'test_stage_exact_guarddog_wheels.py'
+        workdir=$(mktemp -d)
+        trap 'rm -rf "$workdir"' EXIT
+        evidence=exact-linux-guarddog-evidence
+        mkdir "$evidence"
+        cp trading-pip-install-artifacts.json "$evidence/"
+        commit=$(git rev-parse HEAD)
+        image_digest=$(sed -n 's/^build_manifest_digest=//p' container-scan-target.txt)
+        python3 -I -S scripts/stage_exact_guarddog_wheels.py \
+          trading-pip-install-artifacts.json "$commit" "$image_digest" "$workdir/wheels"
+        python3 -m venv "$workdir/tool"
+        "$workdir/tool/bin/python" -I -m pip install 'guarddog==3.2.0'
+        exit_status=0
+        shopt -s nullglob
+        wheels=("$workdir"/wheels/*.whl)
+        test "${#wheels[@]}" -eq 3
+        for wheel in "${wheels[@]}"; do
+          stem="$(basename "$wheel" .whl)"
+          status=0
+          # Supplemental archive-source evidence; keep manifest verification unchanged.
+          timeout --kill-after=15s 180s "$workdir/tool/bin/guarddog" pypi scan "$wheel" \
+            --output-format json --exit-non-zero-on-finding \
+            > "$evidence/$stem.json" 2> "$evidence/$stem.stderr" || status=$?
+          printf '%s %s\n' "$stem" "$status" >> "$evidence/scanner-exits.txt"
+          if [[ "$status" -ne 0 ]] || ! python3 -I -m json.tool "$evidence/$stem.json" >/dev/null; then
+            exit_status=1
+          fi
+        done
+        exit "$exit_status"
+
+    - name: Retain exact Linux wheel scan evidence
+      if: ${{ always() && steps.exact-linux-guarddog.outcome != 'skipped' && matrix.dockerfile == 'Dockerfile' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: exact-linux-guarddog-evidence
+        path: exact-linux-guarddog-evidence/
+
   python-package-scan:
     env:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
