@@ -203,7 +203,7 @@ def _validate_coinbase() -> dict:
 
     CDP Cloud API Key format:
       - Key:    "organizations/{org_id}/apiKeys/{key_id}"
-      - Secret: EC private key in PEM format (-----BEGIN EC PRIVATE KEY-----)
+      - Secret: PEM-encoded EC private key supplied by Coinbase.
     """
     result = {
         "broker": "Coinbase",
@@ -241,10 +241,8 @@ def _validate_coinbase() -> dict:
                 "CDP keys look like: organizations/{org_id}/apiKeys/{key_id}"
             )
 
-        # Check for PEM-formatted secret (CDP format)
-        if "BEGIN EC PRIVATE KEY" in secret or "BEGIN PRIVATE KEY" in secret:
-            pass  # Valid PEM format
-        elif len(secret) < 30:
+        # The header identifies the expected format. Authentication validates the key.
+        if len(secret) < 30 and not re.search(r"BEGIN (?:EC )?PRIVATE KEY", secret):
             result["warnings"].append(
                 f"COINBASE_API_SECRET looks short ({len(secret)} chars); "
                 "CDP secrets are EC private keys in PEM format"
