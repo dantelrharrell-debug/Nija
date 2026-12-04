@@ -36,6 +36,24 @@ def test_clean_complete_report_passes(tmp_path, requirements):
     assert checker.check_report(report(tmp_path, data), 0, requirements) == 0
 
 
+@pytest.mark.parametrize("updates,status,expected", [
+    ({}, 0, 0),
+    ({"errors": {"scanner": "private detail"}}, 0, 2),
+    ({"issues": 1}, 0, 1),
+    ({"package": "another.whl"}, 0, 2),
+    ({"results": {}}, 0, 2),
+    ({"risks": [{"private": "private detail"}]}, 0, 2),
+    ({}, 124, 124),
+])
+def test_exact_wheel_report_preserves_failures(tmp_path, capsys, updates, status, expected):
+    wheel = tmp_path / "example-1.2.3-py3-none-any.whl"
+    data = {"package": str(wheel), "issues": 0, "errors": {},
+            "results": {"capability-filesystem-read": []}, "risks": []}
+    data.update(updates)
+    assert checker.check_wheel_report(report(tmp_path, data), status, wheel) == expected
+    assert "private detail" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("status", [1, 2, 42, 124, 137, 183])
 def test_scanner_exit_is_preserved(tmp_path, requirements, status):
     path = report(tmp_path, [row(), row("other", "4.0")])

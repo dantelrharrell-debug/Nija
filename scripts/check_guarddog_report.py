@@ -46,15 +46,52 @@ def required_packages(path: Path) -> dict[str, str]:
     return expected
 
 
+def _read_report(path: Path):
+    if path.stat().st_size > 16 * 1024 * 1024:
+        raise ValueError("oversized_report")
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+
+
+def _summary(result: dict) -> tuple[int, int, list[str]]:
+    count, failures = result.get("issues"), result.get("errors")
+    rules, risks = result.get("results"), result.get("risks", [])
+    if (type(count) is not int or count < 0 or not isinstance(failures, dict)
+            or not isinstance(rules, dict) or not isinstance(risks, list)
+            or any(not RULE.fullmatch(key) for key in rules)
+            or any(value is not None and type(value) not in (str, list, dict)
+                   for value in rules.values())):
+        raise ValueError("invalid_package_summary")
+    active = sorted(key for key, value in rules.items() if value)
+    if not count and (active or risks):
+        raise ValueError("inconsistent_package_summary")
+    return count, len(failures), active
+
+
+def check_wheel_report(path: Path, scanner_status: int, wheel: Path) -> int:
+    """Require a result for the selected wheel and deny analyzer errors."""
+    if type(scanner_status) is not int or not 0 <= scanner_status <= 255:
+        return 2
+    try:
+        data = _read_report(path)
+        if (not isinstance(data, dict) or data.get("package") != str(wheel)
+                or not data.get("results") or "risks" not in data):
+            raise ValueError("invalid_wheel_report")
+        issues, errors, active = _summary(data)
+    except (OSError, ValueError, TypeError, RecursionError):
+        print("GuardDog: missing or invalid exact-wheel result; scan denied.")
+        return scanner_status or 2
+    print(f"GuardDog wheel findings={issues} error_entries={errors} "
+          f"scanner_exit={scanner_status} rules={','.join(active)}")
+    return scanner_status or (1 if issues else 2 if errors else 0)
+
+
 def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
     """Deny missing/wrong packages, findings, scanner errors and malformed data."""
     try:
         if type(scanner_status) is not int or not 0 <= scanner_status <= 255:
             raise ValueError("invalid_status")
         expected = required_packages(requirements)
-        if path.stat().st_size > 16 * 1024 * 1024:
-            raise ValueError("oversized_report")
-        rows = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+        rows = _read_report(path)
         if not isinstance(rows, list) or not rows:
             raise ValueError("missing_package_results")
         issues = errors = 0
@@ -72,22 +109,11 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
             if (not isinstance(result, dict)
                     or result.get("package_version") != expected[name]):
                 raise ValueError("invalid_package_result")
-            count, failures = result.get("issues"), result.get("errors")
-            rules, risks = result.get("results"), result.get("risks", [])
-            if (type(count) is not int or count < 0 or not isinstance(failures, dict)
-                    or not isinstance(rules, dict) or not isinstance(risks, list)
-                    or any(not isinstance(key, str) or not RULE.fullmatch(key) for key in rules)
-                    or any(value is not None and type(value) not in (str, list, dict)
-                           for value in rules.values())):
-                raise ValueError("invalid_package_summary")
-            active = sorted(key for key, value in rules.items() if value)
-            # Never let an inconsistent zero count conceal actual rule findings.
-            if not count and (active or risks):
-                raise ValueError("inconsistent_package_summary")
+            count, failures, active = _summary(result)
             issues += count
-            errors += len(failures)
+            errors += failures
             if count or failures:
-                summaries.append((name, count, len(failures), active))
+                summaries.append((name, count, failures, active))
         if observed != set(expected):
             raise ValueError("incomplete_package_coverage")
     except (OSError, ValueError, TypeError, RecursionError):
@@ -104,6 +130,8 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 5 and sys.argv[1] == "--wheel" and sys.argv[3].isdigit():
+        raise SystemExit(check_wheel_report(Path(sys.argv[2]), int(sys.argv[3]), Path(sys.argv[4])))
     if len(sys.argv) != 4 or not sys.argv[2].isdigit():
         print("GuardDog: report path, scanner status and requirements required; scan denied.")
         raise SystemExit(2)

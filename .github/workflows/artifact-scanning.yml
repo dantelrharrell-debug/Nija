@@ -275,7 +275,8 @@ jobs:
             --output-format json --exit-non-zero-on-finding \
             > "$evidence/$stem.json" 2> "$evidence/$stem.stderr" || status=$?
           printf '%s %s\n' "$stem" "$status" >> "$evidence/scanner-exits.txt"
-          if [[ "$status" -ne 0 ]] || ! "$SCAN_PYTHON" -I -m json.tool "$evidence/$stem.json" >/dev/null; then
+          if ! "$SCAN_PYTHON" -I -S scripts/check_guarddog_report.py \
+            --wheel "$evidence/$stem.json" "$status" "$wheel"; then
             exit_status=1
           fi
         done
