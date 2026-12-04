@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any
 
@@ -588,7 +589,10 @@ def preseed_legacy_forward_aliases(*, dry_run: bool = True, max_rows: int = 5000
     }
 
 
-def record_lead(payload: dict[str, Any]) -> tuple[dict[str, str], str, bool]:
+def record_lead(
+    payload: dict[str, Any], *, transaction: sqlite3.Connection | None = None,
+) -> tuple[dict[str, str], str, bool]:
+    """Record a lead, optionally inside an initialized caller-owned transaction."""
     canonical = normalize_lead_payload(payload)
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     # Canonical submitted_at is the current time if the source omits it,
@@ -609,8 +613,13 @@ def record_lead(payload: dict[str, Any]) -> tuple[dict[str, str], str, bool]:
     event_key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
     received_at = _utcnow()
 
-    with _DB_LOCK, _connect() as connection:
-        _ensure_schema(connection)
+    connection_context = _connect() if transaction is None else nullcontext(transaction)
+    # A caller-owned write transaction already serializes on SQLite. Acquiring
+    # the legacy process lock here could deadlock against another SQLite writer.
+    lock = _DB_LOCK if transaction is None else nullcontext()
+    with lock, connection_context as connection:
+        if transaction is None:
+            _ensure_schema(connection)
         cursor = connection.execute(
             """
             INSERT OR IGNORE INTO website_leads (
@@ -649,7 +658,8 @@ def record_lead(payload: dict[str, Any]) -> tuple[dict[str, str], str, bool]:
             )
             if any(prior.get(field) != canonical.get(field) for field in immutable_fields):
                 raise ValueError("Conflicting data for existing upstream submission ID")
-        connection.commit()
+        if transaction is None:
+            connection.commit()
     return canonical, event_key, duplicate
 
 
