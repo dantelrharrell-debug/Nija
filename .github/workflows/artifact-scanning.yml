@@ -138,11 +138,14 @@ jobs:
       env:
         GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
         SCAN_DOCKERFILE: ${{ matrix.dockerfile }}
+        EXPECTED_SCAN_IMAGE: ${{ steps.scan-target.outputs.id }}
       run: |
         set -euo pipefail
         python3 -I -S scripts/verify_container_scan_reports.py \
           container-scan-target.txt "trivy-results-${SCAN_DOCKERFILE}.sarif" "$GRYPE_SARIF" \
-          > container-scan-evidence.json
+          "$GITHUB_SHA" "$SCAN_DOCKERFILE" "$EXPECTED_SCAN_IMAGE" \
+          > "$RUNNER_TEMP/nija-container-scan-evidence.json"
+        mv "$RUNNER_TEMP/nija-container-scan-evidence.json" container-scan-evidence.json
 
     - name: Upload Grype scan results
       uses: github/codeql-action/upload-sarif@v3

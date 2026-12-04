@@ -7,6 +7,7 @@ import sys
 
 DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
 COMMIT = re.compile(r"[a-f0-9]{40}")
+DOCKERFILES = {"Dockerfile", "Dockerfile.api", "Dockerfile.dashboard", "Dockerfile.gateway"}
 REPORT_LIMIT = 16 * 1024 * 1024
 
 
@@ -36,12 +37,26 @@ def _load(path, tool):
     return run, hashlib.sha256(raw).hexdigest()
 
 
-def verify(target_path, trivy_path, grype_path):
+def verify(
+    target_path: Path | str, trivy_path: Path | str, grype_path: Path | str,
+    expected_commit: str, expected_dockerfile: str, expected_image: str,
+) -> dict:
+    """Bind scanner results to the current workflow checkout and matrix build."""
     target = _unique(line.split("=", 1) for line in Path(target_path).read_text().splitlines())
     image = target["local_image_id"]
-    known = {image, target["build_config_digest"], target["build_manifest_digest"]}
-    if not COMMIT.fullmatch(target["commit"]) or any(not DIGEST.fullmatch(value) for value in known):
-        raise ValueError("invalid target identity")
+    config = target["build_config_digest"]
+    manifest = target["build_manifest_digest"]
+    known = {image, config, manifest}
+    if (
+        not COMMIT.fullmatch(expected_commit)
+        or expected_dockerfile not in DOCKERFILES
+        or target["commit"] != expected_commit
+        or target["dockerfile"] != expected_dockerfile
+        or image != expected_image
+        or any(not DIGEST.fullmatch(value) for value in known)
+        or {"config": config, "export_target": manifest}.get(target["local_image_id_kind"]) != image
+    ):
+        raise ValueError("invalid or mismatched target identity")
 
     trivy, trivy_sha = _load(trivy_path, "trivy")
     grype, grype_sha = _load(grype_path, "grype")
@@ -58,7 +73,10 @@ def verify(target_path, trivy_path, grype_path):
             raise ValueError("Grype finding is not bound to target image")
 
     return {
-        "commit": target["commit"],
+        "commit": expected_commit,
+        "dockerfile": expected_dockerfile,
+        "build_config_digest": config,
+        "build_manifest_digest": manifest,
         "image_id": image,
         "trivy": {"sha256": trivy_sha, "findings": len(trivy["results"])},
         "grype": {
@@ -69,9 +87,10 @@ def verify(target_path, trivy_path, grype_path):
     }
 
 
-def main(args):
+def main(args: list[str]) -> int:
+    """Write a receipt only when all evidence matches the declared workflow inputs."""
     try:
-        if len(args) != 3 or not all(args):
+        if len(args) != 6 or not all(args):
             raise ValueError("both scanner reports are required")
         print(json.dumps(verify(*args), indent=2, sort_keys=True))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
