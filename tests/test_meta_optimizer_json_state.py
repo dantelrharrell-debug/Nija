@@ -76,7 +76,9 @@ print(json.dumps(sorted(row.total_trades for row in model.parameter_performance.
                     cwd=tmp, capture_output=True, text=True, check=True, timeout=15,
                     env={"PATH": os.defpath, "PYTHONPATH": os.pathsep.join(paths), "PYTHONHASHSEED": seed,
                          "NIJA_DEFER_RUNTIME_SITE_HOOKS": "1", "LIVE_TRADING": "false",
-                         "NIJA_RUNTIME_EXECUTION_AUTHORITY": "0", "NIJA_RUNTIME_TRADING_STATE": "OFF"},
+                         "NIJA_RUNTIME_EXECUTION_AUTHORITY": "0", "NIJA_RUNTIME_TRADING_STATE": "OFF",
+                         # unsigned fixture: explicit migration mode (the loaders default to protected)
+                         "NIJA_STATE_INTEGRITY_MODE": "standard"},
                 )
                 self.assertEqual(json.loads(result.stdout), expected)
 

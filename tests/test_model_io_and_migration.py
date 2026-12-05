@@ -39,6 +39,7 @@ def env(monkeypatch, tmp_path):
               snap.ANCHOR_ENV, snap.CONTEXT_ENV, *snap._PRODUCTION_ENVS):
         monkeypatch.delenv(n, raising=False)
     snap.reset_process_state_for_tests()
+    monkeypatch.setenv(snap.MODE_ENV, "standard")  # explicit migration mode; tests opt in to protected
     (tmp_path / "anchors").mkdir()
     monkeypatch.setattr(smio, "__doc__", smio.__doc__)
     yield tmp_path
@@ -52,35 +53,91 @@ def protect(monkeypatch, tmp_path, ctx=CTX):
     monkeypatch.setenv(snap.ANCHOR_ENV, str(tmp_path / "anchors"))
 
 
-def _fitted():
+def _fitted(n_features=5, trees=12, depth=3, seed=1):
     from sklearn.ensemble import GradientBoostingClassifier
     from sklearn.preprocessing import StandardScaler
 
-    X = np.random.RandomState(1).rand(120, 5)
-    y = (X[:, 0] + X[:, 1] > 1).astype(int)
+    rs = np.random.RandomState(seed)
+    X = rs.rand(200, n_features) * 10
+    y = (X[:, 0] + X[:, 1] > 10).astype(int)
     sc = StandardScaler().fit(X)
-    m = GradientBoostingClassifier(n_estimators=8, random_state=0).fit(sc.transform(X), y)
-    return {"model": m, "scaler": sc, "accuracy": 0.9, "training_samples": 120}, X
+    m = GradientBoostingClassifier(n_estimators=trees, max_depth=depth, random_state=0).fit(sc.transform(X), y)
+    return {"model": m, "scaler": sc, "accuracy": 0.9, "training_samples": 200}, X
 
 
-def test_real_model_roundtrip_in_protected_mode(monkeypatch, tmp_path):
+def _payload(**overrides):
+    data, _ = _fitted()
+    doc = json.loads(smio._freeze(data))
+    doc.update(overrides)
+    return json.dumps(doc).encode()
+
+
+def _write(tmp_path, payload, ctx=CTX):
+    p = str(tmp_path / "m.json")
+    snap.write_state(p, smio.PURPOSE, smio.SCHEMA, ctx, payload, smio.MAX_BYTES)
+    return p
+
+
+def test_frozen_model_matches_scikit_learn_exactly(monkeypatch, tmp_path):
     protect(monkeypatch, tmp_path)
     data, X = _fitted()
     p = str(tmp_path / "m.pkl")
     smio.save_model(data, p)
     assert open(p, "rb").read().startswith(snap.MAGIC)
     back = smio.load_model(p)
-    assert np.allclose(data["model"].predict_proba(data["scaler"].transform(X)),
-                       back["model"].predict_proba(back["scaler"].transform(X)))
+    rs = np.random.RandomState(9)
+    probes = [rs.rand(400, 5) * 12 - 1, X, np.round(X, 0)]  # includes values sitting on split thresholds
+    for Z in probes:
+        a = data["model"].predict_proba(data["scaler"].transform(Z))
+        b = back["model"].predict_proba(back["scaler"].transform(Z))
+        assert np.allclose(a, b, rtol=0, atol=1e-12)
+        assert (data["model"].predict(data["scaler"].transform(Z)) == back["model"].predict(back["scaler"].transform(Z))).all()
+    assert back["accuracy"] == 0.9 and back["training_samples"] == 200
+    assert type(back["model"]).__module__ == "bot.safe_model_io"  # no scikit-learn object is ever rebuilt
 
 
-def test_hostile_pickle_never_executes_even_when_authenticated(monkeypatch, tmp_path):
+def test_split_threshold_boundaries_match_scikit_learn_float32_semantics(monkeypatch, tmp_path):
+    protect(monkeypatch, tmp_path)
+    data, X = _fitted(n_features=4, trees=20, depth=4, seed=3)
+    p = str(tmp_path / "m.pkl")
+    smio.save_model(data, p)
+    back = smio.load_model(p)["model"]
+    base = np.random.RandomState(4).normal(size=4)
+    probes = []
+    for row in data["model"].estimators_:
+        t = row[0].tree_
+        for node in range(t.node_count):
+            if t.children_left[node] != -1:
+                for value in (t.threshold[node], np.nextafter(t.threshold[node], np.inf), np.nextafter(t.threshold[node], -np.inf),
+                              float(np.float32(t.threshold[node]))):
+                    x = base.copy()
+                    x[t.feature[node]] = value
+                    probes.append(x)
+    probes = np.array(probes)
+    assert len(probes) > 100
+    assert np.allclose(data["model"].decision_function(probes), back.decision_function(probes), rtol=0, atol=1e-12)
+
+
+def test_module_has_no_deserialiser_or_sklearn_import_on_the_load_path():
+    import ast
+
+    tree = ast.parse(open(smio.__file__, encoding="utf-8").read())
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            imported.add((node.module or "").split(".")[0])
+    assert imported <= {"__future__", "json", "math", "typing", "numpy", "bot"}, imported
+    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    assert not names & {"pickle", "joblib", "marshal", "Unpickler", "find_class", "eval", "exec", "load_pickle", "dill"}
+
+
+def test_hostile_pickle_even_inside_a_valid_envelope_is_never_executed(monkeypatch, tmp_path):
     protect(monkeypatch, tmp_path)
     marker = str(tmp_path / "pwned")
-    p = str(tmp_path / "m.pkl")
-    # Attacker holding the key writes an authenticated envelope around a hostile pickle.
-    snap.write_state(p, smio.PURPOSE, smio.SCHEMA, CTX, smio.MAGIC + pickle.dumps(_Evil(marker), protocol=4), smio.MAX_BYTES)
-    with pytest.raises(smio.ModelIntegrityError, match="forbidden_class"):
+    p = _write(tmp_path, pickle.dumps(_Evil(marker), protocol=4))
+    with pytest.raises(smio.ModelIntegrityError, match="legacy_or_unknown_format"):
         smio.load_model(p)
     assert not os.path.exists(marker)
 
@@ -101,6 +158,36 @@ def test_legacy_joblib_file_is_never_unpickled_in_any_mode(monkeypatch, tmp_path
     assert not os.path.exists(marker)
 
 
+@pytest.mark.parametrize("mutate,expected", [
+    (lambda d: d.update(format="other"), "malformed_model"),
+    (lambda d: d.update(extra=1), "malformed_model"),
+    (lambda d: d.update(n_features=10**9), "malformed_model"),
+    (lambda d: d.update(learning_rate="0.1"), "malformed_model"),
+    (lambda d: d["trees"][0].update(left=[1, 0] + d["trees"][0]["left"][2:]), "malformed_model"),   # back-edge (cycle)
+    (lambda d: d["trees"][0].update(feature=[99] * len(d["trees"][0]["feature"])), "malformed_model"),
+    (lambda d: d["trees"][0].update(value=d["trees"][0]["value"][:-1]), "malformed_model"),
+    (lambda d: d["trees"][0].update(left=[-1] + d["trees"][0]["left"][1:]), "malformed_model"),
+    (lambda d: d["scaler"].update(scale=[0.0] * len(d["scaler"]["scale"])), "malformed_model"),
+    (lambda d: d.update(trees=[]), "malformed_model"),
+    (lambda d: d["trees"][0].update(threshold=[True] + d["trees"][0]["threshold"][1:]), "malformed_model"),
+])
+def test_authenticated_but_malformed_model_is_refused_without_hanging(monkeypatch, tmp_path, mutate, expected):
+    protect(monkeypatch, tmp_path)
+    data, _ = _fitted()
+    doc = json.loads(smio._freeze(data))
+    mutate(doc)
+    p = _write(tmp_path, json.dumps(doc).encode())
+    with pytest.raises(smio.ModelIntegrityError, match=expected):
+        smio.load_model(p)
+
+
+@pytest.mark.parametrize("raw", [b'{"format":"x","format":"y"}', b'{"a": NaN}', b'{"a": Infinity}', b"[]", b"\xff\xfe", b"{" * 100000])
+def test_non_strict_json_model_payloads_are_refused(monkeypatch, tmp_path, raw):
+    protect(monkeypatch, tmp_path)
+    with pytest.raises(smio.ModelIntegrityError):
+        smio.load_model(_write(tmp_path, raw))
+
+
 def test_model_replay_tamper_wrong_key_and_cross_account(monkeypatch, tmp_path):
     protect(monkeypatch, tmp_path)
     data, _ = _fitted()
@@ -113,7 +200,7 @@ def test_model_replay_tamper_wrong_key_and_cross_account(monkeypatch, tmp_path):
         smio.load_model(p)
     smio.save_model(data, p)
     blob = open(p, "rb").read()
-    open(p, "wb").write(blob[:-1] + bytes([blob[-1] ^ 1]))
+    open(p, "wb").write(blob[:-3] + b"0.5"[: 3] if blob[-3:] != b"0.5" else blob[:-3] + b"0.6")
     with pytest.raises(smio.ModelIntegrityError):
         smio.load_model(p)
     smio.save_model(data, p)
@@ -138,18 +225,45 @@ def test_protected_mode_without_key_context_or_anchor_will_not_save(monkeypatch,
     assert [n for n in os.listdir(tmp_path) if n != "anchors"] == []
 
 
-def test_non_allowlisted_model_type_is_not_persisted(tmp_path):
-    with pytest.raises(smio.ModelIntegrityError):  # _Evil stands in for e.g. an XGBoost estimator
-        smio.save_model({"model": _Evil(str(tmp_path / "x"))}, str(tmp_path / "m.pkl"))
+def test_xgboost_and_other_estimators_are_not_supported(tmp_path):
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.preprocessing import StandardScaler
+
+    FakeXGB = type("XGBClassifier", (), {"__module__": "xgboost.sklearn"})
+    with pytest.raises(smio.ModelIntegrityError, match="xgboost_not_supported_until_independently_certified"):
+        smio.save_model({"model": FakeXGB(), "scaler": StandardScaler()}, str(tmp_path / "m.pkl"))
+    rf = RandomForestClassifier(n_estimators=3).fit(np.random.rand(30, 3), np.arange(30) % 2)
+    with pytest.raises(smio.ModelIntegrityError, match="unsupported_model_type"):
+        smio.save_model({"model": rf, "scaler": StandardScaler()}, str(tmp_path / "m.pkl"))
     assert os.listdir(tmp_path) == ["anchors"]
 
 
-def test_filter_refuses_hostile_file_and_has_no_joblib():
+def test_unfaithful_frozen_copy_is_never_persisted(monkeypatch, tmp_path):
+    data, _ = _fitted()
+    real = smio.FrozenGradientBoosting.decision_function
+    monkeypatch.setattr(smio.FrozenGradientBoosting, "decision_function", lambda self, X: real(self, X) + 1e-6)
+    with pytest.raises(smio.ModelIntegrityError, match="frozen_model_does_not_match_original"):
+        smio.save_model(data, str(tmp_path / "m.pkl"))
+    assert os.listdir(tmp_path) == ["anchors"]
+
+
+def test_filter_roundtrip_uses_frozen_model_and_has_no_joblib(monkeypatch, tmp_path):
     import bot.ai_trade_quality_filter as f
 
     text = open(f.__file__, encoding="utf-8").read()
     for needle in ("joblib", "import pickle", "pickle.load"):
         assert needle not in text
+    protect(monkeypatch, tmp_path)
+    data, X = _fitted()
+    path = tmp_path / "models" / "trade_quality_filter.pkl"
+    a = f.AITradeQualityFilter(model_path=str(path))
+    a.model, a.scaler, a.is_trained, a.model_accuracy = data["model"], data["scaler"], True, 0.9
+    a.save_model()
+    assert path.read_bytes().startswith(snap.MAGIC)
+    b = f.AITradeQualityFilter(model_path=str(path))
+    assert b.is_trained is True
+    Z = X[:20]
+    assert np.allclose(a.model.predict_proba(a.scaler.transform(Z)), b.model.predict_proba(b.scaler.transform(Z)), atol=1e-12)
 
 
 def test_filter_does_not_load_hostile_legacy_file(tmp_path):
@@ -256,3 +370,38 @@ def test_resign_after_rotation_and_anchor_bootstrap(monkeypatch, tmp_path):
     assert kid2 != kid1
     monkeypatch.delenv(snap.PREV_KEY_ENV)
     assert MetaLearningOptimizer().load_state(str(d / "meta_optimizer.json")) is True
+
+
+def test_unseal_exports_verified_plain_json_for_rollback_and_never_overwrites(monkeypatch, tmp_path):
+    protect(monkeypatch, tmp_path)
+    d = tmp_path / "state"
+    d.mkdir()
+    m = MetaLearningOptimizer()
+    m.best_performance_score = 0.7
+    m.save_state(str(d / "meta_optimizer.json"))
+    LiveRLFeedbackLoop(2).save_state(str(d / "live_rl.json"))
+    before = (d / "meta_optimizer.json").read_bytes()
+    lines = []
+    assert _tool().run(str(d), False, False, False, CTX, lines.append, unseal=True) == 0
+    assert not (d / "meta_optimizer.json.unsealed").exists()  # dry run writes nothing
+    assert _tool().run(str(d), True, True, False, CTX, lines.append, unseal=True) == 0
+    plain = (d / "meta_optimizer.json.unsealed").read_bytes()
+    assert not plain.startswith(snap.MAGIC) and json.loads(plain)["best_performance_score"] == 0.7
+    assert (d / "meta_optimizer.json").read_bytes() == before
+    assert oct((d / "meta_optimizer.json.unsealed").stat().st_mode & 0o777) == "0o600"
+    # the exported file is what the pre-authentication (standard mode) loader reads
+    monkeypatch.setenv(snap.MODE_ENV, "standard")
+    monkeypatch.delenv(snap.KEY_ENV)
+    monkeypatch.delenv(snap.ANCHOR_ENV)  # the old loaders know nothing of anchors (rolled-back code)
+    snap.reset_process_state_for_tests()
+    o = MetaLearningOptimizer()
+    assert o.load_state(str(d / "meta_optimizer.json.unsealed")) and o.best_performance_score == 0.7
+    monkeypatch.setenv(snap.KEY_ENV, K1)
+    monkeypatch.setenv(snap.MODE_ENV, "protected")
+    monkeypatch.setenv(snap.ANCHOR_ENV, str(tmp_path / "anchors"))
+    assert _tool().run(str(d), True, True, False, CTX, lines.append, unseal=True) == 1  # refuses to overwrite
+    # tampered sealed file: nothing is exported
+    (d / "meta_optimizer.json.unsealed").unlink()
+    (d / "meta_optimizer.json").write_bytes(before.replace(b"0.7", b"9.9"))
+    assert _tool().run(str(d), True, True, False, CTX, lambda *_: None, unseal=True) == 1
+    assert not (d / "meta_optimizer.json.unsealed").exists()

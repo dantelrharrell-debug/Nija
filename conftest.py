@@ -16,6 +16,11 @@ import os
 
 import pytest
 
+# Test processes only: the learning-state loaders default to the fail-closed protected mode, so the
+# pre-existing JSON-state unit tests (unsigned fixtures) opt in to the explicit migration mode here.
+# Production never reads this file; tests of the protected default clear the variable themselves.
+os.environ.setdefault("NIJA_STATE_INTEGRITY_MODE", "standard")
+
 _TARGET = (
     "bot/tests/test_runtime_startup_handoff_v87.py::"
     "RuntimeStartupHandoffV87Tests::"

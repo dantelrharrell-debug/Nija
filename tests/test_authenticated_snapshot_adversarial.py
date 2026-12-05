@@ -37,6 +37,7 @@ def env(monkeypatch, tmp_path):
     anchors.mkdir()
     global ANCHORS
     ANCHORS = str(anchors)
+    monkeypatch.setenv(snap.MODE_ENV, "standard")  # explicit migration mode; individual tests opt in to protected
     yield
     logging.disable(logging.NOTSET)
 
@@ -339,18 +340,22 @@ def test_same_sequence_different_content_refused(monkeypatch, tmp_path):
     assert reason(p) == "replay"
 
 
+def _anchor_logs():
+    return sorted(e.path for e in os.scandir(ANCHORS) if e.name.endswith(".log"))
+
+
 def test_anchor_deletion_state_deletion_and_anchor_tamper(monkeypatch, tmp_path):
     protect(monkeypatch)
     p = tmp_path / "m.json"
     opt(0.1).save_state(str(p))
-    anchor = [e.path for e in os.scandir(ANCHORS) if e.name.endswith(".anchor")][0]
-    saved = open(anchor, "rb").read()
-    os.unlink(anchor)
+    (log,) = _anchor_logs()
+    saved = open(log, "rb").read()
+    os.unlink(log)
     snap.reset_process_state_for_tests()
     assert reason(p) == "anchor_missing"  # rollback via anchor deletion is refused, not silently reset
-    open(anchor, "wb").write(saved.replace(b'"seq":1', b'"seq":0'))
+    open(log, "wb").write(saved.replace(b'"seq":1', b'"seq":0'))
     assert reason(p) == "anchor_invalid"
-    open(anchor, "wb").write(saved)
+    open(log, "wb").write(saved)
     os.unlink(p)
     assert reason(p) == "state_missing_after_commit"
 
@@ -433,7 +438,7 @@ def test_crash_after_replace_before_anchor_commit_recovers_and_stays_replay_safe
     opt(0.1).save_state(str(p))
     first = p.read_bytes()
     calls = {"n": 0}
-    real = snap._anchor_write
+    real = snap._anchor_append
 
     def crash_on_commit(*a, **k):
         calls["n"] += 1
@@ -441,10 +446,10 @@ def test_crash_after_replace_before_anchor_commit_recovers_and_stays_replay_safe
             raise OSError("simulated crash before commit")
         return real(*a, **k)
 
-    monkeypatch.setattr(snap, "_anchor_write", crash_on_commit)
+    monkeypatch.setattr(snap, "_anchor_append", crash_on_commit)
     with pytest.raises(OSError):
         opt(0.2).save_state(str(p))
-    monkeypatch.setattr(snap, "_anchor_write", real)
+    monkeypatch.setattr(snap, "_anchor_append", real)
     snap.reset_process_state_for_tests()
     assert score_of(p) == 0.2  # new snapshot is loadable and completes the interrupted commit
     p.write_bytes(first)
@@ -600,4 +605,173 @@ def test_file_contents_and_directory_are_fsynced(monkeypatch, tmp_path):
     real = os.fsync
     monkeypatch.setattr(os, "fsync", lambda fd: (calls.append(fd), real(fd))[1])
     snap.write_state(str(tmp_path / "s.json"), "meta_optimizer", 1, ACCT_A, b"{}", 100)
-    assert len(calls) >= 6  # snapshot + directory, and each anchor write + directory (pending, commit)
+    assert len(calls) >= 5  # snapshot+dir, anchor create (file+dir) and commit append
+
+
+# ------------------------------------------------------------------ production cannot be disabled by missing configuration
+@pytest.mark.parametrize("value", [None, "", "  ", "lenient", "off", "false", "0", "Standardd"])
+def test_unset_empty_or_unrecognised_mode_is_protected(monkeypatch, tmp_path, value):
+    if value is None:
+        monkeypatch.delenv(snap.MODE_ENV)
+    else:
+        monkeypatch.setenv(snap.MODE_ENV, value)
+    assert snap.is_protected()
+    p = tmp_path / "m.json"
+    with pytest.raises(snap.SnapshotError):
+        opt().save_state(str(p))  # no key/anchor/context configured: nothing is written
+    assert not p.exists()
+    assert MetaLearningOptimizer().load_state(str(p)) is False
+
+
+@pytest.mark.parametrize("name,value", [("NIJA_ENV", "production"), ("APP_ENV", "prod"), ("ENVIRONMENT", "Production"),
+                                        ("RENDER", "true"), ("LIVE_CAPITAL_VERIFIED", "true")])
+def test_explicit_standard_is_ignored_on_any_production_signal(monkeypatch, name, value):
+    monkeypatch.setenv(snap.MODE_ENV, "standard")
+    assert not snap.is_protected()
+    monkeypatch.setenv(name, value)
+    assert snap.is_protected()
+
+
+def test_removing_environment_variables_can_only_tighten(monkeypatch, tmp_path):
+    protect(monkeypatch)
+    p = tmp_path / "m.json"
+    opt(0.5).save_state(str(p))
+    assert score_of(p) == 0.5
+    for name in (snap.KEY_ENV, snap.ANCHOR_ENV, snap.CONTEXT_ENV):
+        monkeypatch.delenv(name)
+        assert refused(p)  # each removal makes loading refuse; none makes it accept unsigned state
+        monkeypatch.undo()
+        protect(monkeypatch)
+    plain = tmp_path / "plain.json"
+    snap.reset_process_state_for_tests()  # attacker/unsigned file produced by another process
+    monkeypatch.setenv(snap.MODE_ENV, "standard")
+    monkeypatch.delenv(snap.KEY_ENV)
+    monkeypatch.delenv(snap.ANCHOR_ENV)
+    opt(0.9).save_state(str(plain))  # an unsigned file exists (e.g. attacker-written)
+    protect(monkeypatch)
+    monkeypatch.delenv(snap.MODE_ENV)
+    assert snap.is_protected()  # deleting the mode variable keeps (not relaxes) protection
+    assert refused(plain)
+
+
+# ------------------------------------------------------------------ anchor cannot be rolled back by this code
+def test_anchor_is_only_ever_opened_append_only_and_never_removed(monkeypatch, tmp_path):
+    protect(monkeypatch)
+    p = tmp_path / "m.json"
+    flags_seen, removed = [], []
+    real_open = os.open
+    monkeypatch.setattr(os, "open", lambda path, flags, *a, **k: (flags_seen.append((str(path), flags)) if str(path).startswith(ANCHORS) and os.path.isfile(str(path)) or str(path).endswith(".log") else None, real_open(path, flags, *a, **k))[1])
+    for name in ("unlink", "remove", "rename", "truncate", "ftruncate", "rmdir"):
+        monkeypatch.setattr(os, name, lambda *a, _n=name, **k: removed.append(_n), raising=False)
+    real_replace = os.replace
+    monkeypatch.setattr(os, "replace", lambda src, dst: (removed.append("replace:" + str(dst))
+                                                         if str(dst).startswith(ANCHORS) else None, real_replace(src, dst))[1])
+    for i in range(5):
+        opt(i).save_state(str(p))
+        assert score_of(p) == i
+    logs = [(path, fl) for path, fl in flags_seen if path.endswith(".log")]
+    assert logs
+    for path, fl in logs:
+        if fl & (os.O_WRONLY | os.O_RDWR):
+            assert fl & os.O_APPEND and not fl & os.O_TRUNC, (path, fl)
+    assert not [r for r in removed if not r.startswith("replace:") or ANCHORS in r] or all(r.startswith("replace:") and ANCHORS not in r for r in removed)
+
+
+def test_truncating_the_anchor_alone_is_detected(monkeypatch, tmp_path):
+    protect(monkeypatch)
+    p = tmp_path / "m.json"
+    opt(0.1).save_state(str(p))
+    opt(0.2).save_state(str(p))
+    (log,) = _anchor_logs()
+    lines = open(log, "rb").read().splitlines(keepends=True)
+    assert len(lines) == 4  # pending/commit x2
+    snap.reset_process_state_for_tests()
+    open(log, "wb").write(b"".join(lines[:2]))  # roll the anchor back to the first save
+    assert reason(p) == "anchor_mismatch"  # the snapshot on disk is ahead of what the anchor allows
+    open(log, "wb").write(b"".join(lines[:1]))
+    assert reason(p) == "anchor_mismatch"
+
+
+def test_anchor_chain_mac_and_regression_tampering_fail_closed(monkeypatch, tmp_path):
+    protect(monkeypatch)
+    p = tmp_path / "m.json"
+    for i in range(3):
+        opt(i).save_state(str(p))
+    (log,) = _anchor_logs()
+    good = open(log, "rb").read()
+    lines = good.splitlines(keepends=True)
+    for bad in (b"".join(lines[:2] + lines[3:]),           # a record removed from the middle: chain breaks
+                b"".join(lines[:-1] + [lines[-1].replace(b'"seq":3', b'"seq":2')]),  # MAC breaks
+                b"".join(lines[:1] + lines[:1] + lines[1:])):  # duplicated record: index/chain breaks
+        open(log, "wb").write(bad)
+        snap.reset_process_state_for_tests()
+        assert reason(p) == "anchor_invalid"
+    open(log, "wb").write(good)
+    snap.reset_process_state_for_tests()
+    assert score_of(p) == 2
+
+
+def test_properly_signed_regressing_record_cannot_lower_the_floor(monkeypatch, tmp_path):
+    protect(monkeypatch)
+    p = tmp_path / "m.json"
+    opt(0.1).save_state(str(p))
+    opt(0.2).save_state(str(p))
+    _, accepted = snap._keys()
+    cur = snap._keys()[0]
+    st = snap._anchor_load(ANCHORS, "meta_optimizer", ACCT_A, accepted, cur[0])
+    assert st.seq == 2
+    # A buggy/compromised writer holding the key appends a validly MAC'd commit for seq 1.
+    snap._anchor_append(ANCHORS, "meta_optimizer", ACCT_A, cur, st, "commit", 1, "0" * 64)
+    snap.reset_process_state_for_tests()
+    assert reason(p) == "anchor_invalid"  # fail closed; the sequence floor never goes down
+
+
+def test_anchor_generations_roll_over_and_keep_replay_protection(monkeypatch, tmp_path):
+    protect(monkeypatch)
+    monkeypatch.setattr(snap, "_ANCHOR_MAX_BYTES", 1200)
+    p = tmp_path / "m.json"
+    saved = []
+    for i in range(12):
+        opt(i).save_state(str(p))
+        saved.append(p.read_bytes())
+    assert len(_anchor_logs()) > 1
+    snap.reset_process_state_for_tests()
+    assert score_of(p) == 11
+    p.write_bytes(saved[3])
+    assert reason(p) == "replay"
+
+
+def test_key_rotation_checkpoint_lets_the_previous_key_be_retired(monkeypatch, tmp_path):
+    protect(monkeypatch, key=K1)
+    p = tmp_path / "m.json"
+    opt(0.3).save_state(str(p))
+    rotate_to(monkeypatch, K2, K1)
+    assert score_of(p) == 0.3  # re-seal + anchor checkpoint under K2
+    protect(monkeypatch, key=K2)  # previous key retired
+    snap.reset_process_state_for_tests()
+    assert score_of(p) == 0.3
+    opt(0.4).save_state(str(p))
+    assert score_of(p) == 0.4
+
+
+def test_os_append_only_attribute_blocks_truncation_when_available(monkeypatch, tmp_path):
+    import shutil as sh
+    import subprocess
+
+    if sh.which("chattr") is None:
+        pytest.skip("chattr not available")
+    protect(monkeypatch)
+    p = tmp_path / "m.json"
+    opt(0.1).save_state(str(p))
+    (log,) = _anchor_logs()
+    if subprocess.run(["chattr", "+a", log], capture_output=True).returncode != 0:
+        pytest.skip("filesystem/privileges do not support chattr +a")
+    try:
+        opt(0.2).save_state(str(p))  # appending still works for the bot
+        assert score_of(p) == 0.2
+        with pytest.raises(OSError):
+            open(log, "wb")  # truncation / rewrite is denied by the OS
+        with pytest.raises(OSError):
+            os.unlink(log)
+    finally:
+        subprocess.run(["chattr", "-a", log], capture_output=True)

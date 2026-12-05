@@ -10,7 +10,9 @@ For each snapshot the payload is first validated by the same strict loader the b
 unsigned file is copied to ``<name>.unsigned.bak`` (0600) and replaced atomically by an
 authenticated envelope. ``--resign`` re-issues an already authenticated snapshot under the current
 key (key rotation) and initialises a missing replay anchor. Symlinks are refused. Legacy ``*.pkl``
-files are only reported: never opened, unpickled, converted or deleted.
+files are only reported: never opened, unpickled, converted or deleted. ``--unseal`` verifies each
+authenticated snapshot and writes its payload to ``<name>.unsealed`` (never overwriting; the
+authenticated file is untouched) so an operator can roll back to the pre-authentication loaders.
 """
 
 from __future__ import annotations
@@ -99,7 +101,37 @@ def _migrate(purpose: str, path: str, context: str, apply: bool, resign: bool, o
     return 0
 
 
-def run(state_dir: str, apply: bool, confirmed: bool, resign: bool, context: str = "", out=print) -> int:
+def _unseal(purpose: str, path: str, context: str, apply: bool, out) -> int:
+    """Rollback aid: verify an authenticated snapshot and export its payload as plain strict JSON."""
+    pur, schema, limit = _spec(purpose)
+    raw = snap._read_bounded(path, limit + 4096)
+    if not raw.startswith(snap.MAGIC):
+        out(f"{purpose}: not an authenticated snapshot; nothing to export")
+        return 0
+    strategies = _header_strategies(raw) if purpose == "live_rl" else 0
+    inst = _instance(purpose, strategies, context)
+    target = path + ".unsealed"
+    if os.path.lexists(target):
+        out(f"{purpose}: REFUSED {os.path.basename(target)} already exists (never overwritten)")
+        return 1
+    payload = snap.read_state(path, pur, schema, inst._state_context(), limit).payload
+    if not inst.load_state_bytes(payload):
+        out(f"{purpose}: REFUSED verified payload failed the strict loader")
+        return 1
+    if not apply:
+        out(f"{purpose}: verified; would export plain JSON to {os.path.basename(target)} (dry run)")
+        return 0
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+    out(f"{purpose}: exported verified payload to {os.path.basename(target)}; the authenticated file is untouched")
+    return 0
+
+
+def run(state_dir: str, apply: bool, confirmed: bool, resign: bool, context: str = "", out=print,
+        unseal: bool = False) -> int:
     context = context or snap.default_context()
     if apply and not confirmed:
         out("REFUSED: --apply requires --confirm-reviewed (you must have reviewed the snapshots)")
@@ -132,7 +164,8 @@ def run(state_dir: str, apply: bool, confirmed: bool, resign: bool, context: str
             failures += 1
             continue
         try:
-            failures += _migrate(purpose, path, context, apply, resign, out)
+            failures += (_unseal(purpose, path, context, apply, out) if unseal
+                         else _migrate(purpose, path, context, apply, resign, out))
         except (snap.SnapshotError, ValueError, OSError, AttributeError) as exc:
             out(f"{purpose}: REFUSED {type(exc).__name__}: {exc}")
             failures += 1
@@ -146,8 +179,10 @@ def main(argv=None) -> int:
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--confirm-reviewed", action="store_true")
     parser.add_argument("--resign", action="store_true")
+    parser.add_argument("--unseal", action="store_true",
+                        help="rollback aid: export verified payloads as plain JSON next to the sealed files")
     args = parser.parse_args(argv)
-    return run(args.state_dir, args.apply, args.confirm_reviewed, args.resign, args.context)
+    return run(args.state_dir, args.apply, args.confirm_reviewed, args.resign, args.context, unseal=args.unseal)
 
 
 if __name__ == "__main__":

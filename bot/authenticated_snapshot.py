@@ -13,15 +13,19 @@ number, key id and content are all authenticated together.
 and returns the verified payload bytes; callers parse those same bytes and never reopen the
 path, so a file swapped after verification cannot be loaded.
 
-Replay protection is durable when NIJA_STATE_ANCHOR_DIR is set: a MAC-protected anchor records
-the last committed (seq, sha256) plus one pending write, written before the snapshot is replaced
-and committed afterwards, so a crash at any point leaves a loadable, non-replayable state.
-Protected mode REQUIRES the anchor directory; keep it on storage the state writer cannot roll back.
+Replay protection is durable when NIJA_STATE_ANCHOR_DIR is set: an append-only, hash-chained,
+MAC-protected log records a pending entry before the snapshot is replaced and a commit afterwards,
+so a crash at any point leaves a loadable, non-replayable state. This code only opens the log with
+O_APPEND. Protected mode REQUIRES the anchor directory; provision it so the bot can append but not
+truncate or delete (append-only attribute / separate owner): that OS control, not this code, is what
+stops someone who can rewrite both the snapshot and the anchor directory.
 
-Modes (NIJA_STATE_INTEGRITY_MODE): ``protected`` (also forced when NIJA_ENV/APP_ENV/ENVIRONMENT is
-production, and for any unrecognised value) fails closed on a missing/malformed/short key, missing anchor, unsigned or legacy state.
-``standard`` is the migration mode: unsigned legacy JSON is read with a warning and, if no key is
-configured, written unsigned exactly as before.  Legacy pickle files are never opened here.
+Mode (NIJA_STATE_INTEGRITY_MODE): protected is the default. ``standard`` (migration only) must be
+selected explicitly and is ignored on any production signal; an unset, empty or unrecognised value is
+protected, so deleting environment variables can only tighten the mode. Protected fails closed on a
+missing/short/malformed key, missing anchor or context, and unsigned or legacy state. In standard
+mode unsigned legacy JSON is read with a warning and, with no key configured, written unsigned
+exactly as before. Legacy pickle files are never opened here.
 """
 
 from __future__ import annotations
@@ -65,7 +69,6 @@ _ANCHOR_DOMAIN = b"NIJA-ANCHOR-v1\0"
 _CONTEXT_RE = re.compile(r"\A[A-Za-z0-9_.:@=/|-]{1,128}\Z")
 _PURPOSE_RE = re.compile(r"\A[a-z0-9_]{1,64}\Z")
 _HEADER_FIELDS = {"v", "purpose", "schema", "context", "seq", "kid", "size", "sha256", "mac"}
-_ANCHOR_FIELDS = {"v", "purpose", "context", "seq", "sha256", "pending_seq", "pending_sha256", "kid", "mac"}
 
 _LOCK = threading.RLock()
 _HIGH_WATER: dict[tuple[str, str], int] = {}
@@ -89,12 +92,24 @@ class Loaded:
 
 
 # ----------------------------------------------------------------------------- configuration
-def is_protected() -> bool:
-    """Protected in production, when requested, and for any unrecognised value (fail closed)."""
+def _production_signal() -> bool:
     for name in _PRODUCTION_ENVS:
         if os.environ.get(name, "").strip().lower() in ("production", "prod"):
             return True
-    return os.environ.get(MODE_ENV, "").strip().lower() not in ("", "standard")
+    return (os.environ.get("RENDER", "").strip().lower() == "true"
+            or os.environ.get("LIVE_CAPITAL_VERIFIED", "").strip().lower() in ("1", "true", "yes", "on"))
+
+
+def is_protected() -> bool:
+    """Protected unless standard is EXPLICITLY selected, and never standard on a production signal.
+
+    A missing or empty NIJA_STATE_INTEGRITY_MODE, an unrecognised value, or any production signal
+    (NIJA_ENV/APP_ENV/ENVIRONMENT=production, RENDER=true, LIVE_CAPITAL_VERIFIED=true) yields
+    protected. Removing environment variables therefore can only tighten the mode, never relax it.
+    """
+    if _production_signal():
+        return True
+    return os.environ.get(MODE_ENV, "").strip().lower() != "standard"
 
 
 def default_context() -> str:
@@ -297,41 +312,169 @@ def _exclusive(anchor_dir: Optional[str]) -> Iterator[None]:
 
 
 # ----------------------------------------------------------------------------- anchor
-def _anchor_file(anchor_dir: str, purpose: str, context: str) -> str:
-    name = hashlib.sha256(f"{purpose}\0{context}".encode()).hexdigest()[:32]
-    return os.path.join(anchor_dir, name + ".anchor")
+# The anchor is an APPEND-ONLY, hash-chained, MAC'd log per (purpose, context): <id>.<gen>.log.
+# This module only ever opens it with O_APPEND (never truncates, rewrites or deletes), so the
+# state-writing code path cannot lower the recorded sequence. Rolling it back needs filesystem
+# write access to the anchor directory; provision it with an append-only attribute or a separate
+# owner so the bot process can append but not truncate/delete (see the handoff). Software alone
+# cannot stop an actor who can both replace the snapshot and rewrite the anchor directory.
+_ANCHOR_MAX_BYTES = 1024 * 1024  # ~1,500 saves per generation; rollover files need the OS append-only attribute applied
+_REC_FIELDS = {"v", "purpose", "context", "gen", "n", "kind", "seq", "sha256", "pseq", "psha", "prev", "kid", "mac"}
 
 
-def _anchor_read(anchor_dir: str, purpose: str, context: str, accepted: dict[str, bytes]) -> Optional[dict]:
-    path = _anchor_file(anchor_dir, purpose, context)
-    try:
-        raw = _read_bounded(path, _MAX_HEADER)
-    except FileNotFoundError:
+@dataclass
+class _Anchor:
+    gen: int = 0
+    n: int = 0
+    last_mac: str = ""
+    seq: int = 0  # last committed sequence
+    sha: str = ""
+    pseq: int = 0  # pending (written before the snapshot is replaced), 0 = none
+    psha: str = ""
+    mixed_kids: bool = False
+    size: int = 0
+
+
+def _anchor_base(purpose: str, context: str) -> str:
+    return hashlib.sha256(f"{purpose}\0{context}".encode()).hexdigest()[:32]
+
+
+def _anchor_path(anchor_dir: str, base: str, gen: int) -> str:
+    return os.path.join(anchor_dir, f"{base}.{gen}.log")
+
+
+def _anchor_generations(anchor_dir: str, base: str) -> list[int]:
+    gens = []
+    prefix = base + "."
+    for name in os.listdir(anchor_dir):
+        if name.startswith(prefix) and name.endswith(".log"):
+            mid = name[len(prefix):-4]
+            if mid.isdigit() and len(mid) < 9:
+                gens.append(int(mid))
+    return sorted(gens)
+
+
+def _record_mac(key: bytes, rec: dict) -> str:
+    return _mac(key, _ANCHOR_DOMAIN, {k: v for k, v in rec.items() if k != "mac"})
+
+
+def _anchor_load(anchor_dir: str, purpose: str, context: str, accepted: dict[str, bytes],
+                 cur_kid: Optional[str]) -> Optional[_Anchor]:
+    base = _anchor_base(purpose, context)
+    gens = _anchor_generations(anchor_dir, base)
+    if not gens:
         return None
+    gen = gens[-1]
+    path = _anchor_path(anchor_dir, base, gen)
+    raw = _read_bounded(path, _ANCHOR_MAX_BYTES * 2)
+    lines = raw.split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    elif lines:
+        lines.pop()  # torn final append (crash mid-write): never acknowledged, ignore it
+    st = _Anchor(gen=gen, size=len(raw))
     try:
-        doc = _strict_json(raw)
-        if set(doc) != _ANCHOR_FIELDS or doc["v"] != 1:
-            raise ValueError("fields")
-        key = accepted[doc["kid"]]
-        body = {k: v for k, v in doc.items() if k != "mac"}
-        if not (isinstance(doc["mac"], str) and hmac.compare_digest(doc["mac"], _mac(key, _ANCHOR_DOMAIN, body))):
-            raise ValueError("mac")
-        if doc["purpose"] != purpose or doc["context"] != context:
-            raise ValueError("binding")
-        for name in ("seq", "pending_seq"):
-            if type(doc[name]) is not int or doc[name] < 0:
-                raise ValueError("seq")
+        if not lines:
+            raise ValueError("empty")
+        for index, line in enumerate(lines):
+            rec = _strict_json(line)
+            if set(rec) != _REC_FIELDS or rec["v"] != 1:
+                raise ValueError("fields")
+            key = accepted[rec["kid"]]
+            if not (isinstance(rec["mac"], str) and hmac.compare_digest(rec["mac"], _record_mac(key, rec))):
+                raise ValueError("mac")
+            if rec["purpose"] != purpose or rec["context"] != context or rec["gen"] != gen or rec["n"] != index:
+                raise ValueError("binding")
+            for name in ("seq", "pseq"):
+                if type(rec[name]) is not int or rec[name] < 0:
+                    raise ValueError("seq")
+            if index > 0 and rec["prev"] != st.last_mac:
+                raise ValueError("chain")
+            kind = rec["kind"]
+            if index == 0:
+                if gen == 0 and kind != "pending" and kind != "commit":
+                    raise ValueError("first")
+                if gen > 0 and kind != "checkpoint":
+                    raise ValueError("first")
+                if gen == 0 and rec["prev"] != "":
+                    raise ValueError("chain")
+            elif kind == "checkpoint":
+                raise ValueError("checkpoint")
+            if kind == "checkpoint":
+                st.seq, st.sha, st.pseq, st.psha = rec["seq"], rec["sha256"], rec["pseq"], rec["psha"]
+            elif kind == "pending":
+                if rec["seq"] <= st.seq:
+                    raise ValueError("pending_not_ahead")
+                st.pseq, st.psha = rec["seq"], rec["sha256"]
+            elif kind == "commit":
+                if rec["seq"] < st.seq:
+                    raise ValueError("regression")
+                st.seq, st.sha = rec["seq"], rec["sha256"]
+                if st.pseq <= st.seq:
+                    st.pseq, st.psha = 0, ""
+            else:
+                raise ValueError("kind")
+            if cur_kid is not None and rec["kid"] != cur_kid:
+                st.mixed_kids = True
+            st.n, st.last_mac = index + 1, rec["mac"]
     except (ValueError, KeyError, UnicodeDecodeError):
         raise SnapshotError("anchor_invalid", "replay anchor failed authentication")
-    return doc
+    return st
 
 
-def _anchor_write(anchor_dir: str, purpose: str, context: str, cur: tuple[str, bytes], seq: int, sha: str,
-                  pending_seq: int = 0, pending_sha: str = "") -> None:
-    body = {"v": 1, "purpose": purpose, "context": context, "seq": seq, "sha256": sha,
-            "pending_seq": pending_seq, "pending_sha256": pending_sha, "kid": cur[0]}
-    body["mac"] = _mac(cur[1], _ANCHOR_DOMAIN, {k: v for k, v in body.items()})
-    _atomic_write(_anchor_file(anchor_dir, purpose, context), _canon(body))
+def _append_line(path: str, line: bytes) -> bool:
+    """Append one record with O_APPEND only. Returns True when the file was created."""
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    created = not os.path.lexists(path)
+    fd = os.open(path, flags, 0o600)
+    try:
+        if os.write(fd, line) != len(line):
+            raise OSError("short anchor write")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return created
+
+
+def _anchor_append(anchor_dir: str, purpose: str, context: str, cur: tuple[str, bytes],
+                   st: Optional[_Anchor], kind: str, seq: int, sha: str) -> _Anchor:
+    """Append a record, starting a new generation (signed checkpoint) when needed."""
+    base = _anchor_base(purpose, context)
+    st = st or _Anchor()
+    new = _Anchor(**st.__dict__)
+
+    def build(gen: int, n: int, prev: str, rkind: str, rseq: int, rsha: str, pseq: int, psha: str) -> tuple[bytes, str]:
+        rec = {"v": 1, "purpose": purpose, "context": context, "gen": gen, "n": n, "kind": rkind,
+               "seq": rseq, "sha256": rsha, "pseq": pseq, "psha": psha, "prev": prev, "kid": cur[0]}
+        rec["mac"] = _record_mac(cur[1], rec)
+        return _canon(rec) + b"\n", rec["mac"]
+
+    lines: list[bytes] = []
+    gen, n, prev = st.gen, st.n, st.last_mac
+    roll = st.n > 0 and (st.mixed_kids or st.size > _ANCHOR_MAX_BYTES)
+    if roll:
+        gen, n = st.gen + 1, 0
+        line, prev = build(gen, 0, st.last_mac, "checkpoint", st.seq, st.sha, st.pseq, st.psha)
+        lines.append(line)
+        n = 1
+    line, mac = build(gen, n, prev if (n > 0 or gen > 0) else "", kind, seq, sha, 0, "")
+    lines.append(line)
+    created = False
+    path = _anchor_path(anchor_dir, base, gen)
+    for item in lines:
+        created = _append_line(path, item) or created
+    if created:
+        _fsync_dir(anchor_dir)
+    new.gen, new.n, new.last_mac = gen, n + 1, mac
+    new.size = (0 if roll else st.size) + sum(len(x) for x in lines)
+    if kind == "pending":
+        new.pseq, new.psha = seq, sha
+    else:
+        new.seq, new.sha = seq, sha
+        if new.pseq <= new.seq:
+            new.pseq, new.psha = 0, ""
+    new.mixed_kids = False
+    return new
 
 
 # ----------------------------------------------------------------------------- envelope
@@ -385,17 +528,17 @@ def read_state(path: str, purpose: str, schema: int, context: str, max_bytes: in
     ident = (purpose, context)
 
     with _exclusive(anchor_dir):
-        anchor = _anchor_read(anchor_dir, purpose, context, accepted) if anchor_dir else None
+        anchor = _anchor_load(anchor_dir, purpose, context, accepted, cur[0] if cur else None) if anchor_dir else None
         try:
             raw = _read_bounded(path, max_bytes + _MAX_HEADER + len(MAGIC) + 1)
         except FileNotFoundError:
-            if anchor and anchor["seq"] > 0:
+            if anchor and anchor.seq > 0:
                 raise SnapshotError("state_missing_after_commit", "committed snapshot has been deleted")
             raise
         if not raw.startswith(MAGIC):
             if protected:
                 raise SnapshotError("unsigned_refused", "protected mode never accepts unsigned or legacy state")
-            if (anchor and anchor["seq"] > 0) or ident in _SEALED_SEEN:
+            if (anchor and anchor.seq > 0) or ident in _SEALED_SEEN:
                 raise SnapshotError("downgrade_refused", "this snapshot was previously sealed")
             if len(raw) > max_bytes:
                 raise SnapshotError("too_large")
@@ -405,21 +548,21 @@ def read_state(path: str, purpose: str, schema: int, context: str, max_bytes: in
             raise SnapshotError("key_required", "sealed snapshot but no key configured")
         payload, header = _parse_envelope(raw, purpose, schema, context, accepted, max_bytes)
         seq, sha = header["seq"], header["sha256"]
-        floor = max(_HIGH_WATER.get(ident, 0), anchor["seq"] if anchor else 0)
+        floor = max(_HIGH_WATER.get(ident, 0), anchor.seq if anchor else 0)
         if seq < floor:
             raise SnapshotError("replay", f"seq {seq} is older than committed {floor}")
         if anchor_dir is not None:
             if anchor is None:
                 if not allow_anchor_bootstrap:
                     raise SnapshotError("anchor_missing", "sealed state without a replay anchor; operator must initialise it")
-                _anchor_write(anchor_dir, purpose, context, cur, seq, sha)
-            elif seq == anchor["seq"]:
-                if sha != anchor["sha256"]:
+                _anchor_append(anchor_dir, purpose, context, cur, None, "commit", seq, sha)
+            elif seq == anchor.seq:
+                if sha != anchor.sha:
                     raise SnapshotError("replay", "same sequence, different content")
-                if anchor["kid"] != cur[0]:
-                    _anchor_write(anchor_dir, purpose, context, cur, seq, sha)
-            elif seq == anchor["pending_seq"] and sha == anchor["pending_sha256"]:
-                _anchor_write(anchor_dir, purpose, context, cur, seq, sha)  # finish an interrupted commit
+                if anchor.mixed_kids:  # records under a previous key: roll to a checkpoint under the current key
+                    _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)
+            elif seq == anchor.pseq and sha == anchor.psha:
+                _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)  # finish an interrupted commit
             else:
                 raise SnapshotError("anchor_mismatch", "sequence is ahead of anything this host committed")
         _HIGH_WATER[ident] = max(_HIGH_WATER.get(ident, 0), seq)
@@ -445,12 +588,12 @@ def write_state(path: str, purpose: str, schema: int, context: str, payload: byt
 
     with _exclusive(anchor_dir):
         if cur is None:
-            if (purpose, context) in _SEALED_SEEN:
+            if ident in _SEALED_SEEN:
                 raise SnapshotError("downgrade_refused", "refusing to write unsigned over sealed state")
             _atomic_write(path, payload)
             return 0
-        anchor = _anchor_read(anchor_dir, purpose, context, accepted) if anchor_dir else None
-        seq = max(_HIGH_WATER.get(ident, 0), anchor["seq"] if anchor else 0, anchor["pending_seq"] if anchor else 0)
+        anchor = _anchor_load(anchor_dir, purpose, context, accepted, cur[0]) if anchor_dir else None
+        seq = max(_HIGH_WATER.get(ident, 0), anchor.seq if anchor else 0, anchor.pseq if anchor else 0)
         with contextlib.suppress(FileNotFoundError, SnapshotError):  # an existing file only raises the floor
             existing = _read_bounded(path, max_bytes + _MAX_HEADER + len(MAGIC) + 1)
             if existing.startswith(MAGIC):
@@ -462,13 +605,11 @@ def write_state(path: str, purpose: str, schema: int, context: str, payload: byt
                   "kid": cur[0], "size": len(payload), "sha256": sha}
         header["mac"] = _mac(cur[1], _HEADER_DOMAIN, dict(header))
         blob = MAGIC + _canon(header) + b"\n" + payload
-        committed_seq = anchor["seq"] if anchor else 0
-        committed_sha = anchor["sha256"] if anchor else ""
         if anchor_dir is not None:
-            _anchor_write(anchor_dir, purpose, context, cur, committed_seq, committed_sha, seq, sha)
+            anchor = _anchor_append(anchor_dir, purpose, context, cur, anchor, "pending", seq, sha)
         _atomic_write(path, blob)
         if anchor_dir is not None:
-            _anchor_write(anchor_dir, purpose, context, cur, seq, sha)
+            _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)
         _HIGH_WATER[ident] = seq
         _SEALED_SEEN.add(ident)
         return seq
