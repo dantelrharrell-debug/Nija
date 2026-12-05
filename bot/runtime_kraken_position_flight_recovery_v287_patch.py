@@ -26,8 +26,10 @@ from __future__ import annotations
 import importlib
 import logging
 import os
+import sys
 import threading
 import time
+import traceback
 from functools import wraps
 from typing import Any
 
@@ -40,6 +42,10 @@ _LOCK = threading.RLock()
 _MONITOR_STOP = threading.Event()
 _MONITOR_THREAD: threading.Thread | None = None
 _MONITOR_RESTARTS = 0
+# Diagnostics only: retired workers that may still hold a paced read slot.
+_RETIRED_WORKERS: dict[int, dict[str, Any]] = {}
+_RETIRED_WORKER_LIMIT = 32
+_RETIRED_WORKER_REPORT_AFTER_S = 30.0
 
 
 def _float(value: Any, default: float = 0.0) -> float:
@@ -112,6 +118,67 @@ def _tag_current_flight(broker: Any) -> None:
             flight.setdefault("broker", broker)
 
 
+def _worker_stack(thread: Any, limit: int = 8) -> str:
+    """Return the worker's innermost frames as file:line:function only (no locals)."""
+    ident = getattr(thread, "ident", None)
+    if ident is None:
+        return "unavailable"
+    frame = sys._current_frames().get(ident)
+    if frame is None:
+        return "unavailable"
+    frames = traceback.extract_stack(frame)[-limit:]
+    return "<".join(
+        f"{os.path.basename(item.filename)}:{item.lineno}:{item.name}" for item in reversed(frames)
+    )
+
+
+def _track_retired_worker(thread: Any, broker_id: int, age: float) -> None:
+    if not callable(getattr(thread, "is_alive", None)) or not thread.is_alive():
+        return
+    with _LOCK:
+        if len(_RETIRED_WORKERS) >= _RETIRED_WORKER_LIMIT:
+            return
+        _RETIRED_WORKERS.setdefault(id(thread), {
+            "thread": thread,
+            "broker_id": broker_id,
+            "retired_at": time.monotonic(),
+            "age_at_retirement_s": age,
+            "reported_alive": False,
+        })
+
+
+def _report_retired_workers() -> None:
+    """Log once if a retired worker is still alive, and once when it exits."""
+    now = time.monotonic()
+    with _LOCK:
+        tracked = list(_RETIRED_WORKERS.items())
+    for key, entry in tracked:
+        thread = entry["thread"]
+        since = now - entry["retired_at"]
+        if not thread.is_alive():
+            with _LOCK:
+                _RETIRED_WORKERS.pop(key, None)
+            LOGGER.warning(
+                "KRAKEN_POSITION_V287_RETIRED_WORKER_EXITED marker=%s broker_id=%s since_retired_s=%.1f "
+                "worker_age_s=%.1f readiness_changed=false",
+                MARKER,
+                entry["broker_id"],
+                since,
+                entry["age_at_retirement_s"] + since,
+            )
+        elif not entry["reported_alive"] and since >= _RETIRED_WORKER_REPORT_AFTER_S:
+            entry["reported_alive"] = True
+            LOGGER.warning(
+                "KRAKEN_POSITION_V287_RETIRED_WORKER_STILL_ALIVE marker=%s broker_id=%s since_retired_s=%.1f "
+                "worker_age_s=%.1f stack=%s worker_cancelled=false readiness_changed=false",
+                MARKER,
+                entry["broker_id"],
+                since,
+                entry["age_at_retirement_s"] + since,
+                _worker_stack(thread),
+            )
+
+
 def _retire_stale_flights() -> int:
     """Remove only dead or demonstrably over-age unfinished v286 flights."""
     try:
@@ -123,7 +190,7 @@ def _retire_stale_flights() -> int:
     if auth_lock is None or not isinstance(flights, dict):
         return 0
 
-    retired: list[tuple[int, float, float, str]] = []
+    retired: list[tuple[int, float, float, str, Any]] = []
     now = time.monotonic()
     with auth_lock:
         for key, flight in tuple(flights.items()):
@@ -145,9 +212,9 @@ def _retire_stale_flights() -> int:
                 # finishing late no longer owns this account's evidence.
                 flight["retired"] = True
                 flights.pop(key, None)
-                retired.append((int(key), age, hard_age, reason))
+                retired.append((int(key), age, hard_age, reason, thread))
 
-    for key, age, hard_age, reason in retired:
+    for key, age, hard_age, reason, thread in retired:
         LOGGER.warning(
             "KRAKEN_POSITION_V287_STALE_FLIGHT_RETIRED marker=%s broker_id=%s age_s=%.1f hard_age_s=%.1f reason=%s old_worker_cancelled=false synthetic_success=false snapshot_freshness_unchanged=true safety_gates_bypassed=false",
             MARKER,
@@ -156,6 +223,15 @@ def _retire_stale_flights() -> int:
             hard_age,
             reason,
         )
+        if reason == "over_hard_age":
+            LOGGER.warning(
+                "KRAKEN_POSITION_V287_RETIRED_WORKER_STACK marker=%s broker_id=%s age_s=%.1f stack=%s",
+                MARKER,
+                key,
+                age,
+                _worker_stack(thread),
+            )
+            _track_retired_worker(thread, key, age)
     return len(retired)
 
 
@@ -223,6 +299,7 @@ def _monitor() -> None:
         try:
             _patch_authoritative_positions()
             _retire_stale_flights()
+            _report_retired_workers()
         except BaseException as exc:
             LOGGER.error(
                 "KRAKEN_POSITION_V287_MONITOR_ERROR marker=%s error=%s:%s fail_closed=true",
