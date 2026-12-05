@@ -331,3 +331,28 @@ def test_readiness_distinguishes_held_delivery_from_dead_or_stalled_worker(priva
     worker.is_alive.return_value = True
     app._worker_heartbeat -= service.WORKER_STALE_SECONDS + 1
     assert health() == (503, {"error": "outbox_unavailable"})
+
+
+@pytest.mark.parametrize("form,includes_kit", [
+    ("free_trader_assessment", True), ("founding_100_waitlist", False), ("pilot_application", False),
+])
+def test_transactional_receipt_only_fulfills_the_requested_assessment_kit(
+    private_service, monkeypatch, form, includes_kit,
+):
+    app, config, path = private_service
+    event = {**lead(), "form_name": form}
+    assert request(app, event, config["token"])[0] == 201
+    assert request(app, event, config["token"])[0] == 200
+    deliveries = []
+
+    def resend(request, **kwargs):
+        deliveries.append(json.loads(request.data))
+        return mocked_response({"id": "receipt-fixture"})
+
+    monkeypatch.setattr(service.NO_REDIRECT, "open", resend)
+    assert app.dispatch_receipt()
+    assert not app.dispatch_receipt()
+    assert len(deliveries) == 1
+    url = "https://nijaaitrading.com/static/NIJA_Starter_Kit.pdf"
+    assert (url in deliveries[0]["text"]) is includes_kit
+    assert rows(path, "private_lead_dispatch")[0]["mail_state"] == "accepted"

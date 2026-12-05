@@ -34,6 +34,7 @@ MAX_BODY = 16384
 CLAIM_SECONDS = 90
 WORKER_STALE_SECONDS = 60
 RESEND_URL = "https://api.resend.com/emails"
+STARTER_KIT_URL = "https://nijaaitrading.com/static/NIJA_Starter_Kit.pdf"
 NO_REDIRECT = urllib.request.build_opener(intake._NoLeadForwardRedirect())
 
 
@@ -176,10 +177,13 @@ class PrivateLeadService:
         return _json_response(start, "200 OK" if result["duplicate"] else "201 Created", result)
 
     def _send_receipt(self, row):
+        message = "NIJA AI Trading received your website request. This email confirms receipt."
+        if row["form_name"] == "free_trader_assessment":
+            message += "\n\nDownload the free NIJA Starter Kit: " + STARTER_KIT_URL
         body = json.dumps({
             "from": self.sender, "to": [row["email"]],
             "subject": "We received your NIJA request",
-            "text": "NIJA AI Trading received your website request. This email confirms receipt.",
+            "text": message,
             "tags": [{"name": "nija_source_event", "value": row["source_id"]}],
         }).encode()
         request = urllib.request.Request(RESEND_URL, data=body, method="POST", headers={
@@ -215,7 +219,7 @@ class PrivateLeadService:
                    WHERE mail_state='sending' AND claim_until<=?""", (now,),
             )
             row = conn.execute(
-                """SELECT d.*, l.email FROM private_lead_dispatch d JOIN website_leads l USING(event_key)
+                """SELECT d.*, l.email, l.form_name FROM private_lead_dispatch d JOIN website_leads l USING(event_key)
                    WHERE d.mail_state='pending' AND d.next_attempt<=? ORDER BY d.next_attempt, d.rowid LIMIT 1""",
                 (now,),
             ).fetchone()
