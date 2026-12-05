@@ -21,3 +21,14 @@ def test_vex_record_is_not_wired_into_scanners():
     for workflow in (ROOT / ".github/workflows").glob("*.y*ml"):
         text = workflow.read_text()
         assert "CVE-2026-119586" not in text and "openvex" not in text.lower(), workflow.name
+
+
+def test_vex_products_are_bound_to_one_exact_image_and_package():
+    vex = json.loads((ROOT / "docs/security/vex/CVE-2026-119586.openvex.json").read_text())
+    (statement,) = vex["statements"]
+    (product,) = statement["products"]
+    assert re.fullmatch(r"pkg:oci/[a-z0-9-]+@sha256%3A[0-9a-f]{64}\?arch=amd64", product["@id"])
+    (sub,) = product["subcomponents"]
+    assert sub["@id"] == "pkg:apk/alpine/sqlite-libs@3.54.1-r100?arch=x86_64"
+    assert re.fullmatch(r"[0-9a-f]{64}", sub["hashes"]["sha-256"])
+    assert "debian" not in json.dumps(vex).lower().replace("debian base", "")

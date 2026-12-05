@@ -4,7 +4,9 @@ Status: evidence for owner review. Nothing here is applied to `.gitleaks.toml`;
 the Gitleaks pre-commit hook keeps failing until the owner decides.
 
 Scanner: the pre-commit hook's Gitleaks v8.18.1 with the repository
-`.gitleaks.toml`, `gitleaks detect --no-git --redact`. 19 findings in 11 files.
+`.gitleaks.toml`, `gitleaks detect --no-git --redact`. 19 findings in 11 files
+before the Alpaca redaction; **17 findings in 10 files at the current commit**
+(see "Reconciliation" below).
 Every file is byte-identical on the PR base
 `release/justcall-handoff-only-20261017`; PR #4394 introduces none of them.
 
@@ -43,3 +45,43 @@ The runtime patch modules are byte-pinned by runtime patchers and source
 reviews, so inline `gitleaks:allow` comments are not proposed. If approved,
 add one `[[allowlist]]`-scoped regex per exact literal above (anchored with
 `^...$` and `regexTarget = "secret"`), never a path or rule-wide allowlist.
+
+## Reconciliation at `788eadd2b106ceee8d0c9fc58dc701ee60026f38`
+
+One number: **17 findings, all 17 proposed exact-literal false positives.**
+19 = 17 + the 2 Alpaca findings (`generic-api-key` and `alpaca-api-secret`)
+on `nija-equity-market-commits.patch:1732-1733`. Those two lines were
+redacted to placeholders in `04d60f86d`, so Gitleaks no longer reports them
+in the tree. The "18" in an earlier Devin comment was a counting error.
+
+The two Alpaca findings must never be allowlisted: the key pair remains in Git
+history, and revocation in Alpaca is unverified. Nothing in this file is applied
+to `.gitleaks.toml`; the hook stays red until the owner approves exact entries
+after independent verification.
+
+Exact run (same command as the hook, working tree at the commit above,
+`--report-format json`), Gitleaks fingerprints:
+
+| # | Fingerprint (file:rule:line) |
+|---|---|
+| 1 | `api_server.py:hashicorp-tf-password:399` |
+| 2 | `bot/failure_mode_auth_classification_v218_patch.py:generic-api-key:110` |
+| 3 | `bot/readiness_proof_convergence_v134_patch.py:generic-api-key:246` |
+| 4 | `bot/readiness_proof_convergence_v134_patch.py:generic-api-key:251` |
+| 5 | `bot/startup_validation.py:private-ssh-key:468` |
+| 6 | `examples/platform_integration_demo.py:hashicorp-tf-password:60` |
+| 7 | `web/trading-challenge/render.tiq12-education.yaml:generic-api-key:23` |
+| 8 | `web/trading-challenge/tests/tiq12-upgrade6-security.test.mjs:generic-api-key:11` |
+| 9 | `web/trading-challenge/tests/tiq12-upgrade6-security.test.mjs:stripe-access-token:21` |
+| 10 | `web/trading-challenge/tests/tiq12-upgrade6-stripe.test.mjs:stripe-access-token:5` |
+| 11 | `web/trading-challenge/tests/tiq12-upgrade6-service.test.mjs:generic-api-key:7` |
+| 12 | `web/trading-challenge/v515/approved-source-hashes.json:generic-api-key:28` |
+| 13 | `web/trading-challenge/v515/approved-source-hashes.json:generic-api-key:32` |
+| 14 | `web/trading-challenge/v515/approved-source-hashes.json:generic-api-key:39` |
+| 15 | `web/trading-challenge/v515/approved-source-hashes.json:generic-api-key:40` |
+| 16 | `web/trading-challenge/v515/approved-source-hashes.json:generic-api-key:42` |
+| 17 | `web/trading-challenge/v515/approved-source-hashes.json:generic-api-key:48` |
+
+Reproduce: `gitleaks detect --no-git --redact --config .gitleaks.toml
+--report-format json --report-path gitleaks.json` at the commit, then compare
+`Fingerprint` values.
