@@ -351,19 +351,39 @@ jobs:
         python -m venv "$RUNNER_TEMP/nija-guarddog"
         "$RUNNER_TEMP/nija-guarddog/bin/python" -m pip install 'guarddog==3.2.0'
         # Preserve report upload and fail closed if the serial scanner stalls.
-        if timeout --kill-after=30s 45m "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
-          guarddog_status=0
-        else
-          guarddog_status=$?
-        fi
-        python -S scripts/check_guarddog_report.py guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"
+        # Retry only incomplete scans (registry throttling such as HTTP 429,
+        # analyzer errors, invalid reports or timeouts). Findings (status 1)
+        # are never retried away, and the final attempt's status is enforced.
+        mkdir -p guarddog-attempts
+        attempt=1
+        while :; do
+          if timeout --kill-after=30s 45m "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
+            guarddog_status=0
+          else
+            guarddog_status=$?
+          fi
+          cp guarddog-report.json "guarddog-attempts/attempt-${attempt}.json"
+          if python -S scripts/check_guarddog_report.py guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"; then
+            check_status=0
+          else
+            check_status=$?
+          fi
+          if [ "$check_status" -le 1 ] || [ "$attempt" -ge 3 ]; then
+            exit "$check_status"
+          fi
+          echo "::warning::GuardDog scan incomplete (status ${check_status}); retrying attempt $((attempt + 1))/3" >&2
+          sleep "$((attempt * 60))"
+          attempt=$((attempt + 1))
+        done
 
     - name: Upload GuardDog report
       uses: actions/upload-artifact@v4
       if: always()
       with:
         name: guarddog-report-${{ matrix.requirements }}
-        path: guarddog-report.json
+        path: |
+          guarddog-report.json
+          guarddog-attempts/
 
   build-artifact-scan:
     name: Build Artifact Integrity Check

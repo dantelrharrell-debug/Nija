@@ -163,7 +163,11 @@ def test_workflow_preserves_status_and_requires_coverage():
     assert step["env"]["GUARDDOG_PARALLELISM"] == "1"
     assert "guarddog==3.2.0" in step["run"]
     assert "timeout --kill-after=30s 45m" in step["run"]
-    assert 'else\n  guarddog_status=$?\nfi' in step["run"]
+    assert 'else\n    guarddog_status=$?\n  fi' in step["run"]
+    # Only incomplete scans are retried; findings (status 1) end the loop and
+    # the final checker status is always enforced.
+    assert 'if [ "$check_status" -le 1 ] || [ "$attempt" -ge 3 ]; then\n    exit "$check_status"' in step["run"]
+    assert 'guarddog-attempts/attempt-${attempt}.json' in step["run"]
     assert 'guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"' in step["run"]
     assert "--no-sandbox" not in step["run"]
     assert "continue-on-error" not in step
