@@ -2806,7 +2806,7 @@ Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
 
 ```text
         """
-        Stripe users in Australia can accept Bulk Electronic Clearing System (BECS) direct debit payments from customers with an Australian bank account. Check 
+        Stripe users in Australia can accept Bulk Electronic Clearing System (BECS) direct debit payments from customers with an Australian bank account. Check
 ```
 
 ### 186. typing-extensions 4.15.0 · `capability-process-spawn`
