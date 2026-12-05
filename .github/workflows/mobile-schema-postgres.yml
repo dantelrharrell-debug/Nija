@@ -56,7 +56,7 @@ jobs:
             --env POSTGRES_PASSWORD_FILE=/run/secrets/db-password \
             postgres:15-alpine@sha256:71280c83ff4f237f613c69f706729310e1ab65f70f6c06824bc53ba6b7480875
           for attempt in $(seq 1 30); do
-            if docker exec "$PG_CONTAINER" pg_isready -U "$PG_USER" -d "$PG_DB"; then
+            if docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$PG_USER" -d "$PG_DB"; then
               exit 0
             fi
             sleep 2
@@ -66,12 +66,15 @@ jobs:
       - name: Run every migration, restore and identity-guard test (no skips)
         env:
           NIJA_REQUIRE_MIGRATION_DB: '1'
-          NIJA_MIGRATION_TEST_DATABASE_URL: postgresql://nija_migration_ci@127.0.0.1:5432/nija_migration_test
           # Server-matched client tools inside the disposable container.
           NIJA_PG_DUMP: docker exec -i nija-mobile-schema-ci-postgres pg_dump -U nija_migration_ci
           NIJA_PSQL: docker exec -i nija-mobile-schema-ci-postgres psql -U nija_migration_ci
         run: |
           set -euo pipefail
+          # The application connection guard rejects password-less URLs; the
+          # masked hex credential is URL-safe and never leaves this step.
+          NIJA_MIGRATION_TEST_DATABASE_URL="postgresql://${PG_USER}:$(cat "$RUNNER_TEMP/mobile-schema-postgres/secret")@127.0.0.1:5432/${PG_DB}"
+          export NIJA_MIGRATION_TEST_DATABASE_URL
           env -u DATABASE_URL -u POSTGRES_URL -u DATABASE_PRIVATE_URL \
             python -m pytest -q -rs tests/test_mobile_schema_postgres.py \
             --junitxml="$RUNNER_TEMP/mobile-schema-junit.xml"
