@@ -784,6 +784,7 @@ def _authoritative_positions(broker: Any) -> list[dict[str, Any]]:
                 "error": None,
                 "started_at": time.monotonic(),
                 "finished_at": 0.0,
+                "broker": broker,
             }
             thread = threading.Thread(
                 target=_finish_auth_flight,

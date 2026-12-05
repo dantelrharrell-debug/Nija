@@ -379,3 +379,27 @@ def test_non_kraken_rejections_still_count_against_breaker(monkeypatch):
         manager.add_user_broker("alice", mabm.BrokerType.COINBASE)
     assert len(manager.isolation_manager.failures) == 5
     assert all(failure is not None for failure in manager.isolation_manager.failures)
+
+
+def test_production_registration_tags_broker_before_worker_starts(monkeypatch):
+    from bot import runtime_kraken_position_refresh_liveness_v286_patch as v286
+
+    release = threading.Event()
+    seen = []
+
+    def worker(flight, broker):
+        seen.append(flight.get("broker") is broker)
+        release.wait(5.0)
+
+    broker = types.SimpleNamespace(account_identifier="platform")
+    monkeypatch.setattr(v286, "_finish_auth_flight", worker)
+    monkeypatch.setattr(v286, "_auth_wait_s", lambda: 0.05)
+    monkeypatch.setattr(v286, "_balance_rows_while_waiting", lambda *_a: None)
+    monkeypatch.setattr(v286, "_AUTH_FLIGHTS", {})
+    try:
+        with pytest.raises(TimeoutError):
+            v286._authoritative_positions(broker)
+        assert v286._AUTH_FLIGHTS[id(broker)]["broker"] is broker
+        assert seen == [True]
+    finally:
+        release.set()
