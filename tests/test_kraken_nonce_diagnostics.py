@@ -9,6 +9,7 @@ import pytest
 
 from bot.global_kraken_nonce import _fetch_kraken_server_time_ms
 from bot.kraken_nonce_diagnostics import nonce_error_diagnostic
+from bot.nonce_fsm import _fetch_kraken_server_time_ms as _fetch_fsm_server_time_ms
 
 
 class Manager:
@@ -69,7 +70,8 @@ def test_diagnostic_never_issues_or_resets_nonce():
         (302, b'', None),
     ],
 )
-def test_public_clock_only_uses_the_fixed_kraken_endpoint(monkeypatch, status, payload, expected):
+@pytest.mark.parametrize("fetch", [_fetch_kraken_server_time_ms, _fetch_fsm_server_time_ms])
+def test_public_clock_only_uses_the_fixed_kraken_endpoint(monkeypatch, status, payload, expected, fetch):
     visited = []
 
     def fake_https_open(self, request):
@@ -83,5 +85,5 @@ def test_public_clock_only_uses_the_fixed_kraken_endpoint(monkeypatch, status, p
 
     monkeypatch.setattr(HTTPSHandler, "https_open", fake_https_open)
 
-    assert _fetch_kraken_server_time_ms() == expected
+    assert fetch() == expected
     assert visited == [("https://api.kraken.com/0/public/Time", 5)]
