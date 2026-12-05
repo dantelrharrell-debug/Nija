@@ -52,8 +52,17 @@ import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Generator, List, Optional
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 logger = logging.getLogger("nija.observability_dashboard")
+
+
+class _NoAlertRedirect(HTTPRedirectHandler):
+    """Do not redirect critical alert traffic to a second destination."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -954,14 +963,23 @@ class MetricCollector:
         if not url:
             return
         try:
-            import urllib.request
+            destination = urlsplit(url)
+            if (
+                destination.scheme != "https" or not destination.hostname
+                or destination.username is not None or destination.password is not None
+                or destination.fragment or any(ord(char) < 33 or ord(char) == 127 for char in url)
+            ):
+                logger.warning("[ObsDashboard] Webhook destination refused")
+                return
             payload = json.dumps({
                 "text": f"🚨 NIJA CRITICAL: {alert['message']} at {alert['timestamp']}"
             }).encode()
-            req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-            urllib.request.urlopen(req, timeout=5)
-        except Exception as exc:
-            logger.warning("[ObsDashboard] Webhook delivery failed: %s", exc)
+            req = Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+            with build_opener(_NoAlertRedirect()).open(req, timeout=5):
+                pass
+        except Exception:
+            # Webhook URLs and provider errors may carry authentication material.
+            logger.warning("[ObsDashboard] Webhook delivery failed")
 
 
 # ---------------------------------------------------------------------------
