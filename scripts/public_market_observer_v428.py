@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Any
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MARKER = "20261008-public-market-observer-v428"
 VENUES = ("kraken", "coinbase", "okx")
@@ -50,6 +50,13 @@ def _safe_symbol(value: Any) -> str:
     return result if _SYMBOL.fullmatch(result) else ""
 
 
+class _NoPublicMarketRedirect(HTTPRedirectHandler):
+    """Keep public quote observations on the originally selected exchange."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
+        return None
+
+
 def _http_json(url: str, timeout: float = 4.0) -> Any:
     """GET-only network boundary. Callers construct URLs from fixed hosts."""
     if not any(url.startswith(host + "/") for host in HOSTS.values()):
@@ -59,7 +66,10 @@ def _http_json(url: str, timeout: float = 4.0) -> Any:
         headers={"Accept": "application/json", "User-Agent": "NIJA-PublicMarketObserver/1.0"},
         method="GET",
     )
-    with urlopen(request, timeout=min(5.0, max(1.0, timeout))) as response:
+    opener = build_opener(_NoPublicMarketRedirect())
+    with opener.open(request, timeout=min(5.0, max(1.0, timeout))) as response:
+        if response.status != 200:
+            raise ValueError("public_market_response_not_ok")
         payload = response.read(_MAX_PAYLOAD_BYTES + 1)
     if len(payload) > _MAX_PAYLOAD_BYTES:
         raise ValueError("public_market_payload_too_large")

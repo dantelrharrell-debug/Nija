@@ -134,23 +134,21 @@ def test_catalog_api_failure_does_not_claim_completed_coverage(monkeypatch):
 def test_only_literal_exchange_public_hosts_and_get_method(monkeypatch):
     requests = []
 
-    class Response:
-        def __enter__(self):
-            return self
+    from email.message import Message
+    from io import BytesIO
+    from urllib.request import HTTPSHandler
+    from urllib.response import addinfourl
 
-        def __exit__(self, *_a):
-            return None
-
-        def read(self, _max_bytes):
-            return json.dumps({"ok": True}).encode()
-
-    def fake_urlopen(request, timeout):
+    def fixture_https(self, request):
         requests.append(request)
         assert request.get_method() == "GET"
+        assert request.timeout == 4.0
         assert not any(k.lower() in ("authorization", "api-key", "api-sign") for k, _ in request.header_items())
-        return Response()
+        response = addinfourl(BytesIO(b'{"ok": true}'), Message(), request.full_url, 200)
+        response.msg = ""
+        return response
 
-    monkeypatch.setattr(observer, "urlopen", fake_urlopen)
+    monkeypatch.setattr(HTTPSHandler, "https_open", fixture_https)
     assert observer._http_json("https://api.kraken.com/0/public/AssetPairs") == {"ok": True}
     assert len(requests) == 1
     with pytest.raises(ValueError, match="host_not_allowed"):
@@ -169,3 +167,31 @@ def test_render_liveness_config_still_disables_live_heartbeat_orders():
     assert "import bot." not in scanner and "from bot." not in scanner
     assert "place_market_order" not in scanner and "submit_order" not in scanner
     assert '"trading_authority_unchanged": True' in scanner
+
+
+def test_market_request_does_not_follow_redirect(monkeypatch):
+    from email.message import Message
+    from io import BytesIO
+    from urllib.error import HTTPError
+    from urllib.request import HTTPSHandler
+    from urllib.response import addinfourl
+
+    requests = []
+    endpoint = "https://api.kraken.com/0/public/AssetPairs"
+
+    def fixture_https(self, request):
+        requests.append(request.full_url)
+        headers = Message()
+        if request.full_url == endpoint:
+            headers["Location"] = "https://www.okx.com/fixture"
+            response = addinfourl(BytesIO(b""), headers, request.full_url, 302)
+        else:
+            response = addinfourl(BytesIO(b'{"fixture": true}'), headers, request.full_url, 200)
+        response.msg = ""
+        return response
+
+    monkeypatch.setattr(HTTPSHandler, "https_open", fixture_https)
+    with pytest.raises(HTTPError) as caught:
+        observer._http_json(endpoint)
+    assert caught.value.code == 302
+    assert requests == [endpoint]
