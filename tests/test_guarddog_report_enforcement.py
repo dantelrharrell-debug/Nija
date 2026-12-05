@@ -166,7 +166,9 @@ def test_workflow_preserves_status_and_requires_coverage():
     assert 'else\n    guarddog_status=$?\n  fi' in step["run"]
     # Only the dedicated transient status is retried; everything else ends the
     # loop and the final checker status is always enforced.
-    assert 'if [ "$check_status" -ne 75 ] || [ "$attempt" -ge 3 ]; then\n    exit "$check_status"' in step["run"]
+    assert 'if [ "$check_status" -ne 75 ]; then\n    exit "$check_status"' in step["run"]
+    assert 'if [ "$attempt" -ge 3 ]; then\n    exit "$check_status"' in step["run"]
+    assert "||" not in step["run"]
     assert job["timeout-minutes"] == 165
     assert 'guarddog-attempts/attempt-${attempt}.json' in step["run"]
     assert 'guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"' in step["run"]

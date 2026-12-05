@@ -371,7 +371,10 @@ jobs:
           else
             check_status=$?
           fi
-          if [ "$check_status" -ne 75 ] || [ "$attempt" -ge 3 ]; then
+          if [ "$check_status" -ne 75 ]; then
+            exit "$check_status"
+          fi
+          if [ "$attempt" -ge 3 ]; then
             exit "$check_status"
           fi
           echo "::warning::GuardDog registry throttling or timeout; retrying attempt $((attempt + 1))/3" >&2
