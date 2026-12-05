@@ -266,3 +266,33 @@ class TestBalancePrefetchPublicationEpoch(unittest.TestCase):
                     assert not flight["event"].is_set()
                     assert v285._snapshot_status(broker)[0] is not failure
                     assert broker._nija_authoritative_position_raw_generation_v286 == (1 if failure else 2)
+
+    def test_timeout_fallback_does_not_clear_new_failure_during_valuation(self):
+        from bot import runtime_kraken_authoritative_snapshot_liveness_v330_patch as v330
+
+        broker = FixtureKraken()
+        v286._record_snapshot_success(broker, [])
+        flight = {"event": threading.Event(), "started_at": time.monotonic() - 1.0}
+
+        def pending(_broker):
+            raise TimeoutError("fixture original timeout")
+
+        def build_rows(*_args):
+            v286._record_snapshot_failure(broker, "newer_authenticated_failure")
+            return []
+
+        with (
+            patch.object(v286, "_authoritative_positions", pending),
+            patch.object(v286, "_AUTH_FLIGHTS", {id(broker): flight}),
+            patch.object(v312, "_OBSERVATIONS", {}),
+            patch.object(v312, "_credential_key", return_value=("fixture", True)),
+            patch.object(v312, "_build_observation_rows", side_effect=build_rows) as build,
+        ):
+            assert v312._record_observation(broker, {"error": [], "result": {}})
+            assert v330._patch_timeout_epoch_recovery()
+            with self.assertRaisesRegex(TimeoutError, "fixture original timeout"):
+                v286._authoritative_positions(broker)
+
+        build.assert_called_once()
+        assert v285._snapshot_status(broker)[0] is False
+        assert broker._nija_authoritative_position_raw_generation_v286 == 1
