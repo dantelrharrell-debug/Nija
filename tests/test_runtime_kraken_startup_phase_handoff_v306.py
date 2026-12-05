@@ -123,4 +123,4 @@ def test_expired_phase_deferral_resumes_normal_balance(monkeypatch):
 def test_v305_chains_v306():
     source = importlib.import_module("bot.runtime_kraken_authoritative_snapshot_ownership_v305_patch")
     assert callable(getattr(source, "_install_v306_phase_handoff", None))
-    assert "v306_phase_handoff" in source.install.__code__.co_consts
+    assert "_install_v306_phase_handoff" in source.install.__code__.co_names

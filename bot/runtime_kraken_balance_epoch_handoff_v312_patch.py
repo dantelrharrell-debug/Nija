@@ -129,6 +129,14 @@ def _valid_balance_response(response: Any) -> bool:
     return isinstance(response.get("result"), Mapping)
 
 
+def _failure_serial(broker: Any) -> int | None:
+    """Return v286's authoritative failure serial, or None when unreadable."""
+    try:
+        return int(getattr(broker, "_nija_authoritative_position_failure_serial_v286", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+
+
 def _record_observation(broker: Any, response: Any) -> bool:
     if not _valid_balance_response(response):
         return False
@@ -136,11 +144,13 @@ def _record_observation(broker: Any, response: Any) -> bool:
     if not key or not proven:
         return False
     now = time.monotonic()
+    failure_serial = _failure_serial(broker)
     with _LOCK:
         _OBSERVATIONS[key] = {
             "identity": object(),
             "response": _clone(response),
             "observed_at": now,
+            "failure_serial": failure_serial,
             "account": str(getattr(broker, "account_identifier", "unknown") or "unknown"),
         }
         if len(_OBSERVATIONS) > 64:
@@ -169,6 +179,13 @@ def _fresh_observation(broker: Any, *, not_before: float) -> dict[str, Any] | No
             return None
         if observed_at + _epoch_slack_s() < max(0.0, float(not_before or 0.0)):
             return None
+        # An authenticated failure recorded after this Balance was observed
+        # (for example, local read contention rejecting this same response)
+        # supersedes it. Never hand a pre-failure response to a later flight.
+        recorded_serial = row.get("failure_serial")
+        if recorded_serial is None or recorded_serial != _failure_serial(broker):
+            _OBSERVATIONS.pop(key, None)
+            return None
         response = row.get("response")
         if not _valid_balance_response(response):
             return None
@@ -176,6 +193,7 @@ def _fresh_observation(broker: Any, *, not_before: float) -> dict[str, Any] | No
             "identity": row.get("identity"),
             "response": _clone(response),
             "observed_at": observed_at,
+            "failure_serial": row.get("failure_serial"),
             "age_s": age,
             "account": str(row.get("account") or "unknown"),
         }

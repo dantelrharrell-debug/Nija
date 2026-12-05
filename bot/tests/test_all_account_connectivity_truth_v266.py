@@ -4,9 +4,14 @@ import os
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, create_autospec, patch
 
 from bot import all_account_connectivity_truth_v266_patch as v266
+
+
+def _reconcile_stub(result):
+    """A strict callable: a bare Mock auto-creates the v266 marker attribute and skips wrapping."""
+    return create_autospec(lambda manager=None: None, return_value=result)
 
 
 class _BrokerType:
@@ -185,7 +190,7 @@ class AllAccountConnectivityTruthV266Tests(unittest.TestCase):
                 "user:bob:kraken": "backoff",
             },
         }
-        original = Mock(return_value=expected)
+        original = _reconcile_stub(expected)
 
         with patch.object(v266.v86, "reconcile_once", original), patch.object(v266, "_emit_state") as emit:
             self.assertTrue(v266._patch_v86_reconcile())
@@ -200,7 +205,7 @@ class AllAccountConnectivityTruthV266Tests(unittest.TestCase):
     def test_wrapper_resolves_canonical_manager_only_when_caller_omits_manager(self) -> None:
         manager = object()
         expected = {"ok": True, "registered": 1, "connected": 1, "disconnected": 0, "states": {}}
-        original = Mock(return_value=expected)
+        original = _reconcile_stub(expected)
         with patch.object(v266.v86, "reconcile_once", original), patch.object(
             v266, "_canonical_manager", return_value=manager
         ) as canonical, patch.object(v266, "_emit_state") as emit:

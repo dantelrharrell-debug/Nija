@@ -28,7 +28,6 @@ from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
-import pickle
 from pathlib import Path
 
 logger = logging.getLogger("nija.ai_filter")

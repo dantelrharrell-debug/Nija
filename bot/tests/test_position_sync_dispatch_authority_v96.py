@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+from types import SimpleNamespace
 import os
 import types
 import unittest
@@ -165,7 +166,11 @@ class PositionSyncDispatchAuthorityV96Tests(unittest.TestCase):
             v96,
             "publish_position_sync_readiness",
             side_effect=lambda manager, source: calls.append((manager, source)) or (False, [], {}),
-        ), mock.patch.object(v96, "_patch_loaded", return_value=True):
+        ), mock.patch.object(v96, "_patch_loaded", return_value=True), mock.patch.object(
+            v96,
+            "_v95_module",
+            return_value=SimpleNamespace(_canonical_manager=lambda: None),
+        ):
             self.assertTrue(v96.install_import_hook())
             self.assertTrue(v96.install_import_hook())
 
