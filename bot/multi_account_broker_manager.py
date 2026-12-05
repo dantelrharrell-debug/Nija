@@ -3592,10 +3592,11 @@ class MultiAccountBrokerManager:
                     # Connection failed - determine failure type and record
                     if self.isolation_manager:
                         # Check if it's an authentication error
-                        if not broker.credentials_configured:
-                            # Missing or incomplete credentials are a configuration
-                            # state, not an authentication fault. Counting them would
-                            # open the breaker and hide the real cause.
+                        if broker_type == BrokerType.KRAKEN and not broker.credentials_configured:
+                            # Kraken sets credentials_configured=False only for missing,
+                            # incomplete or rejected-by-config credentials, before any
+                            # exchange I/O. That is configuration state, not an
+                            # authentication fault, so it must not open the breaker.
                             failure_type = None
                             logger.warning(
                                 "USER_BROKER_CREDENTIALS_NOT_CONFIGURED user=%s broker=%s "
@@ -3603,6 +3604,8 @@ class MultiAccountBrokerManager:
                                 user_id,
                                 broker_type.value,
                             )
+                        elif not broker.credentials_configured:
+                            failure_type = FailureType.AUTHENTICATION_ERROR if FailureType else None
                         else:
                             failure_type = FailureType.NETWORK_ERROR if FailureType else None
                         

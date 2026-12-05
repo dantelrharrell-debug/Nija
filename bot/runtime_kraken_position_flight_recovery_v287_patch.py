@@ -227,6 +227,14 @@ def _flight_idle_s(flight: dict[str, Any], now: float) -> float:
         _float(flight.get("progress_at")),
         _float(flight.get("progress_until")),
     )
+    if flight.get("progress_phase") in (None, "worker_started"):
+        # Still waiting for the shared read gate: progress by the current
+        # holder (including its configured pacing wait) counts as progress.
+        try:
+            gate_until = _v286().gate_progress_until(flight.get("broker"))
+        except Exception:
+            gate_until = 0.0
+        last = max(last, _float(gate_until))
     return max(0.0, now - last)
 
 

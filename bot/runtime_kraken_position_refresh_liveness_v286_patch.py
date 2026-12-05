@@ -66,6 +66,20 @@ def _current_worker_flight(method: str) -> dict[str, Any] | None:
     return flight if isinstance(flight, dict) else None
 
 
+# Per-broker read-gate activity: latest time any holder made or expects progress.
+_GATE_PROGRESS_UNTIL: dict[int, float] = {}
+
+
+def _mark_gate_progress(broker: Any, expected_s: float = 0.0) -> None:
+    """Record that the shared read gate is moving (including a configured pacing wait)."""
+    _GATE_PROGRESS_UNTIL[id(broker)] = time.monotonic() + max(0.0, float(expected_s))
+
+
+def gate_progress_until(broker: Any) -> float:
+    """Diagnostic read of the broker's gate activity; 0.0 when unknown."""
+    return float(_GATE_PROGRESS_UNTIL.get(id(broker), 0.0))
+
+
 def _mark_flight_progress(flight: dict[str, Any] | None, phase: str, expected_s: float = 0.0) -> None:
     """Record diagnostic progress for stall detection; never alters ownership or readiness."""
     if flight is None:
@@ -261,6 +275,7 @@ def _patch_private_read_prewait() -> bool:
             flight = _current_worker_flight(method)
             _mark_flight_progress(flight, "gate_acquired")
             delay_s, category = _read_rate_delay(self, method, args, kwargs)
+            _mark_gate_progress(self, delay_s if delay_s > 0.001 else 0.0)
             if delay_s > 0.001:
                 LOGGER.info(
                     "KRAKEN_READ_PREWAIT_V286 marker=%s account=%s method=%s category=%s delay_s=%.3f global_api_lock_held=false configured_rate_interval_preserved=true mutating_calls_unchanged=true",
@@ -284,9 +299,11 @@ def _patch_private_read_prewait() -> bool:
                     )
                     raise RuntimeError("kraken_authoritative_position_flight_retired_before_request")
             _mark_flight_progress(flight, "request_started")
+            _mark_gate_progress(self)
             try:
                 return original(self, *args, **kwargs)
             finally:
+                _mark_gate_progress(self)
                 _mark_flight_progress(flight, "request_finished")
 
     private_v286.__name__ = "private_v286"

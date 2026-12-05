@@ -335,3 +335,47 @@ def test_configured_connect_failures_still_count_against_breaker(monkeypatch):
         manager.add_user_broker("daivon_frazier", mabm.BrokerType.KRAKEN)
     assert len(manager.isolation_manager.failures) == 5
     assert all(failure is not None for failure in manager.isolation_manager.failures)
+
+
+def test_watchdog_spares_balance_waiting_behind_paced_gate_holder(monkeypatch, blocked_thread):
+    monkeypatch.setenv("NIJA_KRAKEN_BALANCE_WATCHDOG_ENABLED", "1")
+    v287 = _load_v287(monkeypatch)
+    now = time.monotonic()
+    waiting = _flight(35.0, blocked_thread, progress_at=now - 35.0, progress_phase="worker_started")
+    v286 = _install_flights(monkeypatch, v287, {1: waiting})
+    v286.gate_progress_until = lambda _broker: now + 25.0  # e.g. a Micro-Cap TradeBalance pacing wait
+    assert v287._retire_stale_flights() == 0
+    v286.gate_progress_until = lambda _broker: now - 31.0  # the gate holder itself stopped moving
+    assert v287._retire_stale_flights() == 1
+    assert waiting["retired"] is True
+
+
+def test_gate_progress_includes_non_balance_pacing(monkeypatch):
+    from bot import runtime_kraken_position_refresh_liveness_v286_patch as v286
+
+    _v286, broker, calls = _patched_private_call(monkeypatch)
+    monkeypatch.setattr(v286, "_read_rate_delay", lambda *_a, **_k: (0.002, "monitoring"))
+    before = time.monotonic()
+    broker._kraken_private_call("TradeBalance", category="monitoring")
+    assert calls == ["TradeBalance"]
+    assert v286.gate_progress_until(broker) >= before
+
+
+def test_non_kraken_rejections_still_count_against_breaker(monkeypatch):
+    import bot.multi_account_broker_manager as mabm
+
+    class FakeCoinbaseBroker:
+        def __init__(self, *args, **kwargs):
+            self.credentials_configured = False  # Coinbase leaves the base default after a rejected auth
+            self.connected = False
+
+        def connect(self):
+            return False
+
+    monkeypatch.setattr(mabm, "CoinbaseBroker", FakeCoinbaseBroker)
+    manager = mabm.MultiAccountBrokerManager()
+    manager.isolation_manager = _FakeIsolation()
+    for _ in range(5):
+        manager.add_user_broker("alice", mabm.BrokerType.COINBASE)
+    assert len(manager.isolation_manager.failures) == 5
+    assert all(failure is not None for failure in manager.isolation_manager.failures)
