@@ -8,6 +8,14 @@ import sys
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 RULE = re.compile(r"[a-z][a-z0-9_-]{0,127}\Z")
+# Distinct status for a complete, finding-free report whose only analyzer
+# errors are registry throttling or network timeouts; the workflow may retry it.
+RETRYABLE = 75
+TRANSIENT_ERROR = re.compile(
+    r"\b(?:429|502|503|504)\b|too many requests|rate.?limit|timed?.?out|"
+    r"temporar(?:y|ily)|connection (?:reset|aborted)|remote end closed",
+    re.IGNORECASE,
+)
 PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[A-Za-z0-9_,.-]+\])?"
                  r"==([A-Za-z0-9][A-Za-z0-9.!+_-]*)\Z")
 
@@ -50,6 +58,13 @@ def _read_report(path: Path):
     if path.stat().st_size > 16 * 1024 * 1024:
         raise ValueError("oversized_report")
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+
+
+def _transient_only(failures: dict) -> bool:
+    return bool(failures) and all(
+        isinstance(message, str) and TRANSIENT_ERROR.search(message)
+        for message in failures.values()
+    )
 
 
 def _summary(result: dict) -> tuple[int, int, list[str]]:
@@ -95,6 +110,7 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
         if not isinstance(rows, list) or not rows:
             raise ValueError("missing_package_results")
         issues = errors = 0
+        transient = True
         observed = set()
         summaries = []
         for row in rows:
@@ -110,6 +126,8 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
                     or result.get("package_version") != expected[name]):
                 raise ValueError("invalid_package_result")
             count, failures, active = _summary(result)
+            if failures and not _transient_only(result["errors"]):
+                transient = False
             issues += count
             errors += failures
             if count or failures:
@@ -124,9 +142,14 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
     for name, count, failures, active in summaries:
         print(f"GuardDog package={name} findings={count} error_entries={failures} "
               f"rules={','.join(active)}")
+    if issues:
+        return scanner_status or 1
+    if errors and transient:
+        print("GuardDog: only transient registry/network errors; retry permitted.")
+        return RETRYABLE
     if scanner_status:
         return scanner_status
-    return 1 if issues else 2 if errors else 0
+    return 2 if errors else 0
 
 
 if __name__ == "__main__":

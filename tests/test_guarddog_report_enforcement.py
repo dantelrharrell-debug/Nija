@@ -164,10 +164,40 @@ def test_workflow_preserves_status_and_requires_coverage():
     assert "guarddog==3.2.0" in step["run"]
     assert "timeout --kill-after=30s 45m" in step["run"]
     assert 'else\n    guarddog_status=$?\n  fi' in step["run"]
-    # Only incomplete scans are retried; findings (status 1) end the loop and
-    # the final checker status is always enforced.
-    assert 'if [ "$check_status" -le 1 ] || [ "$attempt" -ge 3 ]; then\n    exit "$check_status"' in step["run"]
+    # Only the dedicated transient status is retried; everything else ends the
+    # loop and the final checker status is always enforced.
+    assert 'if [ "$check_status" -ne 75 ] || [ "$attempt" -ge 3 ]; then\n    exit "$check_status"' in step["run"]
+    assert job["timeout-minutes"] == 165
     assert 'guarddog-attempts/attempt-${attempt}.json' in step["run"]
     assert 'guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"' in step["run"]
     assert "--no-sandbox" not in step["run"]
     assert "continue-on-error" not in step
+
+
+THROTTLED = {"repository_integration_mismatch": "HTTP 429 Too Many Requests"}
+
+
+@pytest.mark.parametrize("status", [0, 1, 2, 5, 124])
+def test_findings_are_never_retryable(tmp_path, requirements, status):
+    data = [row(issues=1, results={"typosquatting": "x"}, errors=THROTTLED), row("other", "4.0")]
+    result = checker.check_report(report(tmp_path, data), status, requirements)
+    assert result != checker.RETRYABLE and result != 0
+
+
+@pytest.mark.parametrize("status", [0, 1, 2, 124])
+def test_complete_clean_report_with_only_throttling_is_retryable(tmp_path, requirements, status):
+    timeout = {"npm_install_script": "socket read timed out"}
+    data = [row(errors=THROTTLED), row("other", "4.0", errors=timeout)]
+    assert checker.check_report(report(tmp_path, data), status, requirements) == checker.RETRYABLE
+
+
+def test_non_transient_error_is_not_retryable(tmp_path, requirements):
+    data = [row(errors=THROTTLED), row("other", "4.0", errors={"scanner": "parse failure"})]
+    assert checker.check_report(report(tmp_path, data), 0, requirements) == 2
+    assert checker.check_report(report(tmp_path, data), 3, requirements) == 3
+
+
+def test_incomplete_report_with_throttling_is_not_retryable(tmp_path, requirements):
+    data = [row(errors=THROTTLED)]
+    assert checker.check_report(report(tmp_path, data), 124, requirements) == 124
+    assert checker.check_report(report(tmp_path, data), 0, requirements) == 2

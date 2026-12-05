@@ -300,6 +300,8 @@ jobs:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
     name: Python Package Security Scan
     runs-on: ubuntu-latest
+    # 3 GuardDog attempts x 45m + 3m backoff, plus setup and pip-audit.
+    timeout-minutes: 165
     strategy:
       fail-fast: false
       # Keep PyPI traffic from runtime and notebook manifests from overlapping.
@@ -351,9 +353,10 @@ jobs:
         python -m venv "$RUNNER_TEMP/nija-guarddog"
         "$RUNNER_TEMP/nija-guarddog/bin/python" -m pip install 'guarddog==3.2.0'
         # Preserve report upload and fail closed if the serial scanner stalls.
-        # Retry only incomplete scans (registry throttling such as HTTP 429,
-        # analyzer errors, invalid reports or timeouts). Findings (status 1)
-        # are never retried away, and the final attempt's status is enforced.
+        # Retry only status 75: a complete, finding-free report whose only
+        # analyzer errors are registry throttling (HTTP 429) or network
+        # timeouts. Findings, invalid or incomplete reports and other errors
+        # end the loop immediately; the final attempt's status is enforced.
         mkdir -p guarddog-attempts
         attempt=1
         while :; do
@@ -368,10 +371,10 @@ jobs:
           else
             check_status=$?
           fi
-          if [ "$check_status" -le 1 ] || [ "$attempt" -ge 3 ]; then
+          if [ "$check_status" -ne 75 ] || [ "$attempt" -ge 3 ]; then
             exit "$check_status"
           fi
-          echo "::warning::GuardDog scan incomplete (status ${check_status}); retrying attempt $((attempt + 1))/3" >&2
+          echo "::warning::GuardDog registry throttling or timeout; retrying attempt $((attempt + 1))/3" >&2
           sleep "$((attempt * 60))"
           attempt=$((attempt + 1))
         done
