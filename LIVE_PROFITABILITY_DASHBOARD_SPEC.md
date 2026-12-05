@@ -5,8 +5,8 @@
 Real-time dashboard for monitoring NIJA trading profitability and risk metrics.
 Focuses on the metrics that matter most: **structural profitability**, not headline PnL.
 
-**Version:** 1.0  
-**Date:** February 2026  
+**Version:** 1.0
+**Date:** February 2026
 **Author:** NIJA Trading Systems
 
 ---
@@ -506,6 +506,6 @@ Dashboard is successful when:
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** February 2026  
+**Document Version:** 1.0
+**Last Updated:** February 2026
 **Status:** Specification Complete - Ready for Implementation

@@ -1,7 +1,7 @@
 # NIJA Curriculum - Graduation Tier Alignment
 
-**Version:** 1.0.0  
-**Last Updated:** January 31, 2026  
+**Version:** 1.0.0
+**Last Updated:** January 31, 2026
 **Status:** Active
 
 ---
@@ -27,9 +27,9 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 0: None (New Users)
 
-**Status:** Just signed up  
-**Access Level:** Read-only educational content  
-**Lessons Completed:** 0  
+**Status:** Just signed up
+**Access Level:** Read-only educational content
+**Lessons Completed:** 0
 **Requirements to Progress:**
 - Begin lesson gs_001
 
@@ -42,8 +42,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 1: Beginner
 
-**Achievement Badge:** 🌱 Beginner Trader  
-**Access Level:** Basic platform access, guided trading  
+**Achievement Badge:** 🌱 Beginner Trader
+**Access Level:** Basic platform access, guided trading
 **Lessons Required:** 8 lessons (gs_001 through gs_008)
 
 **Curriculum:**
@@ -74,8 +74,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 2: Intermediate
 
-**Achievement Badge:** 📊 Intermediate Trader  
-**Access Level:** Independent trading with basic strategies  
+**Achievement Badge:** 📊 Intermediate Trader
+**Access Level:** Independent trading with basic strategies
 **Lessons Required:** 13 lessons (gs_001-008 + tb_001-005)
 
 **Additional Curriculum (beyond Beginner):**
@@ -103,8 +103,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 3: Advanced
 
-**Achievement Badge:** 🎯 Advanced Trader  
-**Access Level:** Advanced trading with full risk management  
+**Achievement Badge:** 🎯 Advanced Trader
+**Access Level:** Advanced trading with full risk management
 **Lessons Required:** 20 lessons (All current curriculum)
 
 **Additional Curriculum (beyond Intermediate):**
@@ -140,8 +140,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 4: Expert (Future Expansion)
 
-**Achievement Badge:** 🌟 Expert Trader  
-**Access Level:** Expert-level trading and strategy customization  
+**Achievement Badge:** 🌟 Expert Trader
+**Access Level:** Expert-level trading and strategy customization
 **Lessons Required:** 40 lessons (20 current + 20 future)
 
 **Future Curriculum Planned:**
@@ -168,8 +168,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 5: Certified (Future Expansion)
 
-**Achievement Badge:** 🏆 Certified Trader  
-**Access Level:** Certified trader status, all features  
+**Achievement Badge:** 🏆 Certified Trader
+**Access Level:** Certified trader status, all features
 **Lessons Required:** 40 lessons + final exam
 
 **Requirements:**
@@ -359,7 +359,7 @@ def can_enable_live_trading(user_id: str) -> tuple[bool, str]:
 
 ### Phase 2: Expert Tier (Q2 2026)
 - Add Platform Features category (8 lessons)
-- Add Advanced Strategies category (6 lessons)  
+- Add Advanced Strategies category (6 lessons)
 - Complete Risk Management category (6 more lessons)
 
 ### Phase 3: Certification Program (Q3 2026)
@@ -409,7 +409,7 @@ The tier system serves critical purposes:
 
 ---
 
-**Document Version:** 1.0.0  
-**Maintained By:** NIJA Education Team  
-**Last Review:** January 31, 2026  
+**Document Version:** 1.0.0
+**Maintained By:** NIJA Education Team
+**Last Review:** January 31, 2026
 **Next Review:** April 30, 2026

@@ -26,16 +26,16 @@ Kraken Configuration Steps:
     1. Configure Platform account first:
        - Set KRAKEN_PLATFORM_API_KEY and KRAKEN_PLATFORM_API_SECRET
        - Verify connection: python go_live.py --check
-    
+
     2. Configure individual user accounts (optional):
        - Set KRAKEN_USER_DAIVON_API_KEY, KRAKEN_USER_DAIVON_API_SECRET
        - Set KRAKEN_USER_TANIA_API_KEY, KRAKEN_USER_TANIA_API_SECRET
        - Add more users following same pattern
-    
+
     3. Set LIVE_CAPITAL_VERIFIED=true in production
-    
+
     4. Activate: python go_live.py --activate
-    
+
     5. Monitor logs:
        - First 30 minutes: Continuous monitoring
        - Next 24 hours: Hourly checks
@@ -83,17 +83,17 @@ class GoLiveValidator:
     """
     Validates all requirements for going live with NIJA trading bot.
     """
-    
+
     def __init__(self):
         """Initialize the go-live validator"""
         self.checks: List[CheckResult] = []
         self.critical_failures = 0
         self.warnings = 0
-        
+
     def run_all_checks(self) -> bool:
         """
         Run all pre-flight checks.
-        
+
         Returns:
             bool: True if all critical checks pass
         """
@@ -101,7 +101,7 @@ class GoLiveValidator:
         logger.info("🚀 NIJA GO-LIVE VALIDATION")
         logger.info("=" * 80)
         logger.info("")
-        
+
         # Run all checks
         self._check_dry_run_mode()
         self._check_live_capital_verified()
@@ -115,16 +115,16 @@ class GoLiveValidator:
         self._check_kraken_connectivity()
         self._check_coinbase_connectivity()
         self._check_emergency_stops()
-        
+
         # Print results
         self._print_results()
-        
+
         return self.critical_failures == 0
-    
+
     def _check_dry_run_mode(self):
         """Check that DRY_RUN_MODE is disabled"""
         dry_run = os.getenv('DRY_RUN_MODE', 'false').lower() in ('true', '1', 'yes')
-        
+
         if dry_run:
             self.checks.append(CheckResult(
                 name="DRY_RUN Mode Check",
@@ -141,11 +141,11 @@ class GoLiveValidator:
                 message="DRY_RUN_MODE is disabled ✅",
                 critical=True
             ))
-    
+
     def _check_live_capital_verified(self):
         """Check LIVE_CAPITAL_VERIFIED setting"""
         live_verified = os.getenv('LIVE_CAPITAL_VERIFIED', 'false').lower() in ('true', '1', 'yes')
-        
+
         if not live_verified:
             self.checks.append(CheckResult(
                 name="Live Capital Verification",
@@ -162,18 +162,18 @@ class GoLiveValidator:
                 message="LIVE_CAPITAL_VERIFIED is enabled ✅",
                 critical=True
             ))
-    
+
     def _check_broker_health(self):
         """Check that all brokers are healthy (green status)"""
         try:
             from bot.health_check import get_health_manager
-            
+
             health_mgr = get_health_manager()
             state = health_mgr.state
-            
+
             # Check broker health status
             broker_status = state.broker_health_status
-            
+
             if not broker_status:
                 self.checks.append(CheckResult(
                     name="Broker Health Check",
@@ -184,12 +184,12 @@ class GoLiveValidator:
                 ))
                 self.critical_failures += 1
                 return
-            
+
             # Check each broker
             failed_brokers = []
             degraded_brokers = []
             healthy_brokers = []
-            
+
             for broker_name, broker_info in broker_status.items():
                 status = broker_info.get('status', 'unknown')
                 if status == 'failed':
@@ -198,7 +198,7 @@ class GoLiveValidator:
                     degraded_brokers.append(broker_name)
                 elif status == 'healthy':
                     healthy_brokers.append(broker_name)
-            
+
             # Failed brokers are critical
             if failed_brokers:
                 self.checks.append(CheckResult(
@@ -228,7 +228,7 @@ class GoLiveValidator:
                     message=f"All brokers healthy ✅ ({broker_list})",
                     critical=True
                 ))
-                
+
         except ImportError:
             self.checks.append(CheckResult(
                 name="Broker Health Check",
@@ -247,18 +247,18 @@ class GoLiveValidator:
                 critical=False
             ))
             self.warnings += 1
-    
+
     def _check_adoption_failures(self):
         """Check for recent adoption failures"""
         try:
             from bot.health_check import get_health_manager
-            
+
             health_mgr = get_health_manager()
             state = health_mgr.state
-            
+
             failure_count = state.adoption_failure_count
             recent_failures = state.adoption_failures[-5:] if state.adoption_failures else []
-            
+
             if failure_count > 0:
                 self.checks.append(CheckResult(
                     name="Adoption Failures Check",
@@ -275,7 +275,7 @@ class GoLiveValidator:
                     message="No adoption failures detected ✅",
                     critical=False
                 ))
-                
+
         except Exception as e:
             self.checks.append(CheckResult(
                 name="Adoption Failures Check",
@@ -284,17 +284,17 @@ class GoLiveValidator:
                 remediation=None,
                 critical=False
             ))
-    
+
     def _check_halted_threads(self):
         """Check for halted trading threads"""
         try:
             from bot.health_check import get_health_manager
-            
+
             health_mgr = get_health_manager()
             state = health_mgr.state
-            
+
             halted_count = state.halted_threads
-            
+
             if halted_count > 0:
                 self.checks.append(CheckResult(
                     name="Trading Threads Check",
@@ -311,7 +311,7 @@ class GoLiveValidator:
                     message="No halted threads detected ✅",
                     critical=True
                 ))
-                
+
         except Exception as e:
             self.checks.append(CheckResult(
                 name="Trading Threads Check",
@@ -320,26 +320,26 @@ class GoLiveValidator:
                 remediation=None,
                 critical=False
             ))
-    
+
     def _check_capital_safety(self):
         """Check capital safety thresholds"""
         try:
             from bot.capital_reservation_manager import CapitalReservationManager
-            
+
             # Try to instantiate manager to verify it's available
             mgr = CapitalReservationManager()
-            
+
             # Check configuration
             safety_buffer = mgr.safety_buffer_pct
             min_free_capital = mgr.min_free_capital_usd
-            
+
             self.checks.append(CheckResult(
                 name="Capital Safety Thresholds",
                 passed=True,
                 message=f"Capital safety configured ✅ (buffer: {safety_buffer*100:.1f}%, min free: ${min_free_capital:.2f})",
                 critical=True
             ))
-            
+
         except Exception as e:
             self.checks.append(CheckResult(
                 name="Capital Safety Thresholds",
@@ -349,22 +349,22 @@ class GoLiveValidator:
                 critical=False
             ))
             self.warnings += 1
-    
+
     def _check_multi_account_isolation(self):
         """Check multi-account isolation status"""
         try:
             from bot.account_isolation_manager import AccountIsolationManager
-            
+
             # Try to instantiate to verify it's available
             isolation_mgr = AccountIsolationManager()
-            
+
             self.checks.append(CheckResult(
                 name="Multi-Account Isolation",
                 passed=True,
                 message="Account isolation system available ✅",
                 critical=True
             ))
-            
+
         except Exception as e:
             self.checks.append(CheckResult(
                 name="Multi-Account Isolation",
@@ -374,22 +374,22 @@ class GoLiveValidator:
                 critical=False
             ))
             self.warnings += 1
-    
+
     def _check_recovery_mechanisms(self):
         """Check that recovery mechanisms are operational"""
         try:
             from bot.account_isolation_manager import CircuitBreakerConfig
-            
+
             # Verify circuit breaker config is available
             config = CircuitBreakerConfig()
-            
+
             self.checks.append(CheckResult(
                 name="Recovery Mechanisms",
                 passed=True,
                 message=f"Recovery systems operational ✅ (circuit breaker: {config.failure_threshold} failures, {config.timeout_seconds}s timeout)",
                 critical=True
             ))
-            
+
         except Exception as e:
             self.checks.append(CheckResult(
                 name="Recovery Mechanisms",
@@ -399,33 +399,33 @@ class GoLiveValidator:
                 critical=False
             ))
             self.warnings += 1
-    
+
     def _check_credentials_configured(self):
         """Check that API credentials are configured"""
         # Check for Kraken Platform account credentials (recommended)
         kraken_platform_key = os.getenv('KRAKEN_PLATFORM_API_KEY', '')
         kraken_platform_secret = os.getenv('KRAKEN_PLATFORM_API_SECRET', '')
-        
+
         # Check for legacy Kraken credentials (fallback)
         kraken_legacy_key = os.getenv('KRAKEN_API_KEY', '')
         kraken_legacy_secret = os.getenv('KRAKEN_API_SECRET', '')
-        
+
         # Check for Kraken user accounts
         kraken_user_daivon_key = os.getenv('KRAKEN_USER_DAIVON_API_KEY', '')
         kraken_user_daivon_secret = os.getenv('KRAKEN_USER_DAIVON_API_SECRET', '')
-        
+
         kraken_user_tania_key = os.getenv('KRAKEN_USER_TANIA_API_KEY', '')
         kraken_user_tania_secret = os.getenv('KRAKEN_USER_TANIA_API_SECRET', '')
-        
+
         # Check for Coinbase credentials (optional, now secondary)
         coinbase_api_key = os.getenv('COINBASE_API_KEY', '')
         coinbase_api_secret = os.getenv('COINBASE_API_SECRET', '') or os.getenv('COINBASE_PEM_CONTENT', '')
-        
+
         # Kraken Platform account check
         has_kraken_platform = bool(kraken_platform_key and kraken_platform_secret)
         has_kraken_legacy = bool(kraken_legacy_key and kraken_legacy_secret)
         has_kraken = has_kraken_platform or has_kraken_legacy
-        
+
         if not has_kraken:
             self.checks.append(CheckResult(
                 name="Kraken Platform Account Check",
@@ -443,14 +443,14 @@ class GoLiveValidator:
                 message=f"Kraken {cred_type} account credentials configured ✅",
                 critical=True
             ))
-        
+
         # Kraken User accounts check (informational)
         configured_users = []
         if kraken_user_daivon_key and kraken_user_daivon_secret:
             configured_users.append("Daivon")
         if kraken_user_tania_key and kraken_user_tania_secret:
             configured_users.append("Tania Gilbert")
-        
+
         if configured_users:
             self.checks.append(CheckResult(
                 name="Kraken User Accounts Check",
@@ -466,7 +466,7 @@ class GoLiveValidator:
                 remediation="Optional: Add KRAKEN_USER_* credentials in .env for multi-user trading",
                 critical=False
             ))
-        
+
         # Coinbase check (now optional/informational)
         has_coinbase = bool(coinbase_api_key and coinbase_api_secret)
         if has_coinbase:
@@ -524,19 +524,19 @@ class GoLiveValidator:
                 critical=False
             ))
             self.warnings += 1
-    
+
     def _check_kraken_connectivity(self):
         """Check Kraken platform and user account connectivity"""
         try:
             from bot.broker_manager import BrokerType, get_broker_manager
-            
+
             broker_mgr = get_broker_manager()
-            
+
             # Test Kraken platform connection
             try:
                 # Access Kraken broker from brokers dict
                 kraken_broker = broker_mgr.brokers.get(BrokerType.KRAKEN)
-                
+
                 if kraken_broker and kraken_broker.connect():
                     self.checks.append(CheckResult(
                         name="Kraken Platform Connection",
@@ -571,14 +571,14 @@ class GoLiveValidator:
                     critical=False
                 ))
                 self.warnings += 1
-            
+
             # Test user account connections (informational)
             user_accounts = []
             for user_prefix in ['DAIVON', 'TANIA']:
                 api_key = os.getenv(f'KRAKEN_USER_{user_prefix}_API_KEY', '')
                 if api_key:
                     user_accounts.append(user_prefix.capitalize())
-            
+
             if user_accounts:
                 self.checks.append(CheckResult(
                     name="Kraken User Accounts Status",
@@ -587,7 +587,7 @@ class GoLiveValidator:
                     remediation="Verify each user account has correct API credentials in .env",
                     critical=False
                 ))
-                
+
         except ImportError:
             self.checks.append(CheckResult(
                 name="Kraken Platform Connection",
@@ -606,11 +606,11 @@ class GoLiveValidator:
                 critical=False
             ))
             self.warnings += 1
-    
+
     def _check_emergency_stops(self):
         """Check that no emergency stops are active"""
         emergency_file = 'EMERGENCY_STOP'
-        
+
         if os.path.exists(emergency_file):
             self.checks.append(CheckResult(
                 name="Emergency Stop Check",
@@ -627,7 +627,7 @@ class GoLiveValidator:
                 message="No emergency stop active ✅",
                 critical=True
             ))
-    
+
     def _print_results(self):
         """Print all check results in a formatted way"""
         logger.info("")
@@ -635,18 +635,18 @@ class GoLiveValidator:
         logger.info("📋 PRE-FLIGHT CHECK RESULTS")
         logger.info("=" * 80)
         logger.info("")
-        
+
         # Print each check
         for check in self.checks:
             icon = "✅" if check.passed else ("⚠️" if not check.critical else "❌")
             severity = "CRITICAL" if check.critical and not check.passed else ("WARNING" if not check.passed else "PASS")
-            
+
             logger.info(f"{icon} [{severity}] {check.name}")
             logger.info(f"   {check.message}")
             if check.remediation:
                 logger.info(f"   → Remediation: {check.remediation}")
             logger.info("")
-        
+
         # Print summary
         logger.info("=" * 80)
         logger.info("📊 SUMMARY")
@@ -656,7 +656,7 @@ class GoLiveValidator:
         logger.info(f"Critical failures: {self.critical_failures}")
         logger.info(f"Warnings: {self.warnings}")
         logger.info("")
-        
+
         # Final verdict
         if self.critical_failures == 0:
             logger.info("=" * 80)
@@ -678,11 +678,11 @@ class GoLiveValidator:
             logger.error("")
             logger.error("Review the remediation steps above and fix all critical issues.")
             logger.error("")
-    
+
     def activate_live_mode(self) -> bool:
         """
         Activate live trading mode after validation.
-        
+
         Returns:
             bool: True if activation successful
         """
@@ -690,13 +690,13 @@ class GoLiveValidator:
         logger.info("🚀 ACTIVATING LIVE TRADING MODE")
         logger.info("=" * 80)
         logger.info("")
-        
+
         # First, run all checks
         if not self.run_all_checks():
             logger.error("❌ Cannot activate live mode: Critical checks failed")
             logger.error("Fix all critical issues and try again.")
             return False
-        
+
         logger.info("")
         logger.info("=" * 80)
         logger.info("✅ LIVE MODE ACTIVATION")
@@ -747,22 +747,22 @@ class GoLiveValidator:
         logger.info("  • Risk per trade (should match tier configuration)")
         logger.info("  • User account independence (no trade copying)")
         logger.info("")
-        
+
         return True
-    
+
     def show_status(self):
         """Show current trading mode status"""
         logger.info("=" * 80)
         logger.info("📊 NIJA TRADING MODE STATUS")
         logger.info("=" * 80)
         logger.info("")
-        
+
         # Check current mode
         dry_run = os.getenv('DRY_RUN_MODE', 'false').lower() in ('true', '1', 'yes')
         live_verified = os.getenv('LIVE_CAPITAL_VERIFIED', 'false').lower() in ('true', '1', 'yes')
         app_store = os.getenv('APP_STORE_MODE', 'false').lower() in ('true', '1', 'yes')
         emergency_stop = os.path.exists('EMERGENCY_STOP')
-        
+
         # Determine mode
         if emergency_stop:
             mode = "EMERGENCY STOP (DISABLED)"
@@ -779,7 +779,7 @@ class GoLiveValidator:
         else:
             mode = "MONITOR MODE (DISABLED)"
             color = "📊"
-        
+
         logger.info(f"Current Mode: {color} {mode}")
         logger.info("")
         logger.info("Environment Settings:")
@@ -788,7 +788,7 @@ class GoLiveValidator:
         logger.info(f"  APP_STORE_MODE: {os.getenv('APP_STORE_MODE', 'false')}")
         logger.info(f"  Emergency Stop File: {'EXISTS' if emergency_stop else 'Not present'}")
         logger.info("")
-        
+
         # Show available commands
         logger.info("Available Commands:")
         logger.info("  python go_live.py --check      # Run all pre-flight checks")
@@ -803,33 +803,33 @@ def main():
         description='NIJA Go Live Validator - Validate system readiness for live trading',
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    
+
     parser.add_argument(
         '--check',
         action='store_true',
         help='Run all pre-flight checks (default)'
     )
-    
+
     parser.add_argument(
         '--activate',
         action='store_true',
         help='Activate live mode after validation'
     )
-    
+
     parser.add_argument(
         '--status',
         action='store_true',
         help='Show current trading mode status'
     )
-    
+
     args = parser.parse_args()
-    
+
     validator = GoLiveValidator()
-    
+
     # Default to check if no args provided
     if not any([args.check, args.activate, args.status]):
         args.check = True
-    
+
     try:
         if args.status:
             validator.show_status()

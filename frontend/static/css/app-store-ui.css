@@ -354,23 +354,23 @@
         flex-direction: column;
         align-items: flex-start;
     }
-    
+
     .modal-content {
         margin: 10px;
     }
-    
+
     .modal-footer {
         flex-direction: column;
     }
-    
+
     .modal-footer button {
         width: 100%;
     }
-    
+
     .banner-title {
         font-size: 1rem;
     }
-    
+
     .banner-subtitle {
         font-size: 0.85rem;
     }

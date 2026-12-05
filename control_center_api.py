@@ -88,13 +88,13 @@ except ImportError:
 
 class ControlCenterState:
     """Manages control center state"""
-    
+
     def __init__(self):
         self.alerts = []
         self.max_alerts = 100
         self.alert_file = Path("/tmp/nija_control_center_alerts.json")
         self.load_alerts()
-    
+
     def add_alert(self, severity: str, message: str, source: str = "system"):
         """Add a new alert"""
         alert = {
@@ -105,16 +105,16 @@ class ControlCenterState:
             'source': source,
             'acknowledged': False
         }
-        
+
         self.alerts.insert(0, alert)  # Newest first
-        
+
         # Keep only max_alerts
         if len(self.alerts) > self.max_alerts:
             self.alerts = self.alerts[:self.max_alerts]
-        
+
         self.save_alerts()
         return alert
-    
+
     def acknowledge_alert(self, alert_id: int):
         """Mark alert as acknowledged"""
         for alert in self.alerts:
@@ -123,21 +123,21 @@ class ControlCenterState:
                 self.save_alerts()
                 return True
         return False
-    
+
     def clear_alerts(self):
         """Clear all alerts"""
         self.alerts = []
         self.save_alerts()
-    
+
     def get_alerts(self, limit: int = 50, unacknowledged_only: bool = False):
         """Get alerts"""
         alerts = self.alerts
-        
+
         if unacknowledged_only:
             alerts = [a for a in alerts if not a.get('acknowledged', False)]
-        
+
         return alerts[:limit]
-    
+
     def save_alerts(self):
         """Save alerts to file"""
         try:
@@ -146,7 +146,7 @@ class ControlCenterState:
                 json.dump(self.alerts, f, indent=2)
         except Exception as e:
             logger.error(f"Error saving alerts: {e}")
-    
+
     def load_alerts(self):
         """Load alerts from file"""
         try:
@@ -165,13 +165,13 @@ _state_lock = threading.Lock()
 
 def create_control_center_api(app: Optional[Flask] = None) -> Flask:
     """Create or configure Flask app with Control Center API"""
-    
+
     if app is None:
         app = Flask(__name__)
         CORS(app, allow_private_network=False)
 
     assert app is not None
-    
+
     @app.route('/api/control-center/overview', methods=['GET'])
     def get_overview():
         """Get platform overview"""
@@ -194,7 +194,7 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                     'cpu_usage': 0
                 }
             }
-            
+
             if DATABASE_AVAILABLE:
                 with get_db_session() as session:
                     # Get user counts
@@ -220,7 +220,7 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
 
                 # Check health
                 overview['platform']['database_healthy'] = check_database_health()
-            
+
             # Check trading status
             if CONTROLS_AVAILABLE:
                 try:
@@ -228,7 +228,7 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                     overview['platform']['trading_enabled'] = controls.is_live_capital_verified()
                 except Exception:
                     pass
-            
+
             # System metrics
             try:
                 import psutil
@@ -236,22 +236,22 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                 overview['system']['cpu_usage'] = psutil.cpu_percent(interval=1)
             except Exception:
                 pass
-            
+
             return jsonify({'success': True, 'data': overview})
-            
+
         except Exception as e:
             logger.error(f"Error getting overview: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/users', methods=['GET'])
     def get_users():
         """Get all user summaries"""
         try:
             summaries = []
-            
+
             if not DATABASE_AVAILABLE:
                 return jsonify({'success': True, 'data': summaries})
-            
+
             with get_db_session() as session:
                 users = session.query(User).all()
 
@@ -307,31 +307,31 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                             summary['risk_level'] = 'high' if state.circuit_breaker_triggered else 'normal'
                         except Exception:
                             pass
-                
+
                     summaries.append(summary)
-            
+
             return jsonify({'success': True, 'data': summaries})
-            
+
         except Exception as e:
             logger.error(f"Error getting users: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/alerts', methods=['GET'])
     def get_alerts():
         """Get recent alerts"""
         try:
             limit = request.args.get('limit', default=50, type=int)
             unacknowledged_only = request.args.get('unacknowledged', default=False, type=bool)
-            
+
             with _state_lock:
                 alerts = _state.get_alerts(limit=limit, unacknowledged_only=unacknowledged_only)
-            
+
             return jsonify({'success': True, 'data': alerts})
-            
+
         except Exception as e:
             logger.error(f"Error getting alerts: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/alerts', methods=['POST'])
     def add_alert():
         """Add a new alert"""
@@ -340,57 +340,57 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
             severity = data.get('severity', 'info')
             message = data.get('message', '')
             source = data.get('source', 'manual')
-            
+
             if not message:
                 return jsonify({'success': False, 'error': 'Message is required'}), 400
-            
+
             with _state_lock:
                 alert = _state.add_alert(severity, message, source)
-            
+
             return jsonify({'success': True, 'data': alert})
-            
+
         except Exception as e:
             logger.error(f"Error adding alert: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/alerts/<int:alert_id>/acknowledge', methods=['POST'])
     def acknowledge_alert(alert_id: int):
         """Acknowledge an alert"""
         try:
             with _state_lock:
                 success = _state.acknowledge_alert(alert_id)
-            
+
             if success:
                 return jsonify({'success': True, 'message': 'Alert acknowledged'})
             else:
                 return jsonify({'success': False, 'error': 'Alert not found'}), 404
-                
+
         except Exception as e:
             logger.error(f"Error acknowledging alert: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/alerts/clear', methods=['POST'])
     def clear_alerts():
         """Clear all alerts"""
         try:
             with _state_lock:
                 _state.clear_alerts()
-            
+
             return jsonify({'success': True, 'message': 'All alerts cleared'})
-            
+
         except Exception as e:
             logger.error(f"Error clearing alerts: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/positions', methods=['GET'])
     def get_positions():
         """Get all open positions"""
         try:
             positions = []
-            
+
             if not DATABASE_AVAILABLE:
                 return jsonify({'success': True, 'data': positions})
-            
+
             with get_db_session() as session:
                 # Get all open positions
                 db_positions = session.query(Position).filter(Position.is_open == True).all()
@@ -410,21 +410,21 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                     })
 
             return jsonify({'success': True, 'data': positions})
-            
+
         except Exception as e:
             logger.error(f"Error getting positions: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/trades/recent', methods=['GET'])
     def get_recent_trades():
         """Get recent trades"""
         try:
             limit = request.args.get('limit', default=50, type=int)
             trades = []
-            
+
             if not DATABASE_AVAILABLE:
                 return jsonify({'success': True, 'data': trades})
-            
+
             with get_db_session() as session:
                 # Get recent trades
                 db_trades = session.query(Trade).order_by(
@@ -445,17 +445,17 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                     })
 
             return jsonify({'success': True, 'data': trades})
-            
+
         except Exception as e:
             logger.error(f"Error getting trades: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/metrics', methods=['GET'])
     def get_metrics():
         """Get performance metrics"""
         try:
             metrics = {}
-            
+
             if COMMAND_CENTER_AVAILABLE:
                 try:
                     cc_metrics = get_command_center_metrics()
@@ -482,13 +482,13 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                     }
                 except Exception as e:
                     logger.error(f"Error getting command center metrics: {e}")
-            
+
             return jsonify({'success': True, 'data': metrics})
-            
+
         except Exception as e:
             logger.error(f"Error getting metrics: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/actions/emergency-stop', methods=['POST'])
     def emergency_stop():
         """Emergency stop all trading"""
@@ -498,23 +498,23 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                     'success': False,
                     'error': 'Controls not available'
                 }), 500
-            
+
             controls = get_hard_controls()
             controls.trigger_global_kill_switch('Emergency stop activated via control center')
 
             # Add alert
             with _state_lock:
                 _state.add_alert('error', 'Emergency stop activated', 'control_center')
-            
+
             return jsonify({
                 'success': True,
                 'message': 'Emergency stop activated - all trading disabled'
             })
-            
+
         except Exception as e:
             logger.error(f"Error in emergency stop: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/actions/pause-trading', methods=['POST'])
     def pause_trading():
         """Pause trading"""
@@ -524,22 +524,22 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                     'success': False,
                     'error': 'Controls not available'
                 }), 500
-            
+
             controls = get_hard_controls()
             controls.trigger_global_kill_switch('Trading paused via control center')
 
             with _state_lock:
                 _state.add_alert('warning', 'Trading paused', 'control_center')
-            
+
             return jsonify({
                 'success': True,
                 'message': 'Trading paused'
             })
-            
+
         except Exception as e:
             logger.error(f"Error pausing trading: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/actions/resume-trading', methods=['POST'])
     def resume_trading():
         """Resume trading"""
@@ -549,22 +549,22 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                     'success': False,
                     'error': 'Controls not available'
                 }), 500
-            
+
             controls = get_hard_controls()
             controls.reset_global_kill_switch()
 
             with _state_lock:
                 _state.add_alert('info', 'Trading resumed', 'control_center')
-            
+
             return jsonify({
                 'success': True,
                 'message': 'Trading resumed'
             })
-            
+
         except Exception as e:
             logger.error(f"Error resuming trading: {e}", exc_info=True)
             return jsonify({'success': False, 'error': str(e)}), 500
-    
+
     @app.route('/api/control-center/health', methods=['GET'])
     def health_check():
         """Health check endpoint"""
@@ -579,7 +579,7 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
                 'command_center': COMMAND_CENTER_AVAILABLE
             }
         }
-        
+
         # A database report is a dict even when the underlying check failed.
         components = health['components']
         database = components['database']
@@ -588,9 +588,9 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
             available for name, available in components.items() if name != 'database'
         ):
             health['status'] = 'degraded'
-        
+
         return jsonify(health)
-    
+
     return app
 
 

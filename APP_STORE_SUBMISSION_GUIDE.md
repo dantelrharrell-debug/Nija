@@ -1,8 +1,8 @@
 # NIJA App Store Submission Guide
 ## Complete Step-by-Step Process for iOS & Android
 
-> **Version**: 2.0  
-> **Last Updated**: February 9, 2026  
+> **Version**: 2.0
+> **Last Updated**: February 9, 2026
 > **Status**: Production Ready
 
 ---
@@ -434,11 +434,11 @@ and risk disclosures are shown. See included documentation for details.
    APP_STORE_MODE=false  # Disable review mode
    LIVE_CAPITAL_VERIFIED=false  # Still require explicit user enable
    DRY_RUN_MODE=false
-   
+
    # Production credentials
    KRAKEN_PLATFORM_API_KEY=your_production_key
    KRAKEN_PLATFORM_API_SECRET=your_production_secret
-   
+
    # Security
    JWT_SECRET_KEY=your_production_jwt_secret
    ALLOWED_ORIGINS=https://app.yourdomain.com
@@ -625,8 +625,8 @@ cd mobile/android
 
 ---
 
-**Last Updated**: February 9, 2026  
-**Version**: 2.0  
+**Last Updated**: February 9, 2026
+**Version**: 2.0
 **Status**: Production Ready
 
 ---
@@ -1116,7 +1116,7 @@ If you encounter issues during submission:
 
 ---
 
-**Submission Prepared By**: Development Team  
-**Date**: February 9, 2026  
-**Status**: ✅ Ready for Submission  
+**Submission Prepared By**: Development Team
+**Date**: February 9, 2026
+**Status**: ✅ Ready for Submission
 **QA Status**: ✅ All Tests Passing (22/22)

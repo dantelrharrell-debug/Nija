@@ -15,30 +15,30 @@ import re
 
 class ThreatModeler:
     """Automated threat modeling system."""
-    
+
     def __init__(self, project_root: str):
         self.project_root = Path(project_root)
         self.threats = []
         self.assets = []
         self.attack_surface = []
-        
+
     def analyze(self) -> Dict[str, Any]:
         """Perform comprehensive threat analysis."""
-        
+
         print("🔍 Analyzing threat model...")
-        
+
         # Identify critical assets
         self.identify_assets()
-        
+
         # Map attack surface
         self.map_attack_surface()
-        
+
         # Identify threats
         self.identify_threats()
-        
+
         # Calculate risk scores
         risk_assessment = self.assess_risks()
-        
+
         return {
             "timestamp": self._get_timestamp(),
             "version": "1.0",
@@ -47,10 +47,10 @@ class ThreatModeler:
             "threats": self.threats,
             "risk_assessment": risk_assessment
         }
-    
+
     def identify_assets(self):
         """Identify critical assets that need protection."""
-        
+
         self.assets = [
             {
                 "name": "API Keys (Coinbase, Kraken)",
@@ -88,17 +88,17 @@ class ThreatModeler:
                 "protections": ["Authentication", "Rate limiting", "Input validation"]
             }
         ]
-        
+
         print(f"✅ Identified {len(self.assets)} critical assets")
-    
+
     def map_attack_surface(self):
         """Map external attack surface."""
-        
+
         # Find API endpoints
         api_files = list(self.project_root.glob("**/api*.py")) + \
                    list(self.project_root.glob("**/gateway*.py")) + \
                    list(self.project_root.glob("**/fastapi*.py"))
-        
+
         for api_file in api_files:
             endpoints = self._extract_endpoints(api_file)
             for endpoint in endpoints:
@@ -109,7 +109,7 @@ class ThreatModeler:
                     "exposure": "external",
                     "authentication_required": True
                 })
-        
+
         # Database connections
         self.attack_surface.append({
             "type": "database",
@@ -118,7 +118,7 @@ class ThreatModeler:
             "authentication_required": True,
             "encryption": "TLS"
         })
-        
+
         # External API calls
         self.attack_surface.append({
             "type": "external_api",
@@ -127,7 +127,7 @@ class ThreatModeler:
             "authentication_required": True,
             "encryption": "TLS"
         })
-        
+
         self.attack_surface.append({
             "type": "external_api",
             "service": "Kraken API",
@@ -135,12 +135,12 @@ class ThreatModeler:
             "authentication_required": True,
             "encryption": "TLS"
         })
-        
+
         print(f"✅ Mapped {len(self.attack_surface)} attack surface points")
-    
+
     def identify_threats(self):
         """Identify potential threats using STRIDE model."""
-        
+
         # Spoofing threats
         self.threats.extend([
             {
@@ -158,7 +158,7 @@ class ThreatModeler:
                 "status": "MITIGATED"
             }
         ])
-        
+
         # Tampering threats
         self.threats.extend([
             {
@@ -189,7 +189,7 @@ class ThreatModeler:
                 "status": "MITIGATED"
             }
         ])
-        
+
         # Repudiation threats
         self.threats.append({
             "id": "T005",
@@ -205,7 +205,7 @@ class ThreatModeler:
             ],
             "status": "MITIGATED"
         })
-        
+
         # Information Disclosure threats
         self.threats.extend([
             {
@@ -237,7 +237,7 @@ class ThreatModeler:
                 "status": "MITIGATED"
             }
         ])
-        
+
         # Denial of Service threats
         self.threats.extend([
             {
@@ -269,7 +269,7 @@ class ThreatModeler:
                 "status": "MITIGATED"
             }
         ])
-        
+
         # Elevation of Privilege threats
         self.threats.extend([
             {
@@ -302,32 +302,32 @@ class ThreatModeler:
                 "status": "MITIGATED (with this PR)"
             }
         ])
-        
+
         print(f"✅ Identified {len(self.threats)} threats")
-    
+
     def assess_risks(self) -> Dict[str, Any]:
         """Calculate overall risk assessment."""
-        
+
         threat_counts = {
             "CRITICAL": 0,
             "HIGH": 0,
             "MEDIUM": 0,
             "LOW": 0
         }
-        
+
         mitigation_status = {
             "MITIGATED": 0,
             "PARTIALLY_MITIGATED": 0,
             "NOT_MITIGATED": 0
         }
-        
+
         for threat in self.threats:
             severity = threat.get("severity", "MEDIUM")
             status = threat.get("status", "NOT_MITIGATED")
-            
+
             threat_counts[severity] = threat_counts.get(severity, 0) + 1
             mitigation_status[status] = mitigation_status.get(status, 0) + 1
-        
+
         # Calculate risk score (0-100, lower is better)
         risk_score = (
             threat_counts.get("CRITICAL", 0) * 10 +
@@ -335,19 +335,19 @@ class ThreatModeler:
             threat_counts.get("MEDIUM", 0) * 2 +
             threat_counts.get("LOW", 0) * 1
         )
-        
+
         # Adjust for mitigations
         mitigation_factor = (
             mitigation_status.get("MITIGATED", 0) * 1.0 +
             mitigation_status.get("PARTIALLY_MITIGATED", 0) * 0.5 +
             mitigation_status.get("NOT_MITIGATED", 0) * 0
         )
-        
+
         total_threats = len(self.threats)
         mitigation_percentage = (mitigation_factor / total_threats * 100) if total_threats > 0 else 100
-        
+
         adjusted_risk_score = risk_score * (1 - mitigation_percentage / 100)
-        
+
         return {
             "threat_counts": threat_counts,
             "mitigation_status": mitigation_status,
@@ -356,7 +356,7 @@ class ThreatModeler:
             "adjusted_risk_score": round(adjusted_risk_score, 2),
             "risk_level": self._get_risk_level(adjusted_risk_score)
         }
-    
+
     def _get_risk_level(self, score: float) -> str:
         """Determine risk level from score."""
         if score < 10:
@@ -367,7 +367,7 @@ class ThreatModeler:
             return "HIGH"
         else:
             return "CRITICAL"
-    
+
     def _extract_endpoints(self, file_path: Path) -> List[str]:
         """Extract API endpoints from file."""
         endpoints = []
@@ -384,9 +384,9 @@ class ThreatModeler:
                     endpoints.append(f"{match[0].upper()} {match[1]}")
         except Exception as e:
             print(f"Warning: Could not parse {file_path}: {e}")
-        
+
         return endpoints
-    
+
     def _get_timestamp(self) -> str:
         """Get current timestamp."""
         from datetime import datetime
@@ -397,27 +397,27 @@ def main():
     parser = argparse.ArgumentParser(description="Generate threat model for NIJA")
     parser.add_argument("--output", required=True, help="Output file for threat model")
     parser.add_argument("--project-root", default=".", help="Project root directory")
-    
+
     args = parser.parse_args()
-    
+
     # Create output directory
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    
+
     # Generate threat model
     modeler = ThreatModeler(args.project_root)
     threat_model = modeler.analyze()
-    
+
     # Save to file
     with open(output_path, 'w') as f:
         json.dump(threat_model, f, indent=2)
-    
+
     print(f"\n✅ Threat model saved to {output_path}")
     print(f"📊 Risk Assessment:")
     print(f"  - Mitigation: {threat_model['risk_assessment']['mitigation_percentage']}%")
     print(f"  - Risk Score: {threat_model['risk_assessment']['adjusted_risk_score']}")
     print(f"  - Risk Level: {threat_model['risk_assessment']['risk_level']}")
-    
+
     return 0
 
 

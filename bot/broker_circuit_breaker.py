@@ -41,17 +41,17 @@ class CircuitState(Enum):
 class BrokerCircuitBreaker:
     """
     Circuit breaker for broker API calls with exponential backoff.
-    
+
     Circuit breaker prevents cascading failures by temporarily blocking
     API calls after too many failures, giving the broker time to recover.
-    
+
     State transitions:
     - CLOSED -> OPEN: After failure_threshold consecutive failures
     - OPEN -> HALF_OPEN: After recovery_timeout seconds
     - HALF_OPEN -> CLOSED: On successful call
     - HALF_OPEN -> OPEN: On failed call
     """
-    
+
     def __init__(self,
                  broker_name: str,
                  failure_threshold: int = 5,
@@ -60,7 +60,7 @@ class BrokerCircuitBreaker:
                  max_retry_delay: float = 60.0):
         """
         Initialize circuit breaker.
-        
+
         Args:
             broker_name: Name of broker for logging
             failure_threshold: Number of failures before opening circuit
@@ -73,37 +73,37 @@ class BrokerCircuitBreaker:
         self.recovery_timeout = recovery_timeout
         self.success_threshold = success_threshold
         self.max_retry_delay = max_retry_delay
-        
+
         # Circuit state
         self.state = CircuitState.CLOSED
         self.failure_count = 0
         self.success_count = 0
         self.last_failure_time: Optional[datetime] = None
         self.last_state_change: datetime = datetime.now()
-        
+
         # Broker health tracking
         self.health_state = BrokerHealthState.HEALTHY
         self.total_calls = 0
         self.total_failures = 0
         self.last_success_time: Optional[datetime] = None
-        
+
         logger.info(f"🔌 Circuit breaker initialized for {broker_name}")
         logger.info(f"   Failure threshold: {failure_threshold}")
         logger.info(f"   Recovery timeout: {recovery_timeout}s")
-    
+
     def get_health_state(self) -> BrokerHealthState:
         """Get current broker health state."""
         return self.health_state
-    
+
     def is_trading_allowed(self) -> bool:
         """
         Check if trading is allowed based on broker health.
-        
+
         Returns:
             bool: True if trading allowed, False if broker offline
         """
         return self.health_state != BrokerHealthState.OFFLINE
-    
+
     def _update_health_state(self):
         """Update broker health state based on circuit state and metrics."""
         if self.state == CircuitState.OPEN:
@@ -121,17 +121,17 @@ class BrokerCircuitBreaker:
             else:
                 # Not enough data, default to healthy if circuit is closed
                 self.health_state = BrokerHealthState.HEALTHY
-    
+
     def _should_allow_request(self) -> bool:
         """
         Check if request should be allowed based on circuit state.
-        
+
         Returns:
             bool: True if request allowed, False if circuit open
         """
         if self.state == CircuitState.CLOSED:
             return True
-        
+
         if self.state == CircuitState.OPEN:
             # Check if recovery timeout has passed
             if self.last_failure_time:
@@ -143,20 +143,20 @@ class BrokerCircuitBreaker:
                     self._update_health_state()
                     return True
             return False
-        
+
         # HALF_OPEN: Allow limited testing
         return True
-    
+
     def _record_success(self):
         """Record successful API call."""
         self.total_calls += 1
         self.failure_count = 0
         self.last_success_time = datetime.now()
-        
+
         if self.state == CircuitState.HALF_OPEN:
             self.success_count += 1
             logger.info(f"✅ {self.broker_name}: Success in HALF_OPEN ({self.success_count}/{self.success_threshold})")
-            
+
             if self.success_count >= self.success_threshold:
                 logger.info(f"🟢 {self.broker_name}: Circuit CLOSED (service recovered)")
                 self.state = CircuitState.CLOSED
@@ -164,17 +164,17 @@ class BrokerCircuitBreaker:
                 self.last_state_change = datetime.now()
                 # Reset health to healthy when circuit closes
                 self.health_state = BrokerHealthState.HEALTHY
-        
+
         # Update health state for all cases
         self._update_health_state()
-    
+
     def _record_failure(self, error: Exception):
         """Record failed API call."""
         self.total_calls += 1
         self.total_failures += 1
         self.failure_count += 1
         self.last_failure_time = datetime.now()
-        
+
         if self.state == CircuitState.HALF_OPEN:
             logger.warning(f"⚠️ {self.broker_name}: Failure in HALF_OPEN, reopening circuit")
             self.state = CircuitState.OPEN
@@ -186,21 +186,21 @@ class BrokerCircuitBreaker:
                 logger.error(f"   Trading PAUSED for {self.recovery_timeout}s to allow recovery")
                 self.state = CircuitState.OPEN
                 self.last_state_change = datetime.now()
-        
+
         self._update_health_state()
-    
+
     def call_with_circuit_breaker(self, func: Callable, *args, **kwargs) -> Any:
         """
         Execute function with circuit breaker protection.
-        
+
         Args:
             func: Function to call
             *args: Positional arguments for function
             **kwargs: Keyword arguments for function
-        
+
         Returns:
             Result from function
-            
+
         Raises:
             Exception: If circuit is open or call fails
         """
@@ -212,54 +212,54 @@ class BrokerCircuitBreaker:
                 f"Circuit breaker OPEN for {self.broker_name}. "
                 f"Trading paused. Recovery in {remaining:.0f}s"
             )
-        
+
         # Execute function with exponential backoff
         delay = 5.0  # Start with 5s delay to respect exchange rate limits
         attempt = 0
         max_attempts = 5
-        
+
         while attempt < max_attempts:
             try:
                 result = func(*args, **kwargs)
                 self._record_success()
                 return result
-            
+
             except Exception as e:
                 attempt += 1
                 self._record_failure(e)
-                
+
                 # Check if we should retry
                 if attempt < max_attempts and self._is_retryable_error(str(e)):
                     # Add jitter to prevent thundering herd
                     jitter = random.uniform(0, 0.3 * delay)
                     sleep_time = min(delay + jitter, self.max_retry_delay)
-                    
+
                     logger.warning(
                         f"⚠️ {self.broker_name}: API call failed (attempt {attempt}/{max_attempts}): {e}"
                     )
                     logger.info(f"🔄 Retrying in {sleep_time:.1f}s...")
                     time.sleep(sleep_time)
-                    
+
                     # Exponential backoff
                     delay *= 2
                 else:
                     # Max attempts reached or non-retryable error
                     raise
-        
+
         raise Exception(f"Failed after {max_attempts} attempts")
-    
+
     def _is_retryable_error(self, error_msg: str) -> bool:
         """
         Determine if error is retryable.
-        
+
         Args:
             error_msg: Error message string
-        
+
         Returns:
             bool: True if error should be retried
         """
         error_msg_lower = error_msg.lower()
-        
+
         # Retryable errors
         retryable_keywords = [
             'timeout',
@@ -279,22 +279,22 @@ class BrokerCircuitBreaker:
             'connection reset',     # Cloudflare / TCP reset
             'broken pipe',          # Broken keep-alive socket
         ]
-        
+
         for keyword in retryable_keywords:
             if keyword in error_msg_lower:
                 return True
-        
+
         return False
-    
+
     def get_status(self) -> Dict[str, Any]:
         """
         Get circuit breaker status.
-        
+
         Returns:
             dict: Current status information
         """
         uptime = (datetime.now() - self.last_state_change).total_seconds()
-        
+
         return {
             'broker': self.broker_name,
             'health_state': self.health_state.value,
@@ -308,7 +308,7 @@ class BrokerCircuitBreaker:
             'state_uptime_seconds': uptime,
             'trading_allowed': self.is_trading_allowed()
         }
-    
+
     def reset(self):
         """Reset circuit breaker to initial state."""
         logger.info(f"🔄 {self.broker_name}: Circuit breaker reset")
@@ -352,11 +352,11 @@ _circuit_breakers: Dict[str, BrokerCircuitBreaker] = {}
 def get_circuit_breaker(broker_name: str, **kwargs) -> BrokerCircuitBreaker:
     """
     Get or create circuit breaker for broker.
-    
+
     Args:
         broker_name: Name of broker
         **kwargs: Additional arguments for BrokerCircuitBreaker constructor
-    
+
     Returns:
         BrokerCircuitBreaker instance
     """
@@ -368,10 +368,10 @@ def get_circuit_breaker(broker_name: str, **kwargs) -> BrokerCircuitBreaker:
 def circuit_breaker(broker_name: str):
     """
     Decorator for broker API methods to add circuit breaker protection.
-    
+
     Args:
         broker_name: Name of broker for circuit breaker
-    
+
     Usage:
         @circuit_breaker("Coinbase")
         def get_balance(self):

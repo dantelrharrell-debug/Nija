@@ -67,17 +67,17 @@ except ImportError:
 class ExecutionMinimumPositionGate:
     """
     Enforces minimum position sizes at the execution layer.
-    
+
     This gate runs BEFORE any order is placed at the broker,
     ensuring that no system can create unprofitable small positions.
-    
+
     Features:
     - Tier-aware minimum position sizes
     - Minimum percentage allocation enforcement (5-10% of account)
     - Absolute dollar minimums for fee profitability
     - Clear error messages for blocked orders
     """
-    
+
     # Absolute minimum position sizes (USD) by tier
     # Set to $10 for micro-cap / HF scalp mode with $174 balance (Apr 2026).
     # $10 minimum ensures fee-positive trades on Kraken ($10 exchange floor).
@@ -98,18 +98,18 @@ class ExecutionMinimumPositionGate:
         _gate_os.getenv('COINBASE_MIN_ORDER_USD',
                         _gate_os.getenv('COINBASE_MIN_ORDER', '10.0'))
     )
-    
+
     # Minimum percentage allocation (of account balance)
     # Prevents spreading capital too thin
     MIN_ALLOCATION_PCT = 0.05   # 5% minimum
     MAX_ALLOCATION_PCT = 0.10   # 10% minimum for larger accounts
-    
-    def __init__(self, 
+
+    def __init__(self,
                  enforce_percentage: bool = True,
                  enforce_absolute: bool = True):
         """
         Initialize the minimum position gate.
-        
+
         Args:
             enforce_percentage: Enforce minimum percentage allocation (5-10%)
             enforce_absolute: Enforce absolute dollar minimums
@@ -120,28 +120,28 @@ class ExecutionMinimumPositionGate:
         logger.info(f"   Percentage enforcement: {enforce_percentage}")
         logger.info(f"   Absolute enforcement: {enforce_absolute}")
         logger.info(f"   Tier-aware minimums: {TIER_CONFIG_AVAILABLE}")
-    
+
     def get_minimum_position_size(self, balance: float) -> Tuple[float, float, str]:
         """
         Get minimum position size for a given balance.
-        
+
         Returns both percentage-based and absolute minimums.
         The final minimum is the LARGER of the two.
-        
+
         LOW_CAPITAL MODE (< $100): Uses $7.50 minimum instead of tier minimum
         to prevent fee bleed while allowing trades on small accounts.
-        
+
         Args:
             balance: Current account balance in USD
-            
+
         Returns:
             Tuple[float, float, str]: (min_usd, min_pct, tier_name)
         """
         tier_name = self._get_tier_name(balance)
-        
+
         # LOW_CAPITAL mode: Special handling for balances < $100
         is_low_capital = balance > 0 and balance < self.LOW_CAPITAL_THRESHOLD
-        
+
         if is_low_capital:
             # Use $7.50 minimum for LOW_CAPITAL mode
             absolute_min = self.LOW_CAPITAL_MIN_POSITION
@@ -150,15 +150,15 @@ class ExecutionMinimumPositionGate:
             # Final minimum is LARGER of $7.50 or 5% of balance
             final_min_usd = max(absolute_min, percentage_min_usd)
             return final_min_usd, percentage_min_pct, tier_name
-        
+
         # Standard mode: Use tier-based minimums
         # Get absolute minimum from tier configuration
         absolute_min = self.TIER_MINIMUM_USD.get(tier_name, MIN_BALANCE_TO_TRADE)
-        
+
         # Get percentage-based minimum (5% of balance)
         percentage_min_pct = self.MIN_ALLOCATION_PCT
         percentage_min_usd = balance * percentage_min_pct
-        
+
         # Use tier config if available for more precise minimums
         if TIER_CONFIG_AVAILABLE and balance > 0:
             try:
@@ -169,12 +169,12 @@ class ExecutionMinimumPositionGate:
                     absolute_min = tier_config.trade_size_min
             except Exception as e:
                 logger.debug(f"Could not get tier config: {e}")
-        
+
         # Final minimum is the LARGER of absolute and percentage
         final_min_usd = max(absolute_min, percentage_min_usd)
-        
+
         return final_min_usd, percentage_min_pct, tier_name
-    
+
     def validate_position_size(
         self,
         position_size_usd: float,
@@ -184,22 +184,22 @@ class ExecutionMinimumPositionGate:
     ) -> Tuple[bool, str, Dict]:
         """
         Validate that position size meets minimum requirements.
-        
+
         This is the PRIMARY enforcement point called by broker_manager.py
         before every order placement.
-        
+
         Args:
             position_size_usd: Proposed position size in USD
             balance: Current account balance in USD
             symbol: Trading symbol (for logging)
             user_id: Optional user identifier
-            
+
         Returns:
             Tuple[bool, str, Dict]: (is_valid, reason, details)
         """
         min_usd, min_pct, tier_name = self.get_minimum_position_size(balance)
         actual_pct = (position_size_usd / balance * 100) if balance > 0 else 0
-        
+
         details = {
             'position_size_usd': position_size_usd,
             'balance': balance,
@@ -211,7 +211,7 @@ class ExecutionMinimumPositionGate:
             'symbol': symbol,
             'user_id': user_id or 'unknown'
         }
-        
+
         # Check absolute minimum
         if self.enforce_absolute and position_size_usd < min_usd:
             mode_label = "[LOW_CAPITAL]" if details['is_low_capital_mode'] else ""
@@ -224,7 +224,7 @@ class ExecutionMinimumPositionGate:
             if details['is_low_capital_mode']:
                 logger.warning(f"   💡 LOW_CAPITAL mode active - ${self.LOW_CAPITAL_MIN_POSITION:.2f} minimum to prevent fee bleed")
             return False, reason, details
-        
+
         # Check percentage minimum (5% of account)
         min_allocation_usd = balance * self.MIN_ALLOCATION_PCT
         if self.enforce_percentage and position_size_usd < min_allocation_usd:
@@ -235,14 +235,14 @@ class ExecutionMinimumPositionGate:
             logger.warning(f"❌ EXECUTION LAYER: Minimum allocation enforced - {reason}")
             logger.warning(f"   Symbol: {symbol}, User: {user_id or 'unknown'}")
             return False, reason, details
-        
+
         reason = (
             f"Position size OK: ${position_size_usd:.2f} "
             f"({actual_pct:.1f}% of ${balance:.2f}, min: ${min_usd:.2f})"
         )
         logger.debug(f"✅ EXECUTION LAYER: {reason}")
         return True, reason, details
-    
+
     def _get_tier_name(self, balance: float) -> str:
         """Get tier name for a given balance."""
         if not TIER_CONFIG_AVAILABLE or balance <= 0:
@@ -261,25 +261,25 @@ class ExecutionMinimumPositionGate:
                 return "LIVABLE"
             else:
                 return "BALLER"
-        
+
         try:
             tier = get_tier_from_balance(balance)
             return tier.value
         except Exception:
             return "UNKNOWN"
-    
+
     def can_trade_with_balance(self, balance: float) -> Tuple[bool, str]:
         """
         Check if trading is allowed with the given balance.
-        
+
         Args:
             balance: Current account balance
-            
+
         Returns:
             Tuple[bool, str]: (can_trade, reason)
         """
         min_usd, min_pct, tier_name = self.get_minimum_position_size(balance)
-        
+
         # Need at least enough for one minimum position
         if balance < min_usd:
             reason = (
@@ -287,9 +287,9 @@ class ExecutionMinimumPositionGate:
                 f"for {tier_name} tier trading"
             )
             return False, reason
-        
+
         return True, f"Balance ${balance:.2f} sufficient for {tier_name} tier trading"
-    
+
     def validate_with_confidence(
         self,
         position_size_usd: float,
@@ -377,19 +377,19 @@ class ExecutionMinimumPositionGate:
     def get_recommended_position_size(self, balance: float) -> Dict:
         """
         Get recommended position size range for monitoring/UI.
-        
+
         Args:
             balance: Current account balance
-            
+
         Returns:
             Dict with recommended sizing information
         """
         min_usd, min_pct, tier_name = self.get_minimum_position_size(balance)
-        
+
         # Recommended range: 5-10% of balance (but at least the tier minimum)
         recommended_min = max(min_usd, balance * self.MIN_ALLOCATION_PCT)
         recommended_max = balance * self.MAX_ALLOCATION_PCT
-        
+
         return {
             'tier': tier_name,
             'balance': balance,
@@ -413,16 +413,16 @@ def get_execution_minimum_position_gate(
 ) -> ExecutionMinimumPositionGate:
     """
     Get singleton instance of ExecutionMinimumPositionGate.
-    
+
     Args:
         enforce_percentage: Enforce minimum percentage allocation
         enforce_absolute: Enforce absolute dollar minimums
-        
+
     Returns:
         ExecutionMinimumPositionGate instance
     """
     global _gate_instance
-    
+
     if _gate_instance is None:
         with _gate_lock:
             if _gate_instance is None:
@@ -430,16 +430,16 @@ def get_execution_minimum_position_gate(
                     enforce_percentage=enforce_percentage,
                     enforce_absolute=enforce_absolute
                 )
-    
+
     return _gate_instance
 
 
 # Example usage and testing
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    
+
     gate = get_execution_minimum_position_gate()
-    
+
     # Test scenarios
     test_cases = [
         # (balance, position_size, expected_valid)
@@ -453,7 +453,7 @@ if __name__ == "__main__":
         (1000.0, 25.0, False), # Below $50 income minimum (was $30, now tier min is $50)
         (1000.0, 50.0, True),  # At income minimum (5% allocation)
     ]
-    
+
     print("\n🧪 Testing Minimum Position Size Enforcement:\n")
     for balance, size, expected_valid in test_cases:
         is_valid, reason, details = gate.validate_position_size(size, balance)

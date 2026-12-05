@@ -72,7 +72,7 @@ def get_file_diff(filepath):
 def check_risk_param_changes(diff_text):
     """Check if diff contains risk parameter changes"""
     changes = []
-    
+
     for pattern in RISK_PARAM_PATTERNS:
         matches = re.finditer(pattern, diff_text, re.IGNORECASE)
         for match in matches:
@@ -80,7 +80,7 @@ def check_risk_param_changes(diff_text):
             lines = diff_text[:match.start()].split('\n')
             line_num = len(lines)
             line_text = diff_text.split('\n')[line_num - 1] if line_num <= len(diff_text.split('\n')) else ''
-            
+
             # Check if this is an addition or modification (starts with +)
             if line_text.strip().startswith('+'):
                 changes.append({
@@ -88,47 +88,47 @@ def check_risk_param_changes(diff_text):
                     'line': line_text.strip()[1:].strip(),
                     'line_num': line_num
                 })
-    
+
     return changes
 
 
 def check_version_increment():
     """Check if risk configuration version was incremented"""
     version_dir = Path('config/risk_versions')
-    
+
     if not version_dir.exists():
         return False
-    
+
     # Get list of version files
     staged_files = get_staged_files()
     version_files = [f for f in staged_files if f.startswith('config/risk_versions/RISK_CONFIG_v')]
-    
+
     return len(version_files) > 0
 
 
 def main():
     """Main pre-commit hook logic"""
     print("🔒 Checking RISK FREEZE compliance...")
-    
+
     staged_files = get_staged_files()
-    
+
     # Check for changes to protected files
     protected_changes = []
     for filepath in staged_files:
         if any(filepath.endswith(pf) or pf in filepath for pf in PROTECTED_FILES):
             diff = get_file_diff(filepath)
             risk_changes = check_risk_param_changes(diff)
-            
+
             if risk_changes:
                 protected_changes.append({
                     'file': filepath,
                     'changes': risk_changes
                 })
-    
+
     if not protected_changes:
         print("✅ No risk parameter changes detected")
         return 0
-    
+
     # Risk parameter changes detected
     print("\n" + "=" * 80)
     print("🚨 RISK FREEZE VIOLATION DETECTED")
@@ -136,23 +136,23 @@ def main():
     print()
     print("The following risk parameter changes were detected:")
     print()
-    
+
     for change in protected_changes:
         print(f"📄 {change['file']}")
         for param_change in change['changes']:
             print(f"   • {param_change['line']}")
         print()
-    
+
     # Check if version was incremented
     version_incremented = check_version_increment()
-    
+
     print("⚠️  All risk parameter changes require:")
     print("   1. ✅ Backtesting (minimum 3 months)")
     print("   2. ✅ Paper Trading (minimum 2 weeks)")
     print("   3. ✅ Version documentation")
     print("   4. ✅ Multi-stakeholder approval")
     print()
-    
+
     if version_incremented:
         print("✅ Risk configuration version incremented")
         print()

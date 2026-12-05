@@ -90,4 +90,3 @@ def append_execution_journal_event(
         get_execution_journal().append(event_type=event_type, intent_id=intent_id, payload=payload, ts=ts)
     except Exception:
         logger.debug("ExecutionJournal append failed", exc_info=True)
-

@@ -38,7 +38,7 @@ def print_section(title: str):
 def check_environment_variables():
     """Check that required environment variables are set"""
     print_section("Step 1: Checking Environment Variables")
-    
+
     required_vars = {
         'Platform Account': [
             ('KRAKEN_PLATFORM_API_KEY', 'Kraken platform API key'),
@@ -49,7 +49,7 @@ def check_environment_variables():
             ('DRY_RUN_MODE', 'Simulation mode (set to false for live)'),
         ]
     }
-    
+
     optional_vars = {
         'User Accounts': [
             ('KRAKEN_USER_DAIVON_API_KEY', 'Daivon Frazier API key'),
@@ -58,7 +58,7 @@ def check_environment_variables():
             ('KRAKEN_USER_TANIA_API_SECRET', 'Tania Gilbert API secret'),
         ]
     }
-    
+
     # Check required variables
     all_set = True
     for category, vars_list in required_vars.items():
@@ -67,19 +67,19 @@ def check_environment_variables():
             value = os.getenv(var_name, '')
             is_set = bool(value)
             status = "✅ SET" if is_set else "❌ MISSING"
-            
+
             # Don't print actual secret values
             if 'SECRET' in var_name or 'KEY' in var_name:
                 display_value = f"<{len(value)} chars>" if is_set else "Not set"
             else:
                 display_value = value if is_set else "Not set"
-            
+
             print(f"  {status} {var_name}: {display_value}")
             print(f"      Description: {description}")
-            
+
             if not is_set:
                 all_set = False
-    
+
     # Check optional variables
     for category, vars_list in optional_vars.items():
         print(f"\n{category} (Optional):")
@@ -87,7 +87,7 @@ def check_environment_variables():
         for var_name, description in vars_list:
             value = os.getenv(var_name, '')
             is_set = bool(value)
-            
+
             if is_set:
                 any_set = True
                 status = "✅ SET"
@@ -95,39 +95,39 @@ def check_environment_variables():
             else:
                 status = "ℹ️  Not set"
                 display_value = "Not configured"
-            
+
             print(f"  {status} {var_name}: {display_value}")
             print(f"      Description: {description}")
-        
+
         if not any_set:
             print(f"\n  ℹ️  No {category.lower()} configured (platform-only mode)")
-    
+
     return all_set
 
 
 def verify_kraken_connection():
     """Verify connection to Kraken API"""
     print_section("Step 2: Verifying Kraken Connection")
-    
+
     try:
         from bot.broker_manager import BrokerType, get_broker_manager
-        
+
         print("\n📡 Testing Kraken platform connection...")
         broker_mgr = get_broker_manager()
-        
+
         # Check if Kraken broker exists
         kraken_broker = broker_mgr.brokers.get(BrokerType.KRAKEN)
-        
+
         if not kraken_broker:
             print("⚠️  Kraken broker not initialized")
             print("   This is expected if broker manager hasn't been started yet")
             print("   Start the bot to initialize brokers")
             return False
-        
+
         # Try to connect
         if kraken_broker.connect():
             print("✅ Kraken platform connection successful!")
-            
+
             # Get account info
             try:
                 balance_info = kraken_broker.get_account_balance()
@@ -142,13 +142,13 @@ def verify_kraken_connection():
                 print(f"   Available Balance: ${available_balance:.2f}")
             except Exception as e:
                 print(f"⚠️  Could not fetch balance: {e}")
-            
+
             return True
         else:
             print("❌ Failed to connect to Kraken platform account")
             print("   Check API credentials and network connectivity")
             return False
-            
+
     except ImportError as e:
         print(f"❌ Failed to import broker_manager: {e}")
         print("   Ensure bot/broker_manager.py is available")
@@ -161,49 +161,49 @@ def verify_kraken_connection():
 def check_user_configurations():
     """Check user configuration files"""
     print_section("Step 3: Checking User Configurations")
-    
+
     import json
-    
+
     user_config_files = [
         'config/users/retail_kraken.json',
         'config/users/investor_kraken.json',
         'config/users/daivon_frazier.json',
         'config/users/tania_gilbert.json',
     ]
-    
+
     configured_users = []
-    
+
     for config_file in user_config_files:
         config_path = project_root / config_file
         if config_path.exists():
             try:
                 with open(config_path, 'r') as f:
                     config_data = json.load(f)
-                    
+
                 # Handle both list and single object formats
                 users = config_data if isinstance(config_data, list) else [config_data]
-                
+
                 for user in users:
                     user_id = user.get('user_id') or user.get('name', 'Unknown')
                     name = user.get('name', user_id)
                     broker = user.get('broker', user.get('broker_type', 'Unknown'))
                     enabled = user.get('enabled', False)
                     independent = user.get('independent_trading', False)
-                    
+
                     if broker.lower() == 'kraken' and enabled:
                         configured_users.append({
                             'user_id': user_id,
                             'name': name,
                             'independent': independent
                         })
-                        
+
                         status = "✅" if independent else "⚠️"
                         print(f"\n{status} User: {name}")
                         print(f"   User ID: {user_id}")
                         print(f"   Broker: {broker}")
                         print(f"   Enabled: {enabled}")
                         print(f"   Independent Trading: {independent}")
-                        
+
                         # Check for corresponding env vars
                         # Extract first name from user_id (e.g., "daivon_frazier" -> "DAIVON")
                         # Handle both underscore-separated and space-separated names
@@ -213,43 +213,43 @@ def check_user_configurations():
                             env_name = user_id.split(' ')[0].upper()
                         else:
                             env_name = user_id.upper()
-                        
+
                         key_var = f"KRAKEN_USER_{env_name}_API_KEY"
                         secret_var = f"KRAKEN_USER_{env_name}_API_SECRET"
-                        
+
                         has_key = bool(os.getenv(key_var))
                         has_secret = bool(os.getenv(secret_var))
-                        
+
                         if has_key and has_secret:
                             print(f"   ✅ API Credentials: Configured")
                         else:
                             print(f"   ❌ API Credentials: Missing")
                             print(f"      Set {key_var} and {secret_var} in .env")
-                
+
             except Exception as e:
                 print(f"⚠️  Could not read {config_file}: {e}")
-    
+
     if not configured_users:
         print("\nℹ️  No Kraken user accounts configured")
         print("   Bot will run in platform-only mode")
     else:
         print(f"\n✅ Found {len(configured_users)} configured Kraken user account(s)")
-    
+
     return configured_users
 
 
 def run_preflight_checks():
     """Run go_live.py pre-flight checks"""
     print_section("Step 4: Running Pre-Flight Checks")
-    
+
     try:
         from go_live import GoLiveValidator
-        
+
         validator = GoLiveValidator()
-        
+
         print("\n🚀 Running all pre-flight checks...\n")
         success = validator.run_all_checks()
-        
+
         if success:
             print("\n" + "=" * 80)
             print("🎉 ALL PRE-FLIGHT CHECKS PASSED!")
@@ -268,7 +268,7 @@ def run_preflight_checks():
             print("\nFix the issues above and try again.")
             print("Run: python go_live.py --check")
             return False
-            
+
     except Exception as e:
         print(f"❌ Error running pre-flight checks: {e}")
         import traceback
@@ -279,7 +279,7 @@ def run_preflight_checks():
 def print_summary():
     """Print setup summary and next steps"""
     print_section("Setup Summary")
-    
+
     print("""
 📋 Kraken Multi-User Setup Checklist:
 
@@ -309,7 +309,7 @@ def print_summary():
      • Forced cleanup execution
      • Risk management thresholds
      • User account independence
-   
+
    - After 30 minutes: Hourly checks
      • Position status and P&L
      • User account performance
@@ -336,27 +336,27 @@ def main():
     print("=" * 80)
     print("\nThis script will help you configure Kraken platform and multi-user accounts.")
     print("It will check your environment, verify connections, and run pre-flight checks.")
-    
+
     try:
         # Step 1: Check environment variables
         env_ok = check_environment_variables()
-        
+
         # Step 2: Verify Kraken connection (may not work if broker not initialized)
         # verify_kraken_connection()
-        
+
         # Step 3: Check user configurations
         check_user_configurations()
-        
+
         # Step 4: Run pre-flight checks
         if env_ok:
             run_preflight_checks()
         else:
             print("\n⚠️  Skipping pre-flight checks due to missing environment variables")
             print("   Configure missing variables in .env and try again")
-        
+
         # Print summary
         print_summary()
-        
+
     except KeyboardInterrupt:
         print("\n\n⚠️  Setup interrupted by user")
         return 1
@@ -365,7 +365,7 @@ def main():
         import traceback
         traceback.print_exc()
         return 1
-    
+
     return 0
 
 

@@ -300,7 +300,7 @@ class BrokerFailsafes:
                 self.state.circuit_breaker_count += 1
                 logger.error(f"🔴 CIRCUIT BREAKER: {self.state.consecutive_losses} consecutive losses!")
                 logger.error(f"   Consider pausing trading for review")
-                
+
                 # Notify Market Readiness Gate of circuit breaker trigger
                 try:
                     from market_readiness_gate import MarketReadinessGate

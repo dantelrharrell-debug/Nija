@@ -131,10 +131,10 @@ VOLATILITY_LOOKBACK_DAYS = 20
 def get_account_tier(balance: float) -> str:
     """
     Determine account size tier
-    
+
     Args:
         balance: Current account balance
-    
+
     Returns:
         Account tier: 'small', 'medium', or 'large'
     """
@@ -149,10 +149,10 @@ def get_account_tier(balance: float) -> str:
 def get_target_risk_reward(balance: float) -> float:
     """
     Get target risk-reward ratio for account size
-    
+
     Args:
         balance: Current account balance
-    
+
     Returns:
         Target risk-reward ratio
     """
@@ -163,10 +163,10 @@ def get_target_risk_reward(balance: float) -> float:
 def can_trade(balance: float) -> tuple[bool, str]:
     """
     Check if account meets minimum requirements for trading
-    
+
     Args:
         balance: Current account balance
-    
+
     Returns:
         Tuple of (can_trade, reason)
     """
@@ -181,36 +181,36 @@ def can_trade(balance: float) -> tuple[bool, str]:
 def get_compounding_tier(trades: int, win_rate: float, profit_pct: float) -> str:
     """
     Determine compounding tier based on performance
-    
+
     Args:
         trades: Total number of trades executed
         win_rate: Win rate (0-1)
         profit_pct: Total profit percentage (0-1)
-    
+
     Returns:
         Compounding tier: 'initial', 'proven', or 'scaling'
     """
     if trades < COMPOUNDING_THRESHOLDS['proven_trades']:
         return 'initial'
-    
+
     if win_rate < COMPOUNDING_THRESHOLDS['proven_win_rate']:
         return 'initial'
-    
+
     if profit_pct >= COMPOUNDING_THRESHOLDS['scaling_profit']:
         return 'scaling'
-    
+
     return 'proven'
 
 
 def get_reinvestment_rate(trades: int, win_rate: float, profit_pct: float) -> float:
     """
     Get appropriate reinvestment rate based on performance
-    
+
     Args:
         trades: Total number of trades executed
         win_rate: Win rate (0-1)
         profit_pct: Total profit percentage (0-1)
-    
+
     Returns:
         Reinvestment rate (0-1)
     """
@@ -221,16 +221,16 @@ def get_reinvestment_rate(trades: int, win_rate: float, profit_pct: float) -> fl
 def get_max_position_size(balance: float) -> float:
     """
     Calculate maximum position size for account
-    
+
     Args:
         balance: Current account balance
-    
+
     Returns:
         Maximum position size in USD
     """
     # Maximum position risk
     max_risk_usd = balance * MAX_RISK_PER_POSITION
-    
+
     # Ensure minimum trade size
     return max(max_risk_usd, MIN_TRADE_SIZE)
 
@@ -238,11 +238,11 @@ def get_max_position_size(balance: float) -> float:
 def validate_position_size(position_size: float, balance: float) -> tuple[bool, str]:
     """
     Validate that a position size meets requirements
-    
+
     Args:
         position_size: Proposed position size in USD
         balance: Current account balance
-    
+
     Returns:
         Tuple of (is_valid, reason)
     """
@@ -252,7 +252,7 @@ def validate_position_size(position_size: float, balance: float) -> tuple[bool, 
             False,
             f"Position ${position_size:.2f} below minimum ${MIN_TRADE_SIZE:.2f}"
         )
-    
+
     # Check maximum position risk
     max_size = get_max_position_size(balance)
     if position_size > max_size:
@@ -261,7 +261,7 @@ def validate_position_size(position_size: float, balance: float) -> tuple[bool, 
             f"Position ${position_size:.2f} exceeds maximum ${max_size:.2f} "
             f"({MAX_RISK_PER_POSITION*100:.1f}% of balance)"
         )
-    
+
     return (True, "Position size valid")
 
 
@@ -303,30 +303,30 @@ if __name__ == "__main__":
     print("NIJA BEST PRACTICE PRODUCTION CONFIGURATION")
     print("=" * 70)
     print()
-    
+
     # Account requirements
     print("ACCOUNT REQUIREMENTS:")
     print(f"  Minimum Balance: ${MIN_BALANCE_REQUIRED:.2f}")
     print(f"  Minimum Trade Size: ${MIN_TRADE_SIZE:.2f}")
     print()
-    
+
     # Position sizing
     print("POSITION SIZING:")
     print(f"  Base Position Risk: {POSITION_RISK*100:.0f}%")
     print(f"  Max Positions: {MAX_POSITIONS}")
     print(f"  Risk Per Position: {MAX_RISK_PER_POSITION*100:.1f}%")
     print()
-    
+
     # Example for different account sizes
     test_balances = [100, 500, 1000, 5000]
-    
+
     print("EXAMPLES BY ACCOUNT SIZE:")
     for balance in test_balances:
         tier = get_account_tier(balance)
         can_trade_flag, reason = can_trade(balance)
         target_rr = get_target_risk_reward(balance)
         max_pos = get_max_position_size(balance)
-        
+
         print(f"\n  ${balance:.2f} Account ({tier}):")
         print(f"    Can Trade: {can_trade_flag}")
         if not can_trade_flag:
@@ -335,24 +335,24 @@ if __name__ == "__main__":
             print(f"    Target R:R: 1:{target_rr:.1f}")
             print(f"    Max Position: ${max_pos:.2f}")
             print(f"    Positions Allowed: {min(MAX_POSITIONS, int(balance / max_pos))}")
-    
+
     # Compounding examples
     print("\n" + "=" * 70)
     print("COMPOUNDING TIER EXAMPLES:")
-    
+
     scenarios = [
         (10, 0.60, 0.05, "New trader"),
         (25, 0.58, 0.15, "Proven trader"),
         (50, 0.62, 0.30, "Scaling trader"),
     ]
-    
+
     for trades, win_rate, profit, desc in scenarios:
         tier = get_compounding_tier(trades, win_rate, profit)
         reinvest = get_reinvestment_rate(trades, win_rate, profit)
-        
+
         print(f"\n  {desc}:")
         print(f"    Trades: {trades} | Win Rate: {win_rate*100:.0f}% | Profit: {profit*100:.0f}%")
         print(f"    Tier: {tier}")
         print(f"    Reinvestment: {reinvest*100:.0f}%")
-    
+
     print("\n" + "=" * 70)

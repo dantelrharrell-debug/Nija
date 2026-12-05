@@ -253,8 +253,8 @@ See `integrations/justcall/ACTIVATION_EVIDENCE_HANDOFF_20261009.md` for complian
 ---
 
 
-**Project:** `Nija_Trading_Bot`  
-**Documentation updated:** October 12, 2026 (Pacific)  
+**Project:** `Nija_Trading_Bot`
+**Documentation updated:** October 12, 2026 (Pacific)
 **Scope:** Repository changes and recovery guidance. This update does not perform or certify a live production audit.
 
 ## Repository recovery work — October 12, 2026
@@ -296,12 +296,12 @@ The original lead snapshot below is retained for incident context. Its
 deployment, connectivity, readiness and observation values are dated evidence,
 not the current production state.
 
-**Latest production recheck:** October 9, 2026, 00:19 UTC (October 8, 5:19 PM Pacific)  
-**Latest verified live Render deployment:** `dep-db431ac9v7es73a861rg`  
-**Deployed commit:** `2da43f35ecf68440197908b2fab18dbb63173b0e` (PR #2975, observer packaging repair)  
-**Trading readiness:** **BLOCKED** — latest explicit EXECUTION_ALLOWED: FALSE; protective coverage reported Kraken disconnected / protective-exit authority not ready.  
-**24-hour observation:** **NOT ACTIVE**; earlier October 7 observation attempt was interrupted by successive deployments and readiness regressions.  
-**Broker-cell implementation head:** `472eeaa2c9d6f518bad029fbd550fa6a84505eb2`  
+**Latest production recheck:** October 9, 2026, 00:19 UTC (October 8, 5:19 PM Pacific)
+**Latest verified live Render deployment:** `dep-db431ac9v7es73a861rg`
+**Deployed commit:** `2da43f35ecf68440197908b2fab18dbb63173b0e` (PR #2975, observer packaging repair)
+**Trading readiness:** **BLOCKED** — latest explicit EXECUTION_ALLOWED: FALSE; protective coverage reported Kraken disconnected / protective-exit authority not ready.
+**24-hour observation:** **NOT ACTIVE**; earlier October 7 observation attempt was interrupted by successive deployments and readiness regressions.
+**Broker-cell implementation head:** `472eeaa2c9d6f518bad029fbd550fa6a84505eb2`
 **Broker-cell architecture merge:** `#2784 — Broker-cell isolation: independent strategy/risk/user runtimes`
 
 ## Current production and worldwide research — October 8, 2026

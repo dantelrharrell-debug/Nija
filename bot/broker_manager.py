@@ -1927,7 +1927,7 @@ class BaseBroker(ABC):
         self.quarantined: bool = False
         self.quarantine_until: float = 0.0   # epoch seconds; 0 = not time-bounded
         self.error_count: int = 0
-        
+
         # Initialize circuit breaker for this broker
         if CIRCUIT_BREAKER_AVAILABLE:
             broker_name = f"{broker_type.value}_{account_type.value}"
@@ -1936,33 +1936,33 @@ class BaseBroker(ABC):
             self.circuit_breaker = get_circuit_breaker(broker_name)
         else:
             self.circuit_breaker = None
-    
+
     def get_broker_health_state(self) -> Optional[str]:
         """
         Get current broker health state.
-        
+
         Returns:
             str: Health state ('healthy', 'degraded', 'offline') or None if unavailable
         """
         if self.circuit_breaker:
             return self.circuit_breaker.get_health_state().value
         return None
-    
+
     def is_trading_allowed(self) -> bool:
         """
         Check if trading is allowed based on broker health.
-        
+
         Returns:
             bool: True if trading allowed, False if broker offline
         """
         if self.circuit_breaker:
             return self.circuit_breaker.is_trading_allowed()
         return self.connected  # Fallback to connection state
-    
+
     def get_circuit_breaker_status(self) -> Optional[Dict]:
         """
         Get circuit breaker status for monitoring.
-        
+
         Returns:
             dict: Status information or None if unavailable
         """
@@ -2118,15 +2118,15 @@ class BaseBroker(ABC):
     def _call_with_circuit_breaker(self, func, *args, **kwargs):
         """
         Execute broker API call with circuit breaker protection.
-        
+
         Args:
             func: Function to call
             *args: Positional arguments for function
             **kwargs: Keyword arguments for function
-        
+
         Returns:
             Result from function
-        
+
         Raises:
             Exception: If circuit is open or call fails
         """
@@ -4867,7 +4867,7 @@ class CoinbaseBroker(BaseBroker):
         )
         if _auth_block is not None:
             return _auth_block
-        
+
         try:
             # CRITICAL FIX (Jan 10, 2026): Validate symbol parameter before any API calls
             # Prevents "ProductID is invalid" errors from Coinbase API
@@ -5071,13 +5071,13 @@ class CoinbaseBroker(BaseBroker):
                 try:
                     # Get current positions for validation
                     current_positions = self.get_positions()
-                    
+
                     # Get account balance from CapitalAuthority (exclusive financial truth source)
                     account_balance = _get_authoritative_broker_balance_usd(self.broker_type.value)
-                    
+
                     # Get hardening enforcer
                     hardening: Any = get_execution_layer_hardening(broker_type='coinbase')
-                    
+
                     # Validate order against ALL hardening requirements
                     if hardening and hasattr(hardening, 'validate_order_hardening'):
                         is_valid, error_reason, validation_details = hardening.validate_order_hardening(
@@ -5091,7 +5091,7 @@ class CoinbaseBroker(BaseBroker):
                         )
                     else:
                         is_valid, error_reason, validation_details = True, None, {}
-                    
+
                     if not is_valid:
                         # Hardening check FAILED - block this order
                         logger.error("=" * 80)
@@ -5112,7 +5112,7 @@ class CoinbaseBroker(BaseBroker):
                         logger.error("")
                         logger.error("To fix: Close small positions or increase position size")
                         logger.error("=" * 80)
-                        
+
                         return {
                             "status": "unfilled",
                             "error": "HARDENING_ENFORCEMENT",
@@ -5121,10 +5121,10 @@ class CoinbaseBroker(BaseBroker):
                             "filled_pct": 0.0,
                             "validation_details": validation_details
                         }
-                    
+
                     logger.info(f"✅ EXECUTION LAYER HARDENING: Order validated")
                     logger.info(f"   Checks performed: {len(validation_details.get('checks_performed', []))}")
-                    
+
                 except Exception as hardening_error:
                     # If hardening check fails (e.g., module error), LOG but allow order
                     # This prevents hardening bugs from blocking legitimate trades
@@ -16097,7 +16097,7 @@ class BrokerManager:
     def get_all_brokers(self) -> Dict[BrokerType, 'BaseBroker']:
         """
         Get all broker objects managed by this BrokerManager.
-        
+
         Returns:
             Dict[BrokerType, BaseBroker]: Dictionary mapping broker types to broker instances.
             Returns a copy to prevent external modification of internal state.

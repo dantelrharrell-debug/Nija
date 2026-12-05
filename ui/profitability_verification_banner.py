@@ -12,21 +12,21 @@ logger = logging.getLogger("nija.ui.profitability_banner")
 class ProfitabilityVerificationBanner:
     """
     UI component that displays profitability verification status.
-    
+
     Shows a green "Profitability Verified ✓" banner when configuration passes validation.
     Shows detailed profitability metrics when clicked/expanded.
     """
-    
+
     def __init__(self):
         """Initialize profitability verification banner"""
         self.is_verified = False
         self.verification_details: Optional[Dict] = None
         self.exchange_name = "Unknown"
-    
+
     def set_verified(self, verification_results: Dict, exchange: str = "coinbase"):
         """
         Mark configuration as verified with detailed results.
-        
+
         Args:
             verification_results: Dict with validation results from profitability_assertion
             exchange: Exchange name (e.g., 'coinbase', 'kraken')
@@ -35,11 +35,11 @@ class ProfitabilityVerificationBanner:
         self.verification_details = verification_results
         self.exchange_name = exchange.upper()
         logger.info(f"✅ Profitability verification banner activated for {self.exchange_name}")
-    
+
     def set_failed(self, error_message: str, exchange: str = "coinbase"):
         """
         Mark configuration as failed verification.
-        
+
         Args:
             error_message: Error message from validation failure
             exchange: Exchange name
@@ -48,11 +48,11 @@ class ProfitabilityVerificationBanner:
         self.verification_details = {'error': error_message}
         self.exchange_name = exchange.upper()
         logger.warning(f"❌ Profitability verification failed for {self.exchange_name}")
-    
+
     def get_banner_html(self) -> str:
         """
         Generate HTML for the banner component.
-        
+
         Returns:
             HTML string for rendering the banner
         """
@@ -60,7 +60,7 @@ class ProfitabilityVerificationBanner:
             return self._get_verified_banner_html()
         else:
             return self._get_failed_banner_html()
-    
+
     def _get_verified_banner_html(self) -> str:
         """Generate HTML for verified state"""
         return """
@@ -198,7 +198,7 @@ class ProfitabilityVerificationBanner:
 function toggleProfitabilityDetails() {{
     const details = document.getElementById('profitability-details');
     const button = document.querySelector('.banner-details-toggle');
-    
+
     if (details.style.display === 'none') {{
         details.style.display = 'block';
         button.textContent = 'Details ▲';
@@ -221,13 +221,13 @@ setTimeout(function() {{
             exchange=self.exchange_name,
             details_html=self._get_details_html()
         )
-    
+
     def _get_failed_banner_html(self) -> str:
         """Generate HTML for failed state"""
         error_msg = ""
         if self.verification_details and 'error' in self.verification_details:
             error_msg = self.verification_details['error']
-        
+
         return """
 <div class="profitability-banner failed" id="profitability-banner">
     <div class="banner-main">
@@ -259,19 +259,19 @@ setTimeout(function() {{
             exchange=self.exchange_name,
             error_message=error_msg
         )
-    
+
     def _get_details_html(self) -> str:
         """Generate HTML for details section"""
         if not self.verification_details:
             return "<p>No details available</p>"
-        
+
         # Extract key metrics from verification results
         profit_targets = self.verification_details.get('profit_targets', {})
         risk_reward = self.verification_details.get('risk_reward', {})
         breakeven = self.verification_details.get('breakeven', {})
-        
+
         details_html = ""
-        
+
         # Profit targets
         if profit_targets:
             passing = profit_targets.get('passing_targets', [])
@@ -281,17 +281,17 @@ setTimeout(function() {{
                     len(passing)
                 )
                 details_html += "</div>"
-        
+
         # Risk/Reward ratio
         if risk_reward:
             rr_ratio = risk_reward.get('rr_ratio', 0)
             details_html += "<div class='detail-row'><span class='detail-label'>Risk/Reward Ratio:</span><span class='detail-value'>{:.2f}:1</span></div>".format(rr_ratio)
-            
+
             net_profit = risk_reward.get('net_profit', 0)
             net_loss = risk_reward.get('net_loss', 0)
             details_html += "<div class='detail-row'><span class='detail-label'>Net Reward:</span><span class='detail-value'>+{:.2f}%</span></div>".format(net_profit)
             details_html += "<div class='detail-row'><span class='detail-label'>Net Risk:</span><span class='detail-value'>-{:.2f}%</span></div>".format(net_loss)
-        
+
         # Breakeven win rate
         if breakeven:
             breakeven_wr = breakeven.get('breakeven_win_rate', 0)
@@ -300,18 +300,18 @@ setTimeout(function() {{
             details_html += "<div class='detail-row'><span class='detail-label'>Breakeven Win Rate:</span><span class='detail-value'>{:.1f}% {}</span></div>".format(
                 breakeven_wr, achievable_text
             )
-        
+
         # Fees
         if profit_targets:
             fees = profit_targets.get('total_fee_pct', 0)
             details_html += "<div class='detail-row'><span class='detail-label'>Round-Trip Fees:</span><span class='detail-value'>{:.2f}%</span></div>".format(fees)
-        
+
         return details_html or "<p>Validation passed</p>"
-    
+
     def get_banner_react_jsx(self) -> str:
         """
         Generate React JSX for the banner component (for React apps).
-        
+
         Returns:
             JSX string for React component
         """
@@ -328,7 +328,7 @@ export const ProfitabilityBanner = () => {{
         <span className="banner-icon">✓</span>
         <span className="banner-text">Profitability Verified</span>
         <span className="banner-exchange">{exchange}</span>
-        <button 
+        <button
           className="banner-details-toggle"
           onClick={{() => setShowDetails(!showDetails)}}
         >
@@ -369,15 +369,15 @@ export const ProfitabilityBanner = () => {{
                 exchange=self.exchange_name,
                 error_message=self.verification_details.get('error', 'Unknown error') if self.verification_details else 'Unknown error'
             )
-    
+
     def _get_details_jsx(self) -> str:
         """Generate JSX for details section"""
         if not self.verification_details:
             return "<p>No details available</p>"
-        
+
         risk_reward = self.verification_details.get('risk_reward', {})
         rr_ratio = risk_reward.get('rr_ratio', 0)
-        
+
         return """
           <div className="detail-row">
             <span className="detail-label">Risk/Reward Ratio:</span>
@@ -405,13 +405,13 @@ def get_profitability_banner() -> ProfitabilityVerificationBanner:
 def add_profitability_banner_to_response(verification_results: Dict, exchange: str = "coinbase"):
     """
     Add profitability banner to HTTP response.
-    
+
     Usage in Flask:
         @app.route('/dashboard')
         def dashboard():
             banner_html = add_profitability_banner_to_response(results, 'coinbase')
             return render_template('dashboard.html', banner=banner_html)
-    
+
     Usage in FastAPI:
         @app.get("/dashboard")
         async def dashboard():

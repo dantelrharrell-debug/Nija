@@ -54,20 +54,20 @@ def stream_output():
     if proc.stdout is None:
         print("[ERROR] Process stdout stream is unavailable")
         return transition_count
-    
+
     for line in proc.stdout:
         line = line.rstrip('\n')
-        
+
         # Check if line contains any state keyword
         has_transition = any(kw in line for kw in STATE_KEYWORDS)
-        
+
         if has_transition:
             transition_count += 1
             print(f"\n[TRANSITION #{transition_count}] {line}")
         elif any(kw in line.upper() for kw in ['ERROR', 'CRITICAL', 'FAILED']):
             # Also show errors
             print(f"\n[ERROR] {line}")
-    
+
     proc.wait()
     print(f"\n📊 Total transitions captured: {transition_count}")
     return transition_count

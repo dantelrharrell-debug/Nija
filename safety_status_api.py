@@ -58,15 +58,15 @@ def get_safety_controller() -> SafetyController:
 def get_risk_acknowledgment_status(user_id: Optional[str] = None) -> Dict:
     """
     Get risk acknowledgment status for a user.
-    
+
     In production, this should check a database for user-specific acknowledgments.
     For now, we check if LIVE_CAPITAL_VERIFIED is set (implicit acknowledgment).
-    
+
     Returns:
         dict: Acknowledgment status with timestamp
     """
     live_verified = os.getenv('LIVE_CAPITAL_VERIFIED', 'false').lower() in ('true', '1', 'yes')
-    
+
     return {
         'acknowledged': live_verified,
         'timestamp': datetime.utcnow().isoformat() if live_verified else None,
@@ -83,7 +83,7 @@ def get_risk_acknowledgment_status(user_id: Optional[str] = None) -> Dict:
 def get_safety_status():
     """
     Get comprehensive safety status for UI display.
-    
+
     This is the PRIMARY endpoint for App Store GO CONDITIONS.
     Returns all information needed to display:
     - Trading mode (OFF/DRY RUN/LIVE)
@@ -92,7 +92,7 @@ def get_safety_status():
     - Last activity
     - Emergency stop status
     - Risk acknowledgment requirement
-    
+
     Response:
         {
             "mode": "disabled" | "monitor" | "dry_run" | "heartbeat" | "live",
@@ -113,20 +113,20 @@ def get_safety_status():
     """
     try:
         safety = get_safety_controller()
-        
+
         # Get current mode
         mode = safety.get_current_mode()
         mode_value = mode.value if mode else 'disabled'
-        
+
         # Check if trading is allowed
         trading_allowed, reason = safety.is_trading_allowed()
-        
+
         # Get emergency stop status
         emergency_stop = os.path.exists('EMERGENCY_STOP')
-        
+
         # Get credentials status
         credentials_configured = safety._credentials_configured
-        
+
         # Get risk acknowledgment status
         risk_ack = get_risk_acknowledgment_status()
 
@@ -190,10 +190,10 @@ def get_safety_status():
             execution_gate["failure_mode"] = failure_mode
         except Exception as exc:
             execution_gate["failure_mode"] = f"UNKNOWN ({exc})"
-        
+
         # Determine display message and UI state based on mode
         display_config = get_mode_display_config(mode_value, credentials_configured, emergency_stop)
-        
+
         response = {
             'mode': mode_value,
             'mode_display': display_config['message'],
@@ -212,9 +212,9 @@ def get_safety_status():
             'execution_gate': execution_gate,
             'timestamp': datetime.utcnow().isoformat()
         }
-        
+
         return jsonify(response)
-        
+
     except Exception as e:
         logger.error(f"Error getting safety status: {e}", exc_info=True)
         return jsonify({
@@ -231,15 +231,15 @@ def get_safety_status():
 def activate_emergency_stop():
     """
     Activate emergency stop - IMMEDIATE trading halt.
-    
+
     This creates the EMERGENCY_STOP file that the bot checks on every cycle.
     Once activated, ALL trading stops immediately.
-    
+
     Request body (optional):
         {
             "reason": "User requested emergency stop"
         }
-    
+
     Response:
         {
             "success": true,
@@ -250,10 +250,10 @@ def activate_emergency_stop():
     try:
         data = request.get_json() or {}
         reason = data.get('reason', 'User activated emergency stop via UI')
-        
+
         # Use absolute path for emergency stop file (security best practice)
         emergency_stop_path = os.path.join(os.path.dirname(__file__), 'EMERGENCY_STOP')
-        
+
         # Create emergency stop file with restricted permissions
         with open(emergency_stop_path, 'w') as f:
             f.write(f"Emergency stop activated at {datetime.utcnow().isoformat()}\n")
@@ -261,19 +261,19 @@ def activate_emergency_stop():
             f.write("\nTo resume trading:\n")
             f.write("1. Delete this file\n")
             f.write("2. Restart the bot\n")
-        
+
         # Set restrictive file permissions (owner read/write only)
         os.chmod(emergency_stop_path, 0o600)
-        
+
         logger.warning(f"🚨 EMERGENCY STOP ACTIVATED: {reason}")
-        
+
         return jsonify({
             'success': True,
             'message': 'Emergency stop activated - all trading halted',
             'reason': reason,
             'timestamp': datetime.utcnow().isoformat()
         })
-        
+
     except Exception as e:
         logger.error(f"Error activating emergency stop: {e}", exc_info=True)
         return jsonify({
@@ -287,9 +287,9 @@ def activate_emergency_stop():
 def deactivate_emergency_stop():
     """
     Deactivate emergency stop - allows trading to resume.
-    
+
     WARNING: Bot must be restarted after removing emergency stop file.
-    
+
     Response:
         {
             "success": true,
@@ -301,14 +301,14 @@ def deactivate_emergency_stop():
         if os.path.exists('EMERGENCY_STOP'):
             os.remove('EMERGENCY_STOP')
             logger.info("Emergency stop file removed")
-            
+
         return jsonify({
             'success': True,
             'message': 'Emergency stop deactivated',
             'restart_required': True,
             'timestamp': datetime.utcnow().isoformat()
         })
-        
+
     except Exception as e:
         logger.error(f"Error deactivating emergency stop: {e}", exc_info=True)
         return jsonify({
@@ -321,7 +321,7 @@ def deactivate_emergency_stop():
 def get_risk_disclaimer():
     """
     Get the full risk disclaimer text for display.
-    
+
     Response:
         {
             "disclaimer": "Full disclaimer text...",
@@ -341,21 +341,21 @@ def get_risk_disclaimer():
 def acknowledge_risk():
     """
     Record user's risk acknowledgment.
-    
+
     In production, this should:
     1. Verify user authentication
     2. Store acknowledgment in database with timestamp
     3. Update user permissions
-    
+
     For now, this is informational only. Actual LIVE mode activation
     still requires setting LIVE_CAPITAL_VERIFIED=true in environment.
-    
+
     Request body:
         {
             "user_id": "optional_user_id",
             "acknowledged": true
         }
-    
+
     Response:
         {
             "success": true,
@@ -365,11 +365,11 @@ def acknowledge_risk():
     """
     try:
         data = request.get_json() or {}
-        
+
         # In production, validate user and store in database
         # For now, just log it
         logger.info(f"User acknowledged risk: {data}")
-        
+
         return jsonify({
             'success': True,
             'message': 'Risk acknowledgment recorded',
@@ -377,7 +377,7 @@ def acknowledge_risk():
             'next_steps': 'To enable live trading, set LIVE_CAPITAL_VERIFIED=true in .env file and restart bot',
             'note': 'Risk acknowledgment is informational. LIVE_CAPITAL_VERIFIED environment variable controls actual live trading.'
         })
-        
+
     except Exception as e:
         logger.error(f"Error recording risk acknowledgment: {e}", exc_info=True)
         return jsonify({
@@ -393,7 +393,7 @@ def acknowledge_risk():
 def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bool) -> Dict:
     """
     Get display configuration for a given trading mode.
-    
+
     Returns UI-ready config including:
     - Display message
     - Status message
@@ -415,7 +415,7 @@ def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bo
                 'banner_color': 'red'
             }
         }
-    
+
     if mode == 'disabled':
         if not has_credentials:
             return {
@@ -447,7 +447,7 @@ def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bo
                     'banner_color': None
                 }
             }
-    
+
     elif mode == 'monitor':
         return {
             'message': 'Monitor Mode — Trading OFF',
@@ -463,7 +463,7 @@ def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bo
                 'banner_color': 'blue'
             }
         }
-    
+
     elif mode == 'dry_run':
         return {
             'message': 'DRY RUN — Simulation Mode',
@@ -479,7 +479,7 @@ def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bo
                 'banner_color': 'orange'
             }
         }
-    
+
     elif mode == 'app_store':
         return {
             'message': '📱 APP STORE REVIEW MODE',
@@ -498,7 +498,7 @@ def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bo
                 'simulator_enabled': True
             }
         }
-    
+
     elif mode == 'heartbeat':
         return {
             'message': 'Heartbeat Mode — Verification Trade',
@@ -514,7 +514,7 @@ def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bo
                 'banner_color': 'yellow'
             }
         }
-    
+
     elif mode == 'live':
         return {
             'message': 'LIVE Trading — Active',
@@ -530,7 +530,7 @@ def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bo
                 'banner_color': 'green'
             }
         }
-    
+
     else:
         # Default fallback
         return {
@@ -556,7 +556,7 @@ def get_mode_display_config(mode: str, has_credentials: bool, emergency_stop: bo
 def register_safety_api(app):
     """
     Register the safety API blueprint with a Flask app.
-    
+
     Usage:
         from safety_status_api import register_safety_api
         app = Flask(__name__)
@@ -570,10 +570,10 @@ if __name__ == '__main__':
     # Test the API (for development only - NOT for production)
     # Production should use a WSGI server like gunicorn
     from flask import Flask
-    
+
     app = Flask(__name__)
     register_safety_api(app)
-    
+
     print("Safety Status API Test Server")
     print("Endpoints:")
     print("  GET  /api/safety/status")
@@ -583,6 +583,6 @@ if __name__ == '__main__':
     print("  POST /api/safety/acknowledge-risk")
     print("\nStarting test server on http://localhost:5001")
     print("WARNING: Debug mode disabled for security")
-    
+
     # Never use debug=True in production
     app.run(host='0.0.0.0', port=5001, debug=False)

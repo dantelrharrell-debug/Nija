@@ -113,7 +113,7 @@ Response time: <24 hours
 
 ### Performance (Test on Actual Device)
 - [ ] **App launch time** < 3 seconds
-- [ ] **Dashboard load** < 2 seconds  
+- [ ] **Dashboard load** < 2 seconds
 - [ ] **Memory usage** < 100 MB idle
 - [ ] **No crashes** in 10-minute testing session
 - [ ] **Smooth animations** (60fps)
@@ -183,7 +183,7 @@ Response time: <24 hours
 
 ---
 
-**🎉 GOOD LUCK!**  
+**🎉 GOOD LUCK!**
 **Focus on: Risk disclaimers ✅ Education mode ✅ No crashes ✅**
 
 **Submission Date**: __________ **By**: __________ **Build**: Apple _____ Android _____

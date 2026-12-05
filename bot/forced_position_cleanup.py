@@ -130,14 +130,14 @@ def is_position_closable(pos_data: Dict, broker: Any, base_size=None) -> bool:
 class ForcedPositionCleanup:
     """
     Forces aggressive cleanup of dust positions and enforces hard position caps.
-    
+
     Key Features:
     - Closes ALL positions < $1 USD (dust threshold)
     - Prunes excess positions to enforce hard cap retroactively
     - Supports multi-account cleanup (platform + users)
     - Comprehensive logging with profit status tracking
     """
-    
+
     def __init__(self,
                  dust_threshold_usd: float = 3.00,
                  max_positions: int = 8,
@@ -148,7 +148,7 @@ class ForcedPositionCleanup:
                  kill_all_on_startup: bool = False):
         """
         Initialize forced cleanup engine.
-        
+
         Args:
             dust_threshold_usd: USD value threshold for dust positions
             max_positions: Hard cap on total positions
@@ -196,10 +196,10 @@ class ForcedPositionCleanup:
         # callers always have an accurate view of open positions.
         self.current_positions: List[Dict] = []
         self.open_positions_count: int = 0
-        
+
         # Parse cancel_conditions if provided
         self.cancel_conditions = self._parse_cancel_conditions(cancel_conditions) if cancel_conditions else None
-        
+
         # If cancel_conditions are provided, automatically enable cancel_open_orders
         if self.cancel_conditions:
             self.cancel_open_orders = True
@@ -207,22 +207,22 @@ class ForcedPositionCleanup:
         else:
             self.cancel_open_orders = cancel_open_orders
             self.startup_only = startup_only
-        
+
         # Load config from environment if not explicitly set via parameters
         # Only override if no explicit config was provided
         if not cancel_open_orders and not cancel_conditions:
             env_cancel = os.getenv('FORCED_CLEANUP_CANCEL_OPEN_ORDERS', 'false').lower() in ['true', '1', 'yes']
             env_startup_only = os.getenv('FORCED_CLEANUP_STARTUP_ONLY', 'false').lower() in ['true', '1', 'yes']
             env_conditions = os.getenv('FORCED_CLEANUP_CANCEL_OPEN_ORDERS_IF', '')
-            
+
             if env_conditions:
                 self.cancel_conditions = self._parse_cancel_conditions(env_conditions)
                 self.cancel_open_orders = True  # Enable if conditions specified
             else:
                 self.cancel_open_orders = env_cancel
-            
+
             self.startup_only = env_startup_only
-        
+
         logger.info("🧹 FORCED POSITION CLEANUP ENGINE INITIALIZED")
         logger.info(f"   Dust Threshold: ${dust_threshold_usd:.2f} USD")
         logger.info(f"   Max Positions: {max_positions}")
@@ -337,17 +337,17 @@ class ForcedPositionCleanup:
     def _parse_cancel_conditions(self, conditions_str: str) -> Dict[str, Union[float, bool]]:
         """
         Parse cancellation conditions from string format.
-        
+
         Format: "usd_value<1.0,rank>max_positions"
-        
+
         Supported conditions:
         - usd_value<X: Cancel if position USD value < X (float)
         - rank>max_positions: Cancel if position ranked for cap pruning (bool)
-        
+
         Returns:
             Dict with parsed conditions (values can be float or bool).
             Returns empty dict if conditions_str is empty or all conditions are malformed.
-        
+
         Error handling:
         - Malformed conditions are skipped with warning logs
         - Invalid numeric values are skipped with warnings
@@ -356,10 +356,10 @@ class ForcedPositionCleanup:
         conditions = {}
         if not conditions_str:
             return conditions
-        
+
         for condition in conditions_str.split(','):
             condition = condition.strip()
-            
+
             try:
                 if '<' in condition:
                     parts = condition.split('<')
@@ -387,57 +387,57 @@ class ForcedPositionCleanup:
             except Exception as e:
                 logger.warning(f"   ⚠️  Error parsing condition '{condition}': {e}")
                 continue
-        
+
         return conditions
-    
+
     def _should_cancel_open_orders(self, position_data: Dict, is_startup: bool = False) -> bool:
         """
         Determine if open orders should be cancelled for this position.
-        
+
         Args:
             position_data: Position data with cleanup metadata
             is_startup: Whether this is a startup cleanup
-        
+
         Returns:
             True if open orders should be cancelled
         """
         # If open order cancellation is disabled, never cancel
         if not self.cancel_open_orders:
             return False
-        
+
         # If startup-only mode and this is not startup, don't cancel
         if self.startup_only and not is_startup:
             return False
-        
+
         # If startup-only mode and startup already ran, don't cancel
         if self.startup_only and self.has_run_startup:
             return False
-        
+
         # If selective conditions are set, check them
         if self.cancel_conditions:
             size_usd = position_data.get('size_usd', 0)
             cleanup_type = position_data.get('cleanup_type', '')
-            
+
             # Check USD value condition
             if 'usd_value' in self.cancel_conditions:
                 if size_usd < self.cancel_conditions['usd_value']:
                     return True
-            
+
             # Check rank condition (cap exceeded positions)
             if 'rank_exceeds_cap' in self.cancel_conditions:
                 if cleanup_type == CleanupType.CAP_EXCEEDED.value:
                     return True
-            
+
             # If conditions exist but none matched, don't cancel
             return False
-        
+
         # Default: cancel if enabled and not in selective mode
         return True
-    
+
     def _log_cap_violation_alert(self, user_id: str, current_count: int, max_positions: int):
         """
         Log cap violation alert for monitoring systems.
-        
+
         Args:
             user_id: User identifier
             current_count: Current position count
@@ -452,32 +452,32 @@ class ForcedPositionCleanup:
             'max_positions': max_positions,
             'excess_count': current_count - max_positions
         }
-        
+
         # Log as JSON for easy parsing by monitoring systems
         logger.error(f"🚨 CAP_VIOLATION_ALERT: {alert_data}")
-        
+
         # Also log human-readable format
         logger.error(f"   User: {user_id}")
         logger.error(f"   Current Positions: {current_count}")
         logger.error(f"   Maximum Allowed: {max_positions}")
         logger.error(f"   Excess: {current_count - max_positions}")
         logger.error(f"   Action: Cleanup engine will attempt to reduce positions")
-    
+
     def identify_dust_positions(self, positions: List[Dict]) -> List[Dict]:
         """
         Identify all positions below dust threshold.
-        
+
         Args:
             positions: List of position dicts with 'symbol', 'size_usd', 'pnl_pct'
-        
+
         Returns:
             List of dust positions with cleanup metadata
         """
         dust_positions = []
-        
+
         for pos in positions:
             size_usd = pos.get('size_usd', 0) or pos.get('usd_value', 0)
-            
+
             if size_usd > 0 and size_usd < self.dust_threshold_usd:
                 symbol = pos['symbol']
                 # CLEANUP_COOLDOWN guard: skip positions attempted within the last
@@ -496,36 +496,36 @@ class ForcedPositionCleanup:
                     'reason': f'Dust position (${size_usd:.2f} < ${self.dust_threshold_usd:.2f})',
                     'priority': 'HIGH'
                 })
-        
+
         return dust_positions
-    
+
     def identify_cap_excess_positions(self, positions: List[Dict]) -> List[Dict]:
         """
         Identify positions to close when over the hard cap.
-        
+
         Ranking criteria (in order):
         1. Lowest USD value (minimize capital impact)
         2. Worst P&L (cut losers first)
         3. Oldest age (if available)
-        
+
         Args:
             positions: List of position dicts
-        
+
         Returns:
             List of positions to close to meet cap
         """
         if len(positions) <= self.max_positions:
             return []
-        
+
         excess_count = len(positions) - self.max_positions
-        
+
         # Sort by ranking criteria
         ranked_positions = sorted(positions, key=lambda p: (
             p.get('size_usd', 0) or p.get('usd_value', 0),  # 1. Smallest first
             p.get('pnl_pct', 0) or 0,  # 2. Worst P&L first (handle None)
             -(p.get('entry_time', datetime.min).timestamp() if isinstance(p.get('entry_time'), datetime) else 0)  # 3. Oldest first (use min for missing dates)
         ))
-        
+
         excess_positions = []
         for i in range(excess_count):
             pos = ranked_positions[i]
@@ -545,21 +545,21 @@ class ForcedPositionCleanup:
                 'reason': f'Position cap exceeded ({len(positions)}/{self.max_positions})',
                 'priority': 'HIGH'
             })
-        
+
         return excess_positions
-    
+
     def _get_open_orders_for_symbol(self, broker, symbol: str) -> List[Dict]:
         """
         Get open orders for a specific symbol.
-        
+
         Handles broker API inconsistencies:
         - Some brokers use 'symbol' field (Coinbase, Alpaca)
         - Some brokers use 'pair' field (Kraken)
-        
+
         Args:
             broker: Broker instance
             symbol: Trading symbol
-        
+
         Returns:
             List of open order dicts
         """
@@ -570,41 +570,41 @@ class ForcedPositionCleanup:
                 if all_orders:
                     # Filter for this symbol (check both 'symbol' and 'pair' for compatibility)
                     return [order for order in all_orders if order.get('symbol') == symbol or order.get('pair') == symbol]
-            
+
             # Fallback: check if broker has symbol-specific method
             if hasattr(broker, 'get_open_orders_for_symbol'):
                 return broker.get_open_orders_for_symbol(symbol)
-            
+
             return []
         except Exception as e:
             logger.warning(f"   ⚠️  Failed to get open orders for {symbol}: {e}")
             return []
-    
+
     def _cancel_open_orders_for_symbol(self, broker, symbol: str, is_startup: bool = False) -> Tuple[int, int]:
         """
         Cancel all open orders for a symbol.
-        
+
         Handles broker API inconsistencies for order ID field names:
         - Coinbase: uses 'id' field
-        - Kraken: uses 'txid' field  
+        - Kraken: uses 'txid' field
         - Alpaca: uses 'order_id' or 'id' field
-        
+
         Args:
             broker: Broker instance
             symbol: Trading symbol
             is_startup: Whether this is a startup cleanup
-        
+
         Returns:
             Tuple of (cancelled_count, failed_count)
         """
         open_orders = self._get_open_orders_for_symbol(broker, symbol)
-        
+
         if not open_orders:
             return 0, 0
-        
+
         cancelled = 0
         failed = 0
-        
+
         for order in open_orders:
             # Try multiple field names for order ID (broker-specific)
             order_id = order.get('id') or order.get('order_id') or order.get('txid')
@@ -612,7 +612,7 @@ class ForcedPositionCleanup:
                 logger.warning(f"   ⚠️  No order ID found for order on {symbol}")
                 failed += 1
                 continue
-            
+
             try:
                 if self.dry_run:
                     logger.warning(f"   [DRY RUN][OPEN_ORDER][WOULD_CANCEL] Order {order_id} on {symbol}")
@@ -630,16 +630,16 @@ class ForcedPositionCleanup:
                     else:
                         logger.warning(f"   ⚠️  Broker does not support order cancellation")
                         failed += 1
-                
+
                 # Rate limiting
                 time.sleep(0.3)
             except Exception as e:
                 logger.error(f"   ❌ [OPEN_ORDER][CANCEL_FAILED] Order {order_id}: {e}")
                 failed += 1
-        
+
         return cancelled, failed
-    
-    def execute_cleanup(self, 
+
+    def execute_cleanup(self,
                        positions_to_close: List[Dict],
                        broker,
                        account_id: str = "platform",
@@ -660,18 +660,18 @@ class ForcedPositionCleanup:
             broker: Broker instance to execute trades
             account_id: Account identifier for logging
             is_startup: Whether this is a startup cleanup
-        
+
         Returns:
             Tuple of (successful_closes, failed_closes, skipped_dust)
         """
         if not positions_to_close:
             return 0, 0, 0
-        
+
         logger.warning(f"")
         logger.warning(f"🧹 EXECUTING FORCED CLEANUP: {account_id}")
         logger.warning(f"   Positions to close: {len(positions_to_close)}")
         logger.warning(f"")
-        
+
         successful = 0
         failed = 0
         skipped = 0
@@ -746,7 +746,7 @@ class ForcedPositionCleanup:
 
             # All positions reaching here are tradeable — label WIN or LOSS only
             outcome = "WIN" if pnl_pct > 0 else "LOSS"
-            
+
             logger.warning(f"")
             logger.warning(f"🧹 [{cleanup_type}][FORCED] {symbol}")
             logger.warning(f"   Account: {account_id}")
@@ -760,7 +760,7 @@ class ForcedPositionCleanup:
 
             # Check if we should cancel open orders for this position
             should_cancel = self._should_cancel_open_orders(pos_data, is_startup)
-            
+
             if should_cancel:
                 logger.warning(f"   🔍 Checking for open orders...")
                 cancelled, cancel_failed = self._cancel_open_orders_for_symbol(broker, symbol, is_startup)
@@ -768,7 +768,7 @@ class ForcedPositionCleanup:
                     logger.warning(f"   ✅ Cancelled {cancelled} open order(s)")
                 if cancel_failed > 0:
                     logger.warning(f"   ⚠️  Failed to cancel {cancel_failed} open order(s)")
-            
+
             if self.dry_run:
                 if should_cancel:
                     logger.warning(f"   [DRY RUN][WOULD_CLOSE] Position (after cancelling open orders)")
@@ -776,7 +776,7 @@ class ForcedPositionCleanup:
                     logger.warning(f"   [DRY RUN][WOULD_CLOSE] Position")
                 successful += 1
                 continue
-            
+
             try:
                 # Emergency fallback: if base_size is still unknown,
                 # query the broker for the actual held quantity.
@@ -824,7 +824,7 @@ class ForcedPositionCleanup:
                         size_type='base',
                         strategy='ForcedPositionCleanup',
                     )
-                
+
                 if result and result.get('status') in ['filled', 'success']:
                     logger.warning(f"   ✅ CLOSED SUCCESSFULLY")
                     successful += 1
@@ -834,57 +834,57 @@ class ForcedPositionCleanup:
                     # PERFECT CLEANUP FLOW: mark unsellable and continue — no break
                     self._mark_unsellable(symbol)
                     failed += 1
-                
+
                 # Rate limiting
                 time.sleep(0.5)
-                
+
             except Exception as e:
                 logger.error(f"   ❌ CLOSE FAILED: {e}")
                 # PERFECT CLEANUP FLOW: mark unsellable and continue — no break
                 self._mark_unsellable(symbol)
                 failed += 1
-        
+
         logger.warning(f"")
         logger.warning(f"🧹 Cleanup executed: {account_id}")
         logger.warning(f"   Successful: {successful}")
         logger.warning(f"   Skipped (below exchange minimum / unsellable): {skipped}")
         logger.warning(f"   Failed (marked unsellable): {failed}")
         logger.warning(f"")
-        
+
         return successful, failed, skipped
 
-    
-    def _cleanup_user_all_brokers(self, 
+
+    def _cleanup_user_all_brokers(self,
                                   user_id: str,
                                   user_broker_dict: Dict,
                                   is_startup: bool = False) -> List[Dict]:
         """
         Cleanup positions for a single user across ALL their brokers.
-        
+
         CRITICAL: Enforces position cap PER USER (not per broker).
         If a user has multiple brokers, we count positions across all brokers
         and enforce the cap at the user level.
-        
+
         Args:
             user_id: User identifier
             user_broker_dict: Dict of {BrokerType: BaseBroker} for this user
             is_startup: Whether this is a startup cleanup
-        
+
         Returns:
             List of cleanup results (one per broker)
         """
         logger.info(f"")
         logger.info(f"👤 USER: {user_id}")
         logger.info(f"-" * 70)
-        
+
         # Step 1: Collect all positions across all user's brokers
         all_user_positions = []
         broker_positions_map = {}  # Maps position symbol to broker instance
-        
+
         for broker_type, broker in user_broker_dict.items():
             if not broker or not broker.connected:
                 continue
-                
+
             try:
                 positions = broker.get_positions()
                 for pos in positions:
@@ -895,14 +895,14 @@ class ForcedPositionCleanup:
                         broker_positions_map[symbol] = broker
             except Exception as e:
                 logger.warning(f"   ⚠️ Failed to get positions from {broker_type.value}: {e}")
-        
+
         total_user_positions = len(all_user_positions)
         logger.info(f"   📊 Active Positions: {total_user_positions} (across {len(user_broker_dict)} broker(s))")
-        
+
         # Step 2: First pass - identify and close dust positions across all brokers
         dust_positions = self.identify_dust_positions(all_user_positions)
         dust_closed_total = 0
-        
+
         if dust_positions:
             logger.warning(f"   🧹 Found {len(dust_positions)} dust positions")
             for dust_pos in dust_positions:
@@ -912,30 +912,30 @@ class ForcedPositionCleanup:
                     account_id = self._get_account_id(user_id, broker)
                     success, failed, _skipped = self.execute_cleanup([dust_pos], broker, account_id, is_startup)
                     dust_closed_total += success
-        
+
         # Step 3: Refresh positions after dust cleanup
         all_user_positions = []
         broker_positions_map = {}
         refresh_failures = []  # Track broker refresh failures
-        
+
         for broker_type, broker in user_broker_dict.items():
             if not broker or not broker.connected:
                 logger.warning(f"   ⚠️  {broker_type.value} broker not connected - skipping refresh")
                 refresh_failures.append(broker_type.value)
                 continue
-                
+
             try:
                 positions = broker.get_positions()
                 if positions is None:
                     logger.error(f"   ❌ {broker_type.value} returned None for positions - broker may be disconnected")
                     refresh_failures.append(broker_type.value)
                     continue
-                    
+
                 if not isinstance(positions, list):
                     logger.error(f"   ❌ {broker_type.value} returned invalid positions type: {type(positions)}")
                     refresh_failures.append(broker_type.value)
                     continue
-                    
+
                 for pos in positions:
                     symbol = pos.get('symbol', '')
                     if symbol:
@@ -943,21 +943,21 @@ class ForcedPositionCleanup:
                         broker_positions_map[symbol] = broker
                     else:
                         logger.warning(f"   ⚠️  Position from {broker_type.value} has no symbol - skipping")
-                        
+
                 logger.debug(f"   ✅ {broker_type.value}: Refreshed {len(positions)} position(s)")
             except Exception as e:
                 logger.error(f"   ❌ Failed to refresh positions from {broker_type.value}: {e}")
                 refresh_failures.append(broker_type.value)
-        
+
         # Log refresh failures if any
         if refresh_failures:
             logger.warning(f"   ⚠️  Position refresh failed for {len(refresh_failures)} broker(s): {', '.join(refresh_failures)}")
             logger.warning(f"   ⚠️  Cap enforcement may be incomplete - retry recommended")
-        
+
         # Filter out dust from cap check, then apply CAP RESOLUTION ENGINE:
         # unsellable positions are excluded so they don't inflate the cap count.
         non_dust_positions = [
-            p for p in all_user_positions 
+            p for p in all_user_positions
             if (p.get('size_usd', 0) or p.get('usd_value', 0)) >= self.dust_threshold_usd
         ]
         tradable_positions = self._filter_tradable(non_dust_positions)
@@ -979,18 +979,18 @@ class ForcedPositionCleanup:
         # Step 4: Enforce per-user position cap across all brokers
         cap_closed_total = 0
         current_count = len(tradable_positions)
-        
+
         logger.info(f"   📊 Active Tradable Positions (after dust cleanup): {current_count}")
-        
+
         cap_failed_total = 0
         if current_count > self.max_positions:
             logger.warning(f"   🔒 USER cap exceeded: {current_count}/{self.max_positions}")
             # Log alert for monitoring systems
             self._log_cap_violation_alert(user_id, current_count, self.max_positions)
-            
+
             # Identify positions to close to meet cap
             cap_excess_positions = self.identify_cap_excess_positions(tradable_positions)
-            
+
             # Close excess positions across all brokers, tracking failures
             for cap_pos in cap_excess_positions:
                 symbol = cap_pos['symbol']
@@ -1002,29 +1002,29 @@ class ForcedPositionCleanup:
                     cap_failed_total += failed
         else:
             logger.info(f"   ✅ Under cap (no action needed)")
-        
+
         # Step 5: Final position count for this user
         all_user_positions_final = []
         final_refresh_failures = []
-        
+
         for broker_type, broker in user_broker_dict.items():
             if not broker or not broker.connected:
                 logger.warning(f"   ⚠️  {broker_type.value} not connected for final verification")
                 final_refresh_failures.append(broker_type.value)
                 continue
-                
+
             try:
                 positions = broker.get_positions()
                 if positions is None:
                     logger.error(f"   ❌ {broker_type.value} returned None in final count")
                     final_refresh_failures.append(broker_type.value)
                     continue
-                    
+
                 all_user_positions_final.extend(positions)
             except Exception as e:
                 logger.error(f"   ❌ Final position count failed for {broker_type.value}: {e}")
                 final_refresh_failures.append(broker_type.value)
-        
+
         final_count = len(all_user_positions_final)
         # Use tradable count for safety check — unsellable dust must not produce
         # false "SAFETY VIOLATION" errors every cleanup cycle (Fix #1 companion).
@@ -1055,7 +1055,7 @@ class ForcedPositionCleanup:
             logger.info(f"   ✅ SAFETY VERIFIED: User {user_id} final tradable count {final_tradable_count} ≤ cap {self.max_positions}")
             if final_refresh_failures:
                 logger.warning(f"   ⚠️  Note: Some brokers failed final verification: {', '.join(final_refresh_failures)}")
-        
+
         logger.info(f"")
         logger.info(f"   👤 USER {user_id} SUMMARY:")
         logger.info(f"      Initial: {total_user_positions} positions")
@@ -1067,12 +1067,12 @@ class ForcedPositionCleanup:
         if dust_closed_total > 0 or cap_closed_total > 0:
             logger.warning(f"      🧹 Cleanup executed for user {user_id}")
         logger.info(f"")
-        
+
         # Return results for each broker (for compatibility with existing summary)
         # Note: To avoid double-counting, we only report dust_closed and cap_closed once
         results = []
         totals_reported = False  # Flag to ensure totals reported only once
-        
+
         for broker_type, broker in user_broker_dict.items():
             if broker and broker.connected:
                 account_id = self._get_account_id(user_id, broker)
@@ -1101,17 +1101,17 @@ class ForcedPositionCleanup:
                         'final_positions': 0,
                         'status': 'error'
                     })
-        
+
         return results
-    
+
     def _get_account_id(self, user_id: str, broker) -> str:
         """
         Helper to construct account ID from user_id and broker.
-        
+
         Args:
             user_id: User identifier
             broker: Broker instance
-            
+
         Returns:
             Account ID string (e.g., "user_user123_coinbase")
         """
@@ -1153,12 +1153,12 @@ class ForcedPositionCleanup:
                                is_startup: bool = False) -> Dict:
         """
         Run forced cleanup on a single account.
-        
+
         Args:
             broker: Broker instance for the account
             account_id: Account identifier for logging
             is_startup: Whether this is a startup cleanup
-        
+
         Returns:
             Cleanup result summary
         """
@@ -1167,7 +1167,7 @@ class ForcedPositionCleanup:
         # PERFECT CLEANUP FLOW: expire any unsellable entries whose 12h window
         # has passed so stale exclusions never permanently block enforcement.
         self._expire_stale_unsellables()
-        
+
         if not broker or not hasattr(broker, 'get_positions'):
             logger.error(f"   ❌ Invalid broker for {account_id}")
             return {
@@ -1178,7 +1178,7 @@ class ForcedPositionCleanup:
                 'final_positions': 0,
                 'status': 'error'
             }
-        
+
         # Get current positions
         try:
             positions = broker.get_positions()
@@ -1192,10 +1192,10 @@ class ForcedPositionCleanup:
                 'final_positions': 0,
                 'status': 'error'
             }
-        
+
         initial_count = len(positions)
         logger.info(f"   Initial positions: {initial_count}")
-        
+
         if initial_count == 0:
             logger.info(f"   ✅ No positions to clean up")
             return {
@@ -1206,7 +1206,7 @@ class ForcedPositionCleanup:
                 'final_positions': 0,
                 'status': 'clean'
             }
-        
+
         # Step 1: Identify and close dust positions
         dust_positions = self.identify_dust_positions(positions)
         dust_closed = 0
@@ -1297,18 +1297,18 @@ class ForcedPositionCleanup:
                 dust_positions, broker, account_id, is_startup
             )
             dust_closed = dust_success
-        
+
         # Step 2: Refresh positions and check cap
         try:
             positions = broker.get_positions()
         except Exception as e:
             logger.error(f"   ❌ Failed to refresh positions: {e}")
             positions = []
-        
+
         # Filter out dust positions from cap check, then apply CAP RESOLUTION ENGINE:
         # unsellable positions are excluded so they don't inflate the cap count.
         non_dust_positions = [
-            p for p in positions 
+            p for p in positions
             if (p.get('size_usd', 0) or p.get('usd_value', 0)) >= self.dust_threshold_usd
         ]
         tradable_positions = self._filter_tradable(non_dust_positions)
@@ -1338,11 +1338,11 @@ class ForcedPositionCleanup:
                 cap_excess_positions, broker, account_id, is_startup
             )
             cap_closed = cap_success
-        
+
         # Mark startup as complete if this was a startup cleanup
         if is_startup:
             self.has_run_startup = True
-        
+
         # Final position count — FORCE RE-SYNC from broker
         try:
             final_positions = broker.get_positions()
@@ -1368,7 +1368,7 @@ class ForcedPositionCleanup:
             logger.error(f"      This should never happen - cleanup failed to enforce cap!")
         else:
             logger.info(f"   ✅ SAFETY VERIFIED: Final tradable count {final_tradable_count} ≤ cap {self.max_positions}")
-        
+
         return {
             'account_id': account_id,
             'initial_positions': initial_count,
@@ -1377,58 +1377,58 @@ class ForcedPositionCleanup:
             'final_positions': final_count,
             'status': 'cleaned'
         }
-    
+
     def cleanup_all_accounts(self, multi_account_manager, is_startup: bool = False) -> Dict:
         """
         Run forced cleanup across all accounts (platform + users).
-        
+
         CRITICAL: Enforces position caps PER USER across all their brokers.
         Each user is limited to max_positions (default 8) total positions.
-        
+
         Args:
             multi_account_manager: MultiAccountBrokerManager instance
             is_startup: Whether this is a startup cleanup
-        
+
         Returns:
             Summary of cleanup across all accounts
         """
         logger.warning("=" * 70)
         logger.warning("🧹 FORCED CLEANUP: ALL ACCOUNTS")
         logger.warning("=" * 70)
-        
+
         results = []
-        
+
         # Cleanup platform accounts
         logger.info("")
         logger.info("📊 PLATFORM ACCOUNTS")
         logger.info("-" * 70)
-        
+
         for broker_type, broker in multi_account_manager.platform_brokers.items():
             if broker and broker.connected:
                 account_id = f"platform_{broker_type.value}"
                 result = self.cleanup_single_account(broker, account_id, is_startup)
                 results.append(result)
-        
+
         # Cleanup user accounts - ENFORCE PER-USER POSITION CAPS
         logger.info("")
         logger.info("👥 USER ACCOUNTS")
         logger.info("-" * 70)
-        
+
         for user_id, user_broker_dict in multi_account_manager.user_brokers.items():
             # Process all brokers for this user together to enforce per-user cap
             user_result = self._cleanup_user_all_brokers(
-                user_id, 
-                user_broker_dict, 
+                user_id,
+                user_broker_dict,
                 is_startup
             )
             results.extend(user_result)
-        
+
         # Summary
         total_initial = sum(r['initial_positions'] for r in results)
         total_dust = sum(r['dust_closed'] for r in results)
         total_cap = sum(r['cap_closed'] for r in results)
         total_final = sum(r['final_positions'] for r in results)
-        
+
         logger.warning("")
         logger.warning("=" * 70)
         logger.warning("🧹 Cleanup executed - ALL ACCOUNTS")
@@ -1441,7 +1441,7 @@ class ForcedPositionCleanup:
         logger.warning(f"   Total reduced by: {total_initial - total_final}")
         logger.warning("=" * 70)
         logger.warning("")
-        
+
         return {
             'accounts_processed': len(results),
             'initial_total': total_initial,
@@ -1459,14 +1459,14 @@ if __name__ == "__main__":
         level=logging.INFO,
         format='%(asctime)s | %(name)s | %(levelname)s | %(message)s'
     )
-    
+
     # Example: Test with mock positions
     cleanup = ForcedPositionCleanup(
         dust_threshold_usd=1.00,
         max_positions=8,
         dry_run=True
     )
-    
+
     # Mock positions
     mock_positions = [
         {'symbol': 'BTC-USD', 'size_usd': 50.0, 'pnl_pct': 0.02},
@@ -1480,11 +1480,11 @@ if __name__ == "__main__":
         {'symbol': 'AAVE-USD', 'size_usd': 5.0, 'pnl_pct': -0.01},
         {'symbol': 'ATOM-USD', 'size_usd': 3.0, 'pnl_pct': 0.003},  # 10th position (over cap)
     ]
-    
+
     # Test dust identification
     dust = cleanup.identify_dust_positions(mock_positions)
     logger.info(f"\n🧹 Dust positions identified: {len(dust)}")
-    
+
     # Test cap excess identification
     cap_excess = cleanup.identify_cap_excess_positions(mock_positions)
     logger.info(f"🔒 Cap excess positions: {len(cap_excess)}")

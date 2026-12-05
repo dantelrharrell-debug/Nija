@@ -46,11 +46,11 @@ class TradingMode(Enum):
 class SafetyController:
     """
     Central safety controller for NIJA trading bot.
-    
+
     Implements all safety controls required for App Store compliance.
     This is the single source of truth for whether trading is allowed.
     """
-    
+
     def __init__(self):
         """Initialize safety controller with safe defaults"""
         self._mode = TradingMode.DISABLED
@@ -59,11 +59,11 @@ class SafetyController:
         self._emergency_stop_active = False
         self._credentials_configured = False
         self._load_safety_configuration()
-        
+
     def _load_safety_configuration(self):
         """
         Load and validate safety configuration from environment.
-        
+
         This method determines the trading mode based on:
         1. Emergency stop file check (highest priority)
         2. Environment variable flags
@@ -83,7 +83,7 @@ class SafetyController:
             logger.warning("=" * 70)
             self._log_state_change("EMERGENCY_STOP file detected - trading disabled")
             return
-            
+
         # Check #2: App Store review mode (second highest priority)
         app_store_mode = os.getenv('APP_STORE_MODE', 'false').lower() in ('true', '1', 'yes')
         if app_store_mode:
@@ -99,7 +99,7 @@ class SafetyController:
             logger.info("=" * 70)
             self._log_state_change("APP_STORE_MODE enabled - read-only demo mode")
             return
-            
+
         runtime_mode = resolve_runtime_mode()
 
         # Check #3: Dry-run simulator mode (for App Store reviewers)
@@ -129,7 +129,7 @@ class SafetyController:
             logger.info("=" * 70)
             self._log_state_change("PAPER_MODE enabled - simulated trading only")
             return
-            
+
         # Check #4: Heartbeat verification mode (single test trade)
         heartbeat_mode = os.getenv('HEARTBEAT_TRADE', 'false').lower() in ('true', '1', 'yes')
         if heartbeat_mode:
@@ -142,7 +142,7 @@ class SafetyController:
             logger.info("=" * 70)
             self._log_state_change("HEARTBEAT_TRADE enabled - verification mode")
             return
-            
+
         # Check #4: Live capital verification (required for real trading)
         # Supports two equivalent authorization methods:
         #   LIVE_CAPITAL_VERIFIED=true  — explicit opt-in via safety gate
@@ -151,10 +151,10 @@ class SafetyController:
         live_trading_value = runtime_mode.raw.get("LIVE_TRADING", "0")
         live_trading_enabled = runtime_mode.live_trading
         live_authorized = runtime_mode.is_live
-        
+
         # Check #5: Credential validation
         self._credentials_configured = self._check_credentials()
-        
+
         # Determine final mode
         if live_authorized and self._credentials_configured:
             self._mode = TradingMode.LIVE
@@ -201,40 +201,40 @@ class SafetyController:
             logger.info("   See .env.example for setup instructions")
             logger.info("=" * 70)
             self._log_state_change("DISABLED mode - no credentials configured (safe)")
-            
+
     def _check_credentials(self) -> bool:
         """
         Check if any exchange credentials are configured.
-        
+
         Returns:
             bool: True if at least one exchange has credentials
         """
         # Check Kraken (primary broker)
         if os.getenv("KRAKEN_PLATFORM_API_KEY") and os.getenv("KRAKEN_PLATFORM_API_SECRET"):
             return True
-            
+
         # Check Coinbase (disabled but still check)
         if os.getenv("COINBASE_API_KEY") and os.getenv("COINBASE_API_SECRET"):
             return True
-            
+
         # Check OKX
         if os.getenv("OKX_API_KEY") and os.getenv("OKX_API_SECRET") and os.getenv("OKX_PASSPHRASE"):
             return True
-            
+
         # Check Binance
         if os.getenv("BINANCE_API_KEY") and os.getenv("BINANCE_API_SECRET"):
             return True
-            
+
         # Check Alpaca
         if os.getenv("ALPACA_API_KEY") and os.getenv("ALPACA_API_SECRET"):
             return True
-            
+
         return False
-        
+
     def _log_state_change(self, reason: str):
         """
         Log a state change with timestamp and reason.
-        
+
         Args:
             reason: Human-readable reason for the state change
         """
@@ -246,14 +246,14 @@ class SafetyController:
             'reason': reason
         })
         logger.info(f"🔄 Safety state change: {self._mode.value} - {reason}")
-        
+
     def is_trading_allowed(self) -> Tuple[bool, str]:
         """
         Check if trading is currently allowed.
-        
+
         This is the SINGLE SOURCE OF TRUTH for trading permission.
         All trading operations must call this method first.
-        
+
         Returns:
             Tuple[bool, str]: (allowed, reason)
                 - allowed: True if trading is permitted
@@ -262,29 +262,29 @@ class SafetyController:
         # Emergency stop overrides everything
         if self._emergency_stop_active:
             return False, "Emergency stop is active - delete EMERGENCY_STOP file to resume"
-            
+
         # Check mode
         if self._mode == TradingMode.DISABLED:
             return False, "Trading is disabled - no credentials configured or explicitly disabled"
-            
+
         if self._mode == TradingMode.MONITOR:
             return False, "Monitor mode - set LIVE_CAPITAL_VERIFIED=true to enable trading"
-            
+
         if self._mode == TradingMode.APP_STORE:
             return False, "App Store review mode - trade execution disabled (read-only demo)"
-            
+
         if self._mode == TradingMode.DRY_RUN:
             return True, "Dry-run mode - simulated trades only (no real orders)"
-            
+
         if self._mode == TradingMode.HEARTBEAT:
             return True, "Heartbeat mode - single verification trade allowed"
-            
+
         if self._mode == TradingMode.LIVE:
             return True, "Live trading is enabled"
-            
+
         # Fallback: deny by default (fail-safe)
         return False, "Unknown trading mode - defaulting to safe (disabled)"
-        
+
     def get_current_mode(self) -> TradingMode:
         """Get current trading mode"""
         return self._mode
@@ -355,9 +355,9 @@ class SafetyController:
     def activate_emergency_stop(self, reason: str = "Manual activation"):
         """
         Activate emergency stop - halts ALL trading immediately.
-        
+
         This creates the EMERGENCY_STOP file which is checked on every cycle.
-        
+
         Args:
             reason: Reason for emergency stop (logged for audit)
         """
@@ -367,10 +367,10 @@ class SafetyController:
                 f.write(f"Emergency stop activated at {datetime.utcnow().isoformat()}\n")
                 f.write(f"Reason: {reason}\n")
                 f.write("\nDelete this file to resume trading.\n")
-                
+
             self._emergency_stop_active = True
             self._mode = TradingMode.DISABLED
-            
+
             logger.error("=" * 70)
             logger.error("🚨 EMERGENCY STOP ACTIVATED")
             logger.error("=" * 70)
@@ -378,16 +378,16 @@ class SafetyController:
             logger.error("   All trading has been halted")
             logger.error(f"   Delete {emergency_file} file to resume")
             logger.error("=" * 70)
-            
+
             self._log_state_change(f"Emergency stop activated - {reason}")
-            
+
         except Exception as e:
             logger.error(f"❌ Failed to create emergency stop file: {e}")
-            
+
     def deactivate_emergency_stop(self):
         """
         Deactivate emergency stop - allows bot to resume normal operation.
-        
+
         Note: This only removes the emergency stop. The bot will still need
         proper configuration (credentials, LIVE_CAPITAL_VERIFIED) to trade.
         """
@@ -396,23 +396,23 @@ class SafetyController:
             if os.path.exists(emergency_file):
                 os.remove(emergency_file)
                 logger.info("✅ Emergency stop deactivated - file removed")
-                
+
             self._emergency_stop_active = False
             # Reload configuration to determine new mode
             self._load_safety_configuration()
-            
+
         except Exception as e:
             logger.error(f"❌ Failed to remove emergency stop file: {e}")
-            
+
     def get_status_summary(self) -> Dict:
         """
         Get comprehensive status summary for display/logging.
-        
+
         Returns:
             Dict with current status information
         """
         allowed, reason = self.is_trading_allowed()
-        
+
         return {
             'mode': self._mode.value,
             'trading_allowed': allowed,
@@ -424,32 +424,32 @@ class SafetyController:
             'app_store_mode': self._mode == TradingMode.APP_STORE,
             'simulator_allowed': self._mode in (TradingMode.DRY_RUN, TradingMode.APP_STORE)
         }
-    
+
     def is_app_store_mode(self) -> bool:
         """
         Check if currently in App Store review mode.
-        
+
         Returns:
             bool: True if in APP_STORE mode
         """
         return self._mode == TradingMode.APP_STORE
-    
+
     def is_simulator_allowed(self) -> bool:
         """
         Check if simulator/sandbox trades are allowed.
-        
+
         In APP_STORE mode, simulator trades are enabled to demonstrate functionality.
         In DRY_RUN mode, simulated trades are also enabled.
-        
+
         Returns:
             bool: True if simulator trades are allowed
         """
         return self._mode in (TradingMode.DRY_RUN, TradingMode.APP_STORE)
-        
+
     def log_status(self):
         """Log current safety status to logger"""
         status = self.get_status_summary()
-        
+
         logger.info("=" * 70)
         logger.info("🛡️  SAFETY CONTROLLER STATUS")
         logger.info("=" * 70)
@@ -470,7 +470,7 @@ _safety_controller = None
 def get_safety_controller() -> SafetyController:
     """
     Get the global safety controller instance.
-    
+
     Returns:
         SafetyController: Global singleton instance
     """
@@ -483,7 +483,7 @@ def get_safety_controller() -> SafetyController:
 def is_trading_allowed() -> Tuple[bool, str]:
     """
     Convenience function to check if trading is allowed.
-    
+
     Returns:
         Tuple[bool, str]: (allowed, reason)
     """

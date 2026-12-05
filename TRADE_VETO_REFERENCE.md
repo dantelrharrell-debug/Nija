@@ -68,23 +68,23 @@ This tells you **exactly why** the bot decided not to execute a trade.
 ## 📊 Common Veto Reasons and Solutions
 
 ### 1. "Position cap reached (X/Y)"
-**What it means:** Maximum number of open positions already held  
+**What it means:** Maximum number of open positions already held
 **Solution:** Wait for existing positions to close or increase MAX_CONCURRENT_POSITIONS
 
 ### 2. "Insufficient balance ($X < $Y)"
-**What it means:** Account balance below minimum trading threshold  
+**What it means:** Account balance below minimum trading threshold
 **Solution:** Fund account to meet minimum balance requirement
 
 ### 3. "No eligible broker for entry (all in EXIT_ONLY or below minimum balance)"
-**What it means:** All connected brokers are either in exit-only mode or have insufficient funds  
+**What it means:** All connected brokers are either in exit-only mode or have insufficient funds
 **Solution:** Check broker balances and ensure at least one broker can accept new positions
 
 ### 4. "STOP_ALL_ENTRIES.conf is active"
-**What it means:** Global entry blocking file exists (emergency stop)  
+**What it means:** Global entry blocking file exists (emergency stop)
 **Solution:** Remove the STOP_ALL_ENTRIES.conf file to resume trading
 
 ### 5. "LIVE_CAPITAL_VERIFIED=false"
-**What it means:** Safety switch preventing live trading  
+**What it means:** Safety switch preventing live trading
 **Solution:** Set LIVE_CAPITAL_VERIFIED=true in environment when ready for live trading
 
 ## 🛠️ Debugging Trade Vetoes

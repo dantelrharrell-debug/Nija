@@ -1,7 +1,7 @@
 # NIJA Track A — App Store Preparation
 
-**Status date:** 2026-08-27  
-**Scope:** $0 / low-cost preparation before paid store enrollment, signing, submission, or outside counsel.  
+**Status date:** 2026-08-27
+**Scope:** $0 / low-cost preparation before paid store enrollment, signing, submission, or outside counsel.
 **Canonical mobile architecture today:** Capacitor iOS + Android shell using the existing `frontend/` application.
 
 ## Purpose

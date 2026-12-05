@@ -22,7 +22,7 @@ from bot.micro_capital_config import (
 def test_base_configuration():
     """Test that all base configuration parameters are present"""
     print("Testing base configuration...")
-    
+
     required_keys = [
         'micro_capital_mode', 'mode', 'primary_broker', 'secondary_broker',
         'live_trading', 'pro_mode', 'copy_trading',
@@ -39,13 +39,13 @@ def test_base_configuration():
         'log_signal_rejections', 'log_entry_block_reasons',
         'reset_strategy_state', 'clear_entry_blocks', 'flush_cached_balances',
     ]
-    
+
     missing_keys = [key for key in required_keys if key not in MICRO_CAPITAL_CONFIG]
-    
+
     if missing_keys:
         print(f"  ❌ FAILED: Missing configuration keys: {missing_keys}")
         return False
-    
+
     print(f"  ✅ PASSED: All {len(required_keys)} required configuration keys present")
     return True
 
@@ -53,7 +53,7 @@ def test_base_configuration():
 def test_dynamic_scaling():
     """Test dynamic scaling at different equity levels"""
     print("\nTesting dynamic scaling...")
-    
+
     test_cases = [
         # (equity, expected_max_positions, expected_risk, expected_copy, expected_leverage)
         (15.0, 2, 3.0, False, False),
@@ -66,21 +66,21 @@ def test_dynamic_scaling():
         (1000.0, 6, 5.0, True, True),
         (5000.0, 6, 5.0, True, True),
     ]
-    
+
     all_passed = True
-    
+
     for equity, exp_pos, exp_risk, exp_copy, exp_lev in test_cases:
         config = get_dynamic_config(equity)
-        
+
         checks = [
             (config['max_positions'] == exp_pos, f"max_positions: expected {exp_pos}, got {config['max_positions']}"),
             (config['risk_per_trade'] == exp_risk, f"risk_per_trade: expected {exp_risk}, got {config['risk_per_trade']}"),
             (config['copy_trading'] == exp_copy, f"copy_trading: expected {exp_copy}, got {config['copy_trading']}"),
             (config['leverage_enabled'] == exp_lev, f"leverage_enabled: expected {exp_lev}, got {config['leverage_enabled']}"),
         ]
-        
+
         equity_passed = all(check[0] for check in checks)
-        
+
         if equity_passed:
             print(f"  ✅ PASSED: Equity ${equity:.2f}")
         else:
@@ -89,43 +89,43 @@ def test_dynamic_scaling():
                 if not check:
                     print(f"      - {msg}")
             all_passed = False
-    
+
     return all_passed
 
 
 def test_environment_variables():
     """Test environment variable generation"""
     print("\nTesting environment variable generation...")
-    
+
     # Test without equity
     env_vars = get_environment_variables()
-    
+
     required_env_vars = [
         'MICRO_CAPITAL_MODE', 'MODE', 'PRIMARY_BROKER', 'SECONDARY_BROKER',
         'LIVE_TRADING', 'PRO_MODE', 'COPY_TRADING_MODE',
         'MINIMUM_TRADING_BALANCE', 'MIN_CASH_TO_BUY',
         'MAX_CONCURRENT_POSITIONS', 'MAX_POSITION_PCT', 'RISK_PER_TRADE',
     ]
-    
+
     missing_env_vars = [var for var in required_env_vars if var not in env_vars]
-    
+
     if missing_env_vars:
         print(f"  ❌ FAILED: Missing environment variables: {missing_env_vars}")
         return False
-    
+
     print(f"  ✅ PASSED: All {len(required_env_vars)} required environment variables generated")
-    
+
     # Test with equity to check dynamic values
     env_vars_500 = get_environment_variables(equity=500.0)
-    
+
     if env_vars_500['MAX_CONCURRENT_POSITIONS'] != '4':
         print(f"  ❌ FAILED: MAX_CONCURRENT_POSITIONS at $500 should be '4', got '{env_vars_500['MAX_CONCURRENT_POSITIONS']}'")
         return False
-    
+
     if env_vars_500['COPY_TRADING_MODE'] != 'MASTER_FOLLOW':
         print(f"  ❌ FAILED: COPY_TRADING_MODE at $500 should be 'MASTER_FOLLOW', got '{env_vars_500['COPY_TRADING_MODE']}'")
         return False
-    
+
     print(f"  ✅ PASSED: Dynamic environment variables scale correctly")
     return True
 
@@ -133,29 +133,29 @@ def test_environment_variables():
 def test_apply_configuration():
     """Test applying configuration without setting environment variables"""
     print("\nTesting configuration application...")
-    
+
     try:
         config = apply_micro_capital_config(equity=250.0, set_env_vars=False)
-        
+
         if 'base_config' not in config:
             print(f"  ❌ FAILED: Missing 'base_config' in returned configuration")
             return False
-        
+
         if 'dynamic_config' not in config:
             print(f"  ❌ FAILED: Missing 'dynamic_config' in returned configuration")
             return False
-        
+
         if 'environment_variables' not in config:
             print(f"  ❌ FAILED: Missing 'environment_variables' in returned configuration")
             return False
-        
+
         if config['current_equity'] != 250.0:
             print(f"  ❌ FAILED: Current equity should be 250.0, got {config['current_equity']}")
             return False
-        
+
         print(f"  ✅ PASSED: Configuration application works correctly")
         return True
-        
+
     except Exception as e:
         print(f"  ❌ FAILED: Exception during configuration application: {e}")
         return False
@@ -164,14 +164,14 @@ def test_apply_configuration():
 def test_config_summary():
     """Test configuration summary generation"""
     print("\nTesting configuration summary generation...")
-    
+
     try:
         summary = get_config_summary(equity=100.0)
-        
+
         if not summary:
             print(f"  ❌ FAILED: Summary is empty")
             return False
-        
+
         # Check that summary contains key information
         required_strings = [
             'MICRO CAPITAL MODE CONFIGURATION',
@@ -181,16 +181,16 @@ def test_config_summary():
             'RISK MANAGEMENT:',
             'DYNAMIC SCALING THRESHOLDS:',
         ]
-        
+
         missing_strings = [s for s in required_strings if s not in summary]
-        
+
         if missing_strings:
             print(f"  ❌ FAILED: Summary missing required sections: {missing_strings}")
             return False
-        
+
         print(f"  ✅ PASSED: Configuration summary generated successfully")
         return True
-        
+
     except Exception as e:
         print(f"  ❌ FAILED: Exception during summary generation: {e}")
         return False
@@ -199,7 +199,7 @@ def test_config_summary():
 def test_parameter_values():
     """Test that parameter values match problem statement"""
     print("\nTesting parameter values match problem statement...")
-    
+
     checks = [
         (MICRO_CAPITAL_CONFIG['micro_capital_mode'] == True, "MICRO_CAPITAL_MODE should be True"),
         (MICRO_CAPITAL_CONFIG['mode'] == "PLATFORM_ONLY", "MODE should be PLATFORM_ONLY"),
@@ -240,17 +240,17 @@ def test_parameter_values():
         (MICRO_CAPITAL_CONFIG['clear_entry_blocks'] == True, "CLEAR_ENTRY_BLOCKS should be True"),
         (MICRO_CAPITAL_CONFIG['flush_cached_balances'] == True, "FLUSH_CACHED_BALANCES should be True"),
     ]
-    
+
     all_passed = True
-    
+
     for check, description in checks:
         if not check:
             print(f"  ❌ FAILED: {description}")
             all_passed = False
-    
+
     if all_passed:
         print(f"  ✅ PASSED: All {len(checks)} parameter values match problem statement")
-    
+
     return all_passed
 
 
@@ -259,7 +259,7 @@ def run_all_tests():
     print("="*80)
     print("MICRO CAPITAL MODE CONFIGURATION - TEST SUITE")
     print("="*80)
-    
+
     tests = [
         ("Base Configuration", test_base_configuration),
         ("Dynamic Scaling", test_dynamic_scaling),
@@ -268,9 +268,9 @@ def run_all_tests():
         ("Configuration Summary", test_config_summary),
         ("Parameter Values", test_parameter_values),
     ]
-    
+
     results = []
-    
+
     for test_name, test_func in tests:
         try:
             passed = test_func()
@@ -280,22 +280,22 @@ def run_all_tests():
             import traceback
             traceback.print_exc()
             results.append((test_name, False))
-    
+
     # Print summary
     print("\n" + "="*80)
     print("TEST SUMMARY")
     print("="*80)
-    
+
     total_tests = len(results)
     passed_tests = sum(1 for _, passed in results if passed)
-    
+
     for test_name, passed in results:
         status = "✅ PASSED" if passed else "❌ FAILED"
         print(f"{status}: {test_name}")
-    
+
     print("\n" + "="*80)
     print(f"TOTAL: {passed_tests}/{total_tests} tests passed")
-    
+
     if passed_tests == total_tests:
         print("🎉 ALL TESTS PASSED!")
         print("="*80)

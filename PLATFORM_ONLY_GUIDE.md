@@ -1,8 +1,8 @@
 # NIJA PLATFORM_ONLY Mode Guide
 ## A+ Setups Only - Focus on BTC, ETH, SOL
 
-**Version:** 1.0  
-**Last Updated:** January 30, 2026  
+**Version:** 1.0
+**Last Updated:** January 30, 2026
 **Author:** NIJA Trading Systems
 
 ---
@@ -209,28 +209,28 @@ Your capital growth milestones:
 This is the absolute minimum to start trading profitably with the $5 minimum trade size.
 
 ### Milestone 1: $100 (+35%)
-**Profit Needed:** $26  
+**Profit Needed:** $26
 **Strategy:**
 - 7-10 successful trades at 4% risk each
 - Focus on high-quality BTC/ETH setups
 - Be patient - quality over quantity
 
 ### Milestone 2: $150 (+50%)
-**Profit Needed:** $50 (from $100)  
+**Profit Needed:** $50 (from $100)
 **Strategy:**
 - 13-17 successful trades
 - Can increase position sizes slightly
 - Begin trading all 3 symbols (BTC, ETH, SOL)
 
 ### Milestone 3: $250 (+67%)
-**Profit Needed:** $100 (from $150)  
+**Profit Needed:** $100 (from $150)
 **Strategy:**
 - 25-30 successful trades
 - Full 2-position rotation
 - Can handle more aggressive entries
 
 ### Milestone 4: $500 (+100%)
-**Profit Needed:** $250 (from $250)  
+**Profit Needed:** $250 (from $250)
 **Strategy:**
 - 50-60 successful trades
 - Professional-level capital management
@@ -576,6 +576,6 @@ Happy trading! 🚀
 
 ---
 
-**Version:** 1.0  
-**Last Updated:** January 30, 2026  
+**Version:** 1.0
+**Last Updated:** January 30, 2026
 **Author:** NIJA Trading Systems

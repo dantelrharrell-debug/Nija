@@ -34,16 +34,16 @@ from bot.paper_trading_analytics import (
 
 class PaperTradingSimulator:
     """Simulates paper trading with realistic performance characteristics"""
-    
+
     def __init__(self, analytics: PaperTradingAnalytics):
         """
         Initialize simulator
-        
+
         Args:
             analytics: PaperTradingAnalytics instance
         """
         self.analytics = analytics
-        
+
         # Signal performance profiles (realistic win rates and profit factors)
         self.signal_profiles = {
             SignalType.DUAL_RSI.value: {'win_rate': 0.55, 'avg_win': 50, 'avg_loss': -35},
@@ -54,7 +54,7 @@ class PaperTradingSimulator:
             SignalType.VOLATILITY_EXPANSION.value: {'win_rate': 0.60, 'avg_win': 70, 'avg_loss': -35},
             SignalType.WEBHOOK.value: {'win_rate': 0.35, 'avg_win': 50, 'avg_loss': -55},  # Underperformer
         }
-        
+
         # Exit performance profiles
         self.exit_profiles = {
             ExitReason.PROFIT_TARGET.value: {'win_rate': 0.65, 'avg_pnl': 45},
@@ -64,20 +64,20 @@ class PaperTradingSimulator:
             ExitReason.TIME_EXIT.value: {'win_rate': 0.30, 'avg_pnl': -15},  # Underperformer
             ExitReason.SIGNAL_REVERSAL.value: {'win_rate': 0.45, 'avg_pnl': 10},
         }
-        
+
         self.start_time = datetime.now()
         self.crypto_symbols = [
             'BTC-USD', 'ETH-USD', 'SOL-USD', 'AVAX-USD', 'MATIC-USD',
             'LINK-USD', 'UNI-USD', 'AAVE-USD', 'DOT-USD', 'ATOM-USD'
         ]
-    
+
     def generate_trade(self, trade_number: int) -> TradeAnalytics:
         """
         Generate a realistic simulated trade
-        
+
         Args:
             trade_number: Sequential trade number
-        
+
         Returns:
             TradeAnalytics object
         """
@@ -94,13 +94,13 @@ class PaperTradingSimulator:
             SignalType.VOLATILITY_EXPANSION.value,  # More likely
             SignalType.WEBHOOK.value,
         ])
-        
+
         # Get signal profile
         profile = self.signal_profiles[signal_type]
-        
+
         # Determine if win or loss based on profile
         is_win = random.random() < profile['win_rate']
-        
+
         # Generate P&L
         if is_win:
             base_pnl = profile['avg_win']
@@ -108,12 +108,12 @@ class PaperTradingSimulator:
         else:
             base_pnl = profile['avg_loss']
             pnl = np.random.normal(base_pnl, abs(base_pnl) * 0.3)
-        
+
         # Entry details
         symbol = random.choice(self.crypto_symbols)
         entry_price = random.uniform(0.5, 50000)  # Varies by crypto
         entry_size_usd = random.uniform(100, 500)
-        
+
         # Exit details - choose based on performance
         if is_win:
             # Winners more likely to hit profit targets
@@ -131,19 +131,19 @@ class PaperTradingSimulator:
                 ExitReason.TIME_EXIT.value,
                 ExitReason.SIGNAL_REVERSAL.value,
             ])
-        
+
         # Calculate exit price from P&L
         pnl_pct = (pnl / entry_size_usd) * 100
         exit_price = entry_price * (1 + pnl_pct / 100)
-        
+
         # Timing
         trade_time = self.start_time + timedelta(hours=trade_number * 2)
         duration_minutes = random.uniform(15, 240)  # 15 min to 4 hours
-        
+
         # Risk metrics
         mfe = abs(pnl) * random.uniform(1.2, 2.0) if is_win else abs(pnl) * random.uniform(0.3, 0.8)
         mae = abs(pnl) * random.uniform(0.3, 0.8) if is_win else abs(pnl) * random.uniform(1.0, 1.5)
-        
+
         # Create trade
         trade = TradeAnalytics(
             trade_id=f"TRADE-{trade_number:04d}",
@@ -169,28 +169,28 @@ class PaperTradingSimulator:
             rsi_14=random.uniform(25, 75),
             volatility=random.uniform(0.5, 3.0)
         )
-        
+
         return trade
-    
+
     def run_simulation(self, num_trades: int = 150) -> None:
         """
         Run paper trading simulation
-        
+
         Args:
             num_trades: Number of trades to simulate
         """
         print(f"\n🎬 Starting Paper Trading Simulation")
         print(f"   Generating {num_trades} trades with realistic performance profiles...")
         print(f"   This demonstrates the 3-phase optimization process\n")
-        
+
         for i in range(num_trades):
             trade = self.generate_trade(i + 1)
             self.analytics.record_trade(trade)
-            
+
             # Progress indicator
             if (i + 1) % 25 == 0:
                 print(f"   ✅ Generated {i + 1}/{num_trades} trades")
-        
+
         print(f"\n✅ Simulation complete! {num_trades} trades recorded")
         print(f"   Data saved to: {self.analytics.data_dir}")
 
@@ -198,7 +198,7 @@ class PaperTradingSimulator:
 def main():
     """Run the demo"""
     import argparse
-    
+
     parser = argparse.ArgumentParser(
         description='Demo: Paper Trading Analytics System'
     )
@@ -206,9 +206,9 @@ def main():
                        help='Number of trades to simulate (default: 150)')
     parser.add_argument('--data-dir', type=str, default='./data/demo_paper_analytics',
                        help='Data directory for demo (default: ./data/demo_paper_analytics)')
-    
+
     args = parser.parse_args()
-    
+
     print("="*80)
     print("📊 NIJA Paper Trading Analytics - DEMO")
     print("="*80)
@@ -217,30 +217,30 @@ def main():
     print("  2️⃣  Identify and kill underperformers (bottom 25%)")
     print("  3️⃣  Validate profit-ready criteria")
     print("="*80)
-    
+
     # Create analytics instance
     analytics = PaperTradingAnalytics(data_dir=args.data_dir)
-    
+
     # Run simulation
     simulator = PaperTradingSimulator(analytics)
     simulator.run_simulation(num_trades=args.trades)
-    
+
     # Show next steps
     print("\n" + "="*80)
     print("📋 NEXT STEPS")
     print("="*80)
     print(f"\n1️⃣  View the analytics report:")
     print(f"   python paper_trading_manager.py --data-dir {args.data_dir} --report")
-    
+
     print(f"\n2️⃣  Analyze top and bottom performers:")
     print(f"   python paper_trading_manager.py --data-dir {args.data_dir} --analyze")
-    
+
     print(f"\n3️⃣  Kill underperformers:")
     print(f"   python paper_trading_manager.py --data-dir {args.data_dir} --kill-losers")
-    
+
     print(f"\n4️⃣  Check profit-ready status:")
     print(f"   python paper_trading_manager.py --data-dir {args.data_dir} --check-ready")
-    
+
     print("\n" + "="*80 + "\n")
 
 

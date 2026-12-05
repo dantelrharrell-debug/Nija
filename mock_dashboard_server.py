@@ -14,14 +14,14 @@ from urllib.parse import urlparse
 class MockAPIHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         parsed_path = urlparse(self.path)
-        
+
         # Mock critical status endpoint
         if parsed_path.path == '/api/founder/critical-status':
             self.send_response(200)
             self.send_header('Content-type', 'application/json')
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
-            
+
             # Return mock data with failures
             data = {
                 "adoption": {
@@ -106,10 +106,10 @@ class MockAPIHandler(SimpleHTTPRequestHandler):
                 },
                 "timestamp": "2026-02-17T20:50:00.000Z"
             }
-            
+
             self.wfile.write(json.dumps(data).encode())
             return
-        
+
         # Serve files normally
         return SimpleHTTPRequestHandler.do_GET(self)
 
@@ -119,7 +119,7 @@ if __name__ == '__main__':
     print(f'🚀 Mock API server running on http://localhost:{port}')
     print(f'📊 View dashboard at: http://localhost:{port}/NIJA_PRODUCTION_OBSERVABILITY_DASHBOARD.html')
     print('\nPress Ctrl+C to stop')
-    
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:

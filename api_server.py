@@ -228,7 +228,7 @@ def readiness_check():
     # For now, we'll do basic checks
     ready = True
     errors = []
-    
+
     # Check if required managers are available
     try:
         if api_key_manager is None:
@@ -240,7 +240,7 @@ def readiness_check():
     except Exception as e:
         ready = False
         errors.append(f"Service initialization error: {str(e)}")
-    
+
     status = {
         'status': 'ready' if ready else 'not_ready',
         'ready': ready,
@@ -248,10 +248,10 @@ def readiness_check():
         'service': 'NIJA Cloud API',
         'version': '1.0.0'
     }
-    
+
     if errors:
         status['errors'] = errors
-    
+
     return jsonify(status), 200 if ready else 503
 
 
@@ -798,13 +798,13 @@ def compliance_status():
 def get_kill_switch_status():
     """
     Get kill-switch status (no auth required for emergency access).
-    
+
     Returns kill switch status and recent activation history.
     """
     try:
         kill_switch = get_kill_switch()
         status = kill_switch.get_status()
-        
+
         return jsonify({
             'is_active': status['is_active'],
             'kill_file_exists': status['kill_file_exists'],
@@ -812,7 +812,7 @@ def get_kill_switch_status():
             'recent_history': status['recent_history'],
             'activation_count': kill_switch.get_activation_count()
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Error getting kill-switch status: {e}")
         return jsonify({'error': str(e)}), 500
@@ -822,10 +822,10 @@ def get_kill_switch_status():
 def activate_kill_switch():
     """
     EMERGENCY: Activate kill-switch to halt all trading.
-    
+
     No authentication required - this is an EMERGENCY endpoint.
     Can be called from anywhere when immediate halt is needed.
-    
+
     Request body:
     {
         "reason": "Human-readable reason for activation",
@@ -836,12 +836,12 @@ def activate_kill_switch():
         data = request.get_json() or {}
         reason = data.get('reason', 'Emergency activation via API')
         source = data.get('source', 'API')
-        
+
         kill_switch = get_kill_switch()
         kill_switch.activate(reason, source)
-        
+
         logger.critical(f"🚨 KILL SWITCH ACTIVATED via API - Reason: {reason}")
-        
+
         return jsonify({
             'success': True,
             'message': 'Kill switch activated - all trading halted',
@@ -849,7 +849,7 @@ def activate_kill_switch():
             'source': source,
             'is_active': True
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Error activating kill-switch: {e}")
         return jsonify({'error': str(e)}), 500
@@ -860,12 +860,12 @@ def activate_kill_switch():
 def deactivate_kill_switch():
     """
     Deactivate kill-switch (REQUIRES AUTHENTICATION).
-    
+
     This should only be done after:
     1. Understanding why it was activated
     2. Resolving the underlying issue
     3. Verifying system integrity
-    
+
     Request body:
     {
         "reason": "Reason for deactivation"
@@ -874,12 +874,12 @@ def deactivate_kill_switch():
     try:
         data = request.get_json() or {}
         reason = data.get('reason', f'Deactivation by user {request.user_id}')
-        
+
         kill_switch = get_kill_switch()
         kill_switch.deactivate(reason)
-        
+
         logger.warning(f"🟢 Kill switch deactivated by user {request.user_id} - Reason: {reason}")
-        
+
         return jsonify({
             'success': True,
             'message': 'Kill switch deactivated - trading can resume',
@@ -887,7 +887,7 @@ def deactivate_kill_switch():
             'is_active': False,
             'warning': 'Manual verification recommended before resuming trading'
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Error deactivating kill-switch: {e}")
         return jsonify({'error': str(e)}), 500
@@ -919,25 +919,25 @@ def internal_error(error):
 def get_simulation_results():
     """
     Get backtest/simulation results.
-    
+
     Returns the latest simulation results from the results directory.
     This allows users to view historical performance metrics.
-    
+
     Returns:
         JSON response with simulation results or error
     """
     try:
         results_path = Path('/home/runner/work/Nija/Nija/results/demo_backtest.json')
-        
+
         if not results_path.exists():
             return jsonify({
                 'error': 'No simulation results available',
                 'message': 'Run a backtest first to generate results'
             }), 404
-        
+
         with open(results_path, 'r') as f:
             results = json.load(f)
-        
+
         # Return summary data (full trade list can be very large)
         response = {
             'summary': results.get('summary', {}),
@@ -945,9 +945,9 @@ def get_simulation_results():
             'timestamp': datetime.utcnow().isoformat(),
             'source': 'demo_backtest.json'
         }
-        
+
         return jsonify(response), 200
-        
+
     except json.JSONDecodeError as e:
         logger.error(f"Error parsing simulation results: {e}")
         return jsonify({'error': 'Invalid simulation results format'}), 500
@@ -961,34 +961,34 @@ def get_simulation_results():
 def get_simulation_trades():
     """
     Get detailed trade history from simulation.
-    
+
     Query parameters:
         - limit: Maximum number of trades to return (default: 50, max: 500)
         - offset: Number of trades to skip (default: 0)
-    
+
     Returns:
         JSON response with trade details
     """
     try:
         limit = min(int(request.args.get('limit', 50)), 500)
         offset = int(request.args.get('offset', 0))
-        
+
         results_path = Path('/home/runner/work/Nija/Nija/results/demo_backtest.json')
-        
+
         if not results_path.exists():
             return jsonify({
                 'error': 'No simulation results available'
             }), 404
-        
+
         with open(results_path, 'r') as f:
             results = json.load(f)
-        
+
         all_trades = results.get('trades', [])
         total_trades = len(all_trades)
-        
+
         # Paginate trades
         trades_slice = all_trades[offset:offset + limit]
-        
+
         response = {
             'trades': trades_slice,
             'total_trades': total_trades,
@@ -996,9 +996,9 @@ def get_simulation_trades():
             'offset': offset,
             'has_more': (offset + limit) < total_trades
         }
-        
+
         return jsonify(response), 200
-        
+
     except Exception as e:
         logger.error(f"Error retrieving simulation trades: {e}")
         return jsonify({'error': 'Failed to retrieve simulation trades'}), 500
@@ -1009,13 +1009,13 @@ def get_simulation_trades():
 def get_simulation_status():
     """
     Get status of simulation/backtest system.
-    
+
     Returns:
         JSON response with simulation system status
     """
     try:
         results_path = Path('/home/runner/work/Nija/Nija/results/demo_backtest.json')
-        
+
         status = {
             'simulation_available': True,
             'results_available': results_path.exists(),
@@ -1023,14 +1023,14 @@ def get_simulation_status():
             'simulated_balance': 10000.0,
             'description': 'Paper trading with simulated funds'
         }
-        
+
         if results_path.exists():
             # Get last modified time
             stat = results_path.stat()
             status['last_updated'] = datetime.fromtimestamp(stat.st_mtime).isoformat()
-        
+
         return jsonify(status), 200
-        
+
     except Exception as e:
         logger.error(f"Error retrieving simulation status: {e}")
         return jsonify({'error': 'Failed to retrieve simulation status'}), 500

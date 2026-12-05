@@ -723,7 +723,7 @@ class ExecutionEngine:
                 self.execution_intelligence = None
         else:
             self.execution_intelligence = None
-        
+
         # Initialize Profit Confirmation Logger
         if PROFIT_CONFIRMATION_AVAILABLE and PROFIT_LOGGER_AVAILABLE and ProfitConfirmationLogger is not None:
             try:
@@ -2735,7 +2735,7 @@ class ExecutionEngine:
                         detail=reason,
                     )
                     return None
-            
+
             # ✅ CRITICAL SAFETY CHECK #1: LIVE CAPITAL VERIFIED
             # This is the MASTER kill-switch that prevents accidental live trading
             # Check BEFORE any trade execution
@@ -4474,7 +4474,7 @@ class ExecutionEngine:
             if RECOVERY_CONTROLLER_AVAILABLE and get_recovery_controller:
                 recovery_controller = get_recovery_controller()
                 can_trade, trade_reason = recovery_controller.can_trade("exit")
-                
+
                 if not can_trade:
                     logger.error("=" * 80)
                     logger.error("🛡️  RECOVERY CONTROLLER BLOCKED EXIT")
@@ -4706,7 +4706,7 @@ class ExecutionEngine:
                             logger.warning(f"Could not close position in ledger: {e}")
 
                     logger.info(f"✅ TRADE COMPLETE: {symbol}")
-                    
+
                     # Calculate and log explicit P&L with fees
                     entry_price = position.get('entry_price', 0)
                     position_size_usd = float(position.get('position_size', 0.0) or 0.0)
@@ -4726,12 +4726,12 @@ class ExecutionEngine:
                             net_profit_pct,
                             regime=str(position.get('market_regime', '')),
                         )
-                        
+
                         logger.info(f"   📊 P&L Summary:")
                         logger.info(f"      Gross P&L: {gross_profit_pct*100:+.2f}% (${position_size_usd * gross_profit_pct:+.2f})")
                         logger.info(f"      Fees Paid: {broker_fee_pct*100:.2f}% (${fees_paid_usd:.2f})")
                         logger.info(f"      NET P&L:   {net_profit_pct*100:+.2f}% (${net_profit_usd:+.2f})")
-                    
+
                     # Log profit confirmation if profit logger available
                     if self.profit_logger:
                         try:
@@ -4739,25 +4739,25 @@ class ExecutionEngine:
                             entry_time = position.get('opened_at')
                             position_size_usd = position.get('position_size', 0)
                             side = position.get('side', 'long')
-                            
+
                             # Calculate profit
                             if side == 'long':
                                 gross_profit_pct = (exit_price - entry_price) / entry_price if entry_price > 0 else 0
                             else:
                                 gross_profit_pct = (entry_price - exit_price) / entry_price if entry_price > 0 else 0
-                            
+
                             # Get broker fee (estimate if not available)
                             broker_fee_pct = self._get_broker_round_trip_fee()
                             net_profit_pct = gross_profit_pct - broker_fee_pct
                             net_profit_usd = position_size_usd * net_profit_pct
                             fees_paid_usd = position_size_usd * broker_fee_pct
-                            
+
                             # Calculate hold time
                             if entry_time and isinstance(entry_time, datetime):
                                 hold_time_seconds = (datetime.now() - entry_time).total_seconds()
                             else:
                                 hold_time_seconds = 0
-                            
+
                             # Determine exit type
                             if "PROFIT" in reason.upper() or "TP" in reason.upper():
                                 exit_type = "PROFIT_CONFIRMED"
@@ -4767,7 +4767,7 @@ class ExecutionEngine:
                                 exit_type = "STOP_LOSS"
                             else:
                                 exit_type = "MANUAL_EXIT"
-                            
+
                             # Log the profit confirmation
                             self.profit_logger.log_profit_confirmation(
                                 symbol=symbol,

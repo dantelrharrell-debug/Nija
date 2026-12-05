@@ -31,7 +31,7 @@ class TestUserConfigIndependentTrading(unittest.TestCase):
             broker_type="kraken",
             independent_trading=True
         )
-        
+
         self.assertTrue(hasattr(config, 'independent_trading'))
         self.assertTrue(config.independent_trading)
 
@@ -43,7 +43,7 @@ class TestUserConfigIndependentTrading(unittest.TestCase):
             account_type="retail",
             broker_type="kraken"
         )
-        
+
         self.assertFalse(config.independent_trading)
 
     def test_userconfig_from_dict_with_independent_trading(self):
@@ -56,9 +56,9 @@ class TestUserConfigIndependentTrading(unittest.TestCase):
             'enabled': True,
             'independent_trading': True
         }
-        
+
         config = UserConfig.from_dict(data)
-        
+
         self.assertTrue(config.independent_trading)
 
     def test_userconfig_from_dict_without_independent_trading(self):
@@ -70,9 +70,9 @@ class TestUserConfigIndependentTrading(unittest.TestCase):
             'broker_type': 'kraken',
             'enabled': True
         }
-        
+
         config = UserConfig.from_dict(data)
-        
+
         self.assertFalse(config.independent_trading)
 
     def test_userconfig_to_dict_includes_independent_trading(self):
@@ -84,9 +84,9 @@ class TestUserConfigIndependentTrading(unittest.TestCase):
             broker_type="kraken",
             independent_trading=True
         )
-        
+
         data = config.to_dict()
-        
+
         self.assertIn('independent_trading', data)
         self.assertTrue(data['independent_trading'])
 
@@ -102,7 +102,7 @@ class TestIndividualUserConfigIndependentTrading(unittest.TestCase):
             broker="kraken",
             independent_trading=True
         )
-        
+
         self.assertTrue(hasattr(config, 'independent_trading'))
         self.assertTrue(config.independent_trading)
 
@@ -113,7 +113,7 @@ class TestIndividualUserConfigIndependentTrading(unittest.TestCase):
             name="Test User",
             broker="kraken"
         )
-        
+
         self.assertFalse(config.independent_trading)
 
     def test_individualuserconfig_from_dict_with_independent_trading(self):
@@ -125,9 +125,9 @@ class TestIndividualUserConfigIndependentTrading(unittest.TestCase):
             'enabled': True,
             'independent_trading': True
         }
-        
+
         config = IndividualUserConfig.from_dict('test_user', data)
-        
+
         self.assertTrue(config.independent_trading)
 
     def test_individualuserconfig_from_dict_without_independent_trading(self):
@@ -138,9 +138,9 @@ class TestIndividualUserConfigIndependentTrading(unittest.TestCase):
             'role': 'user',
             'enabled': True
         }
-        
+
         config = IndividualUserConfig.from_dict('test_user', data)
-        
+
         self.assertFalse(config.independent_trading)
 
     def test_individualuserconfig_to_dict_includes_independent_trading(self):
@@ -151,9 +151,9 @@ class TestIndividualUserConfigIndependentTrading(unittest.TestCase):
             broker="kraken",
             independent_trading=True
         )
-        
+
         data = config.to_dict()
-        
+
         self.assertIn('independent_trading', data)
         self.assertTrue(data['independent_trading'])
 
@@ -166,7 +166,7 @@ class TestUserConfigLoader(unittest.TestCase):
         # Create a temporary directory for test config files
         with tempfile.TemporaryDirectory() as tmpdir:
             config_dir = Path(tmpdir)
-            
+
             # Create a test user config file
             test_data = [{
                 'user_id': 'test_user',
@@ -176,15 +176,15 @@ class TestUserConfigLoader(unittest.TestCase):
                 'enabled': True,
                 'independent_trading': True
             }]
-            
+
             config_file = config_dir / 'retail_kraken.json'
             with open(config_file, 'w') as f:
                 json.dump(test_data, f)
-            
+
             # Load the config
             loader = UserConfigLoader(config_dir=str(config_dir))
             loader.load_all_users()
-            
+
             # Verify independent_trading was loaded
             users = loader.get_users_by_type('retail')
             self.assertEqual(len(users), 1)
@@ -199,7 +199,7 @@ class TestIndividualUserConfigLoader(unittest.TestCase):
         # Create a temporary directory for test config files
         with tempfile.TemporaryDirectory() as tmpdir:
             config_dir = Path(tmpdir)
-            
+
             # Create test user config files
             test_data = {
                 'name': 'Test User',
@@ -208,15 +208,15 @@ class TestIndividualUserConfigLoader(unittest.TestCase):
                 'enabled': True,
                 'independent_trading': True
             }
-            
+
             config_file = config_dir / 'daivon_frazier.json'
             with open(config_file, 'w') as f:
                 json.dump(test_data, f)
-            
+
             config_file = config_dir / 'tania_gilbert.json'
             with open(config_file, 'w') as f:
                 json.dump(test_data, f)
-            
+
             # Mock environment variables for API keys
             with patch.dict(os.environ, {
                 'KRAKEN_USER_DAIVON_API_KEY': 'test_key',
@@ -227,7 +227,7 @@ class TestIndividualUserConfigLoader(unittest.TestCase):
                 # Load the config
                 loader = IndividualUserConfigLoader(config_dir=str(config_dir))
                 loader.load_all_users(hard_fail=True, require_api_keys=False)
-                
+
                 # Verify independent_trading was loaded
                 user = loader.get_user_by_id('daivon_frazier')
                 self.assertIsNotNone(user)
@@ -242,9 +242,9 @@ class TestMultiAccountBrokerManagerUserConfigs(unittest.TestCase):
     def test_multi_account_manager_has_user_configs_dict(self):
         """Verify MultiAccountBrokerManager has user_configs dictionary."""
         from bot.multi_account_broker_manager import MultiAccountBrokerManager
-        
+
         manager = MultiAccountBrokerManager()
-        
+
         # Verify user_configs dictionary exists
         self.assertTrue(hasattr(manager, 'user_configs'))
         self.assertIsInstance(manager.user_configs, dict)
@@ -252,17 +252,17 @@ class TestMultiAccountBrokerManagerUserConfigs(unittest.TestCase):
     def test_user_configs_stored_when_loading(self):
         """Verify user configs are stored in user_configs dictionary when loading."""
         from bot.multi_account_broker_manager import MultiAccountBrokerManager
-        
+
         manager = MultiAccountBrokerManager()
-        
+
         # Create a mock user config
         mock_user = MagicMock()
         mock_user.user_id = 'test_user'
         mock_user.independent_trading = True
-        
+
         # Simulate storing user config (this happens in _connect_user_brokers)
         manager.user_configs['test_user'] = mock_user
-        
+
         # Verify it was stored
         self.assertIn('test_user', manager.user_configs)
         self.assertEqual(manager.user_configs['test_user'].user_id, 'test_user')
@@ -277,14 +277,14 @@ class TestIndependentBrokerTraderLogic(unittest.TestCase):
         # This is a functional test that verifies the logic exists in the code
         from bot.independent_broker_trader import IndependentBrokerTrader
         import inspect
-        
+
         # Get the source code of the start_independent_trading method
         source = inspect.getsource(IndependentBrokerTrader.start_independent_trading)
-        
+
         # Verify the logic checks user_config.independent_trading
         self.assertIn('user_config.independent_trading', source)
         self.assertIn('user_configs.get', source)
-        
+
         # Verify old platform status check is removed
         # (The old code would have checked is_platform_connected)
         # We verify the new implementation doesn't have that check in user thread startup
@@ -296,22 +296,22 @@ class TestRealUserConfigs(unittest.TestCase):
     def test_daivon_frazier_has_independent_trading_true(self):
         """Verify daivon_frazier.json has independent_trading: true."""
         config_path = Path(__file__).parent / 'config' / 'users' / 'daivon_frazier.json'
-        
+
         if config_path.exists():
             with open(config_path, 'r') as f:
                 data = json.load(f)
-            
+
             self.assertIn('independent_trading', data)
             self.assertTrue(data['independent_trading'])
 
     def test_tania_gilbert_has_independent_trading_true(self):
         """Verify tania_gilbert.json has independent_trading: true."""
         config_path = Path(__file__).parent / 'config' / 'users' / 'tania_gilbert.json'
-        
+
         if config_path.exists():
             with open(config_path, 'r') as f:
                 data = json.load(f)
-            
+
             self.assertIn('independent_trading', data)
             self.assertTrue(data['independent_trading'])
 

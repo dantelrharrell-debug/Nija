@@ -146,12 +146,12 @@ import Foundation
 class NIJAAPIClient {
     let baseURL = "https://api.nija.app"
     var authToken: String?
-    
+
     func startTrading() async throws {
         var request = URLRequest(url: URL(string: "\(baseURL)/api/v1/trading/start")!)
         request.httpMethod = "POST"
         request.setValue("Bearer \(authToken ?? "")", forHTTPHeaderField: "Authorization")
-        
+
         let (data, _) = try await URLSession.shared.data(for: request)
         // Handle response
     }
@@ -163,7 +163,7 @@ class NIJAAPIClient {
 ```kotlin
 class NIJAAPIClient(private val baseUrl: String = "https://api.nija.app") {
     private var authToken: String? = null
-    
+
     suspend fun startTrading(): Response {
         return client.post("$baseUrl/api/v1/trading/start") {
             header("Authorization", "Bearer $authToken")
@@ -364,7 +364,7 @@ const socket = io('wss://api.nija.app', {
 
 socket.on('connect', () => {
   console.log('Connected to NIJA WebSocket');
-  
+
   // Subscribe to position updates
   socket.emit('subscribe_positions', {
     user_id: 'user_123'

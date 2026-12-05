@@ -27,7 +27,7 @@ class TradeEntryBlocker:
         self._lock = threading.Lock()
         self._blockers: dict[str, float] = {}  # reason -> timestamp of first blockage
         self._resolved: dict[str, float] = {}  # reason -> timestamp of resolution
-        
+
     def block(self, reason: str) -> None:
         """Record a new or persistent trade-entry blocker."""
         with self._lock:
@@ -35,7 +35,7 @@ class TradeEntryBlocker:
                 self._blockers[reason] = time.time()
                 self._resolved.pop(reason, None)
                 logger.critical(f"🛑 TRADE ENTRY BLOCKED: {reason}")
-                
+
     def unblock(self, reason: str) -> None:
         """Clear a previously recorded blocker."""
         with self._lock:
@@ -43,17 +43,17 @@ class TradeEntryBlocker:
                 del self._blockers[reason]
                 self._resolved[reason] = time.time()
                 logger.info(f"✅ TRADE ENTRY UNBLOCKED: {reason}")
-    
+
     def is_blocked(self) -> bool:
         """Return True if any blocker is active."""
         with self._lock:
             return bool(self._blockers)
-    
+
     def reasons(self) -> list[str]:
         """Return list of active blocker reasons."""
         with self._lock:
             return list(self._blockers.keys())
-    
+
     def duration_s(self, reason: str) -> Optional[float]:
         """Return how long this reason has been blocking (or None if not blocking)."""
         with self._lock:
@@ -72,13 +72,13 @@ class TradeEntryDiagnostics:
         self._last_attempt_reason: str = ""
         self._attempt_count: int = 0
         self._success_count: int = 0
-        
+
     def record_attempt(self, reason_blocked: Optional[str] = None) -> None:
         """Record a trade-entry attempt (success or blocked)."""
         with self._lock:
             self._last_attempt_ts = time.time()
             self._attempt_count += 1
-            
+
             if reason_blocked:
                 self._last_attempt_reason = reason_blocked
                 self._blocker.block(reason_blocked)
@@ -92,41 +92,41 @@ class TradeEntryDiagnostics:
                 logger.info(
                     f"✅ TRADE ENTRY ATTEMPT SUCCEEDED (success #{self._success_count})"
                 )
-    
+
     def authority_degraded(self, detail: str) -> None:
         """Mark authority as degraded (lock contention, generation mismatch, etc)."""
         reason = f"authority_degraded:{detail}"
         self._blocker.block(reason)
         logger.critical(f"⚠️  AUTHORITY DEGRADATION: {detail}")
-    
+
     def authority_restored(self, detail: str) -> None:
         """Clear authority degradation."""
         reason = f"authority_degraded:{detail}"
         self._blocker.unblock(reason)
         logger.info(f"✅ AUTHORITY RESTORED: {detail}")
-    
+
     def kraken_hard_stop(self, reason: str) -> None:
         """Record Kraken hard-stop (nonce authority lost, connection failed)."""
         blocker_reason = f"kraken_hard_stop:{reason}"
         self._blocker.block(blocker_reason)
         logger.critical(f"🛑 KRAKEN HARD STOP: {reason}")
-    
+
     def kraken_restored(self) -> None:
         """Record Kraken restoration."""
         self._blocker.unblock("kraken_hard_stop:*")
         logger.info("✅ KRAKEN RESTORED")
-    
+
     def insufficient_capital(self, balance: float, minimum: float) -> None:
         """Record capital insufficiency."""
         reason = f"insufficient_capital:balance={balance:.2f} required={minimum:.2f}"
         self._blocker.block(reason)
         logger.warning(f"💰 {reason}")
-    
+
     def capital_available(self) -> None:
         """Clear capital insufficiency."""
         self._blocker.unblock("insufficient_capital:*")
         logger.info("✅ CAPITAL AVAILABLE")
-    
+
     def get_status(self) -> dict:
         """Return current diagnostics status."""
         with self._lock:

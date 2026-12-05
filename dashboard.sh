@@ -60,21 +60,21 @@ case "${1:-status}" in
         echo -e "${GREEN}📊 Loading live status...${NC}"
         $PYTHON_CMD user_status_summary.py
         ;;
-    
+
     detailed)
         echo -e "${GREEN}📋 Loading detailed status...${NC}"
         $PYTHON_CMD user_status_summary.py --detailed
         ;;
-    
+
     json)
         $PYTHON_CMD user_status_summary.py --json --quiet 2>/dev/null
         ;;
-    
+
     morning|check)
         echo -e "${GREEN}☀️  Morning Platform Check${NC}"
         $PYTHON_CMD user_status_summary.py --quiet 2>&1 | grep "PLATFORM OVERVIEW" -A 5
         ;;
-    
+
     high-risk|risk)
         echo -e "${YELLOW}🔍 Checking for high-risk users...${NC}"
         HIGH_RISK=$($PYTHON_CMD user_status_summary.py --json --quiet 2>/dev/null | jq -r '.users[] | select(.risk_level == "high") | .user_id')
@@ -85,25 +85,25 @@ case "${1:-status}" in
             echo -e "${GREEN}✅ No high-risk users${NC}"
         fi
         ;;
-    
+
     ready|trading)
         echo -e "${GREEN}✅ Users ready to trade:${NC}"
         $PYTHON_CMD user_status_summary.py --json --quiet 2>/dev/null | \
             jq -r '.users[] | select(.can_trade == true) | "  • \(.user_id) (\(.tier)) - $\(.total_balance_usd)"'
         ;;
-    
+
     capital|balance)
         CAPITAL=$($PYTHON_CMD user_status_summary.py --json --quiet 2>/dev/null | \
             jq -r '.platform_overview.total_capital_usd')
         echo -e "${GREEN}💰 Total Platform Capital: \$${CAPITAL}${NC}"
         ;;
-    
+
     positions|trades)
         echo -e "${GREEN}📈 Users with open positions:${NC}"
         $PYTHON_CMD user_status_summary.py --json --quiet 2>/dev/null | \
             jq -r '.users[] | select(.open_positions > 0) | "  • \(.user_id): \(.open_positions) positions, P&L: $\(.unrealized_pnl)"'
         ;;
-    
+
     snapshot|save)
         TIMESTAMP=$(date +%Y%m%d_%H%M%S)
         SNAPSHOT_FILE="snapshots/status_${TIMESTAMP}.json"
@@ -111,7 +111,7 @@ case "${1:-status}" in
         $PYTHON_CMD user_status_summary.py --json --quiet 2>/dev/null > "$SNAPSHOT_FILE"
         echo -e "${GREEN}✅ Snapshot saved: ${SNAPSHOT_FILE}${NC}"
         ;;
-    
+
     circuit|breaker)
         echo -e "${YELLOW}🚨 Checking circuit breakers...${NC}"
         BREAKERS=$($PYTHON_CMD user_status_summary.py --json --quiet 2>/dev/null | \
@@ -123,11 +123,11 @@ case "${1:-status}" in
             echo -e "${GREEN}✅ No circuit breakers active${NC}"
         fi
         ;;
-    
+
     help|--help|-h)
         show_usage
         ;;
-    
+
     *)
         echo -e "${RED}Unknown command: $1${NC}"
         echo ""

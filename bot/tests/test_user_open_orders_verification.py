@@ -97,7 +97,7 @@ class MockBrokerWithOrders(BaseBroker):
 def test_user_open_orders_listing():
     """
     TEST 1: List open orders per user with details
-    
+
     Verifies that:
     - Open orders are properly tracked for each user
     - Order details include: Pair, Side, Price, Age, Origin
@@ -112,22 +112,22 @@ def test_user_open_orders_listing():
     # Setup user1 with open orders but no positions
     user1_broker = MockBrokerWithOrders(BrokerType.KRAKEN, AccountType.USER, user_id='user1')
     user1_broker.connect()
-    
+
     # Add some open orders for user1
     user1_broker.add_open_order('BTC-USD', 'buy', 45000.0, 0.01, age_seconds=120, origin='NIJA')
     user1_broker.add_open_order('ETH-USD', 'buy', 3000.0, 0.1, age_seconds=180, origin='NIJA')
-    
+
     manager.user_brokers['user1'] = {BrokerType.KRAKEN: user1_broker}
     print(f"✅ User1 registered with {len(user1_broker.open_orders)} open orders")
 
     # Setup user2 with different open orders
     user2_broker = MockBrokerWithOrders(BrokerType.KRAKEN, AccountType.USER, user_id='user2')
     user2_broker.connect()
-    
+
     # Add some open orders for user2
     user2_broker.add_open_order('SOL-USD', 'buy', 100.0, 1.0, age_seconds=300, origin='NIJA')
     user2_broker.add_open_order('AVAX-USD', 'sell', 50.0, 2.0, age_seconds=60, origin='Manual')
-    
+
     manager.user_brokers['user2'] = {BrokerType.KRAKEN: user2_broker}
     print(f"✅ User2 registered with {len(user2_broker.open_orders)} open orders")
 
@@ -157,7 +157,7 @@ def test_user_open_orders_listing():
 def test_adoption_with_open_orders():
     """
     TEST 2: Verify adoption logic handles open orders (transitional state)
-    
+
     This test simulates the common scenario:
     - User has open orders (pending)
     - User has no filled positions yet
@@ -170,11 +170,11 @@ def test_adoption_with_open_orders():
     # Create user broker with open orders but no positions
     user1_broker = MockBrokerWithOrders(BrokerType.KRAKEN, AccountType.USER, user_id='user1')
     user1_broker.connect()
-    
+
     # Add open orders (these haven't filled yet)
     user1_broker.add_open_order('BTC-USD', 'buy', 45000.0, 0.01, age_seconds=120, origin='NIJA')
     user1_broker.add_open_order('ETH-USD', 'buy', 3000.0, 0.1, age_seconds=180, origin='NIJA')
-    
+
     # No positions yet (orders haven't filled)
     assert len(user1_broker.positions) == 0, "User should have no positions yet"
     assert len(user1_broker.open_orders) == 2, "User should have 2 open orders"
@@ -185,7 +185,7 @@ def test_adoption_with_open_orders():
 
     # Create trading strategy and test adoption
     strategy = TradingStrategy()
-    
+
     print(f"\n🔄 Running adoption for user1...")
     adoption_result = strategy.adopt_existing_positions(
         broker=user1_broker,
@@ -214,7 +214,7 @@ def test_adoption_with_open_orders():
 def test_order_fill_and_adoption():
     """
     TEST 3: Simulate an order filling and verify adoption picks it up
-    
+
     This test demonstrates the full lifecycle:
     1. User has open orders
     2. One order fills → becomes a position
@@ -227,10 +227,10 @@ def test_order_fill_and_adoption():
 
     user1_broker = MockBrokerWithOrders(BrokerType.KRAKEN, AccountType.USER, user_id='user1')
     user1_broker.connect()
-    
+
     # Start with open order
     user1_broker.add_open_order('BTC-USD', 'buy', 45000.0, 0.01, age_seconds=60, origin='NIJA')
-    
+
     print(f"\n📊 Before Fill:")
     print(f"   Open orders: {len(user1_broker.open_orders)}")
     print(f"   Filled positions: {len(user1_broker.positions)}")
@@ -252,7 +252,7 @@ def test_order_fill_and_adoption():
 
     # Run adoption - should pick up the new position
     strategy = TradingStrategy()
-    
+
     print(f"\n🔄 Running adoption after fill...")
     adoption_result = strategy.adopt_existing_positions(
         broker=user1_broker,
@@ -285,7 +285,7 @@ def run_all_tests():
         test_user_open_orders_listing()
         test_adoption_with_open_orders()
         test_order_fill_and_adoption()
-        
+
         print("\n" + "=" * 70)
         print("✅ ALL TESTS PASSED")
         print("=" * 70)
@@ -304,7 +304,7 @@ def run_all_tests():
         print("   • Exit logic attaches automatically")
         print("=" * 70)
         return True
-        
+
     except AssertionError as e:
         print("\n" + "=" * 70)
         print(f"❌ TEST FAILED: {e}")

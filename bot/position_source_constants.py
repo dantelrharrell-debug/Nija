@@ -15,7 +15,7 @@ from typing import Dict, Optional
 class PositionSource(str, Enum):
     """
     Enum for position source types.
-    
+
     Defines where a position originated from to distinguish between
     NIJA-managed positions and existing holdings.
     """
@@ -45,10 +45,10 @@ POSITION_SOURCE_DESCRIPTIONS: Dict[str, str] = {
 def is_nija_managed(position: Dict) -> bool:
     """
     Check if a position is managed by NIJA.
-    
+
     Args:
         position: Position dictionary with 'position_source' key
-        
+
     Returns:
         True if position is NIJA-managed, False otherwise
     """
@@ -59,10 +59,10 @@ def is_nija_managed(position: Dict) -> bool:
 def is_existing_holdings(position: Dict) -> bool:
     """
     Check if a position is an existing holding (not managed by NIJA).
-    
+
     Args:
         position: Position dictionary with 'position_source' key
-        
+
     Returns:
         True if position is existing holdings, False otherwise
     """
@@ -77,10 +77,10 @@ def is_existing_holdings(position: Dict) -> bool:
 def get_source_label(source: str) -> str:
     """
     Get human-readable label for a position source.
-    
+
     Args:
         source: Position source string
-        
+
     Returns:
         Human-readable label
     """
@@ -90,10 +90,10 @@ def get_source_label(source: str) -> str:
 def get_source_description(source: str) -> str:
     """
     Get detailed description for a position source.
-    
+
     Args:
         source: Position source string
-        
+
     Returns:
         Detailed description
     """
@@ -103,10 +103,10 @@ def get_source_description(source: str) -> str:
 def categorize_positions(positions: list) -> Dict:
     """
     Categorize a list of positions by source.
-    
+
     Args:
         positions: List of position dictionaries
-        
+
     Returns:
         Dictionary with categorized positions:
         {
@@ -121,7 +121,7 @@ def categorize_positions(positions: list) -> Dict:
     """
     nija_managed = [p for p in positions if is_nija_managed(p)]
     existing_holdings = [p for p in positions if is_existing_holdings(p)]
-    
+
     return {
         'nija_managed': nija_managed,
         'existing_holdings': existing_holdings,

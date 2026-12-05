@@ -1214,4 +1214,3 @@ __all__ = [
     "_patch_readiness_truth",
     "_patch_release_manifest",
 ]
-

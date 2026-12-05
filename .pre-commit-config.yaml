@@ -75,10 +75,63 @@ repos:
         name: Trim trailing whitespace
         exclude: |
           (?x)^(
-            \.md$
+            \.md$|
+            \.github/workflows/chaos\-security\-testing\.yml$|
+            ADVANCED_FEATURES_GUIDE\.md$|
+            DEPLOY_CHECKLIST\.md$|
+            IMPLEMENTATION_SUMMARY_ADVANCED_FEATURES\.md$|
+            LIVE_BALANCE_AUDIT_IMPLEMENTATION_SUMMARY\.md$|
+            LIVE_BALANCE_AUDIT_QUICKSTART\.md$|
+            LIVE_BALANCE_AUDIT_RESULTS\.md$|
+            PROFITABILITY_FIX_PATCH\.diff$|
+            SECURITY_REVIEWER_WALKTHROUGH\.md$|
+            WAIT_FOR_CONFIG_GUIDE\.md$|
+            WAIT_FOR_CONFIG_IMPLEMENTATION_SUMMARY\.md$|
+            WAIT_FOR_CONFIG_STATE_DIAGRAM\.txt$|
+            bot\.py$|
+            bot/canonical_broker_startup_convergence_v24\.py$|
+            bot/kraken_live_history_recovery\.py$|
+            bot/runtime_kraken_deferred_fill_proof_recovery_v363_patch\.py$|
+            bot/startup_validation\.py$|
+            docs/IONOS_ADMIN_HOOK_STATUS_FAILCLOSED_PATCH_20261113\.patch$|
+            nija\-equity\-market\-commits\.patch$|
+            test_go_live\.py$|
+            tests/fixtures/render_reviewed_dockerfile_6e34c616$|
+            web/trading\-challenge/v515/offline_tiq_tests/saving_safety_test\.mjs$|
+            web/trading\-challenge/v515/offline_tiq_tests/visual_upgrade_test\.mjs$|
+            web/trading\-challenge/v515/src/index\.css$
           )
       - id: end-of-file-fixer
         name: Fix end of files
+        # Byte-pinned reviewed sources and patches; rewriting them would
+        # invalidate their exact-source review pins.
+        exclude: |
+          (?x)^(
+            \.github/workflows/chaos\-security\-testing\.yml$|
+            ADVANCED_FEATURES_GUIDE\.md$|
+            DEPLOY_CHECKLIST\.md$|
+            IMPLEMENTATION_SUMMARY_ADVANCED_FEATURES\.md$|
+            LIVE_BALANCE_AUDIT_IMPLEMENTATION_SUMMARY\.md$|
+            LIVE_BALANCE_AUDIT_QUICKSTART\.md$|
+            LIVE_BALANCE_AUDIT_RESULTS\.md$|
+            PROFITABILITY_FIX_PATCH\.diff$|
+            SECURITY_REVIEWER_WALKTHROUGH\.md$|
+            WAIT_FOR_CONFIG_GUIDE\.md$|
+            WAIT_FOR_CONFIG_IMPLEMENTATION_SUMMARY\.md$|
+            WAIT_FOR_CONFIG_STATE_DIAGRAM\.txt$|
+            bot\.py$|
+            bot/canonical_broker_startup_convergence_v24\.py$|
+            bot/kraken_live_history_recovery\.py$|
+            bot/runtime_kraken_deferred_fill_proof_recovery_v363_patch\.py$|
+            bot/startup_validation\.py$|
+            docs/IONOS_ADMIN_HOOK_STATUS_FAILCLOSED_PATCH_20261113\.patch$|
+            nija\-equity\-market\-commits\.patch$|
+            test_go_live\.py$|
+            tests/fixtures/render_reviewed_dockerfile_6e34c616$|
+            web/trading\-challenge/v515/offline_tiq_tests/saving_safety_test\.mjs$|
+            web/trading\-challenge/v515/offline_tiq_tests/visual_upgrade_test\.mjs$|
+            web/trading\-challenge/v515/src/index\.css$
+          )
       - id: check-yaml
         name: Check YAML syntax
         args: ['--allow-multiple-documents']

@@ -77,16 +77,16 @@ class Tutorial:
 def create_tutorial_library() -> List[Tutorial]:
     """
     Create the complete library of interactive tutorials
-    
+
     Returns:
         List of Tutorial objects
     """
     tutorials = []
-    
+
     # =========================================
     # ONBOARDING TUTORIALS
     # =========================================
-    
+
     tutorials.append(Tutorial(
         tutorial_id="onboard_welcome",
         name="Welcome to NIJA",
@@ -171,7 +171,7 @@ def create_tutorial_library() -> List[Tutorial]:
             )
         ]
     ))
-    
+
     tutorials.append(Tutorial(
         tutorial_id="onboard_first_trade",
         name="Your First Trade Setup",
@@ -262,11 +262,11 @@ def create_tutorial_library() -> List[Tutorial]:
             )
         ]
     ))
-    
+
     # =========================================
     # FEATURE INTRODUCTION TUTORIALS
     # =========================================
-    
+
     tutorials.append(Tutorial(
         tutorial_id="feature_positions",
         name="Understanding Positions",
@@ -339,7 +339,7 @@ def create_tutorial_library() -> List[Tutorial]:
             )
         ]
     ))
-    
+
     tutorials.append(Tutorial(
         tutorial_id="feature_notifications",
         name="Notification System",
@@ -394,7 +394,7 @@ def create_tutorial_library() -> List[Tutorial]:
             )
         ]
     ))
-    
+
     tutorials.append(Tutorial(
         tutorial_id="feature_analytics",
         name="Performance Analytics",
@@ -467,11 +467,11 @@ def create_tutorial_library() -> List[Tutorial]:
             )
         ]
     ))
-    
+
     # =========================================
     # WORKFLOW TUTORIALS
     # =========================================
-    
+
     tutorials.append(Tutorial(
         tutorial_id="workflow_risk_adjustment",
         name="Adjusting Risk Settings",
@@ -540,11 +540,11 @@ def create_tutorial_library() -> List[Tutorial]:
             )
         ]
     ))
-    
+
     # =========================================
     # TOOLTIP/CONTEXTUAL HELP
     # =========================================
-    
+
     tutorials.append(Tutorial(
         tutorial_id="tooltip_win_rate",
         name="Understanding Win Rate",
@@ -574,7 +574,7 @@ def create_tutorial_library() -> List[Tutorial]:
             )
         ]
     ))
-    
+
     tutorials.append(Tutorial(
         tutorial_id="tooltip_sharpe_ratio",
         name="Understanding Sharpe Ratio",
@@ -605,7 +605,7 @@ def create_tutorial_library() -> List[Tutorial]:
             )
         ]
     ))
-    
+
     return tutorials
 
 
@@ -642,7 +642,7 @@ class TutorialProgress:
     completed_steps: List[str] = field(default_factory=list)
     skipped: bool = False
     completed_at: Optional[datetime] = None
-    
+
     def get_progress_percentage(self, tutorial: Tutorial) -> float:
         """Calculate completion percentage"""
         if not tutorial.steps:
@@ -652,66 +652,66 @@ class TutorialProgress:
 
 class TutorialManager:
     """Manages tutorial state and progression"""
-    
+
     def __init__(self):
         self.user_progress: Dict[str, Dict[str, TutorialProgress]] = {}
-    
+
     def start_tutorial(self, user_id: str, tutorial_id: str) -> TutorialProgress:
         """Start a tutorial for a user"""
         if user_id not in self.user_progress:
             self.user_progress[user_id] = {}
-        
+
         from datetime import datetime
         progress = TutorialProgress(
             tutorial_id=tutorial_id,
             user_id=user_id,
             started_at=datetime.now()
         )
-        
+
         self.user_progress[user_id][tutorial_id] = progress
         return progress
-    
+
     def complete_step(self, user_id: str, tutorial_id: str, step_id: str) -> bool:
         """Mark a tutorial step as completed"""
         if user_id not in self.user_progress:
             return False
-        
+
         if tutorial_id not in self.user_progress[user_id]:
             return False
-        
+
         progress = self.user_progress[user_id][tutorial_id]
-        
+
         if step_id not in progress.completed_steps:
             progress.completed_steps.append(step_id)
             progress.current_step_index += 1
-        
+
         # Check if tutorial is complete
         tutorial = get_tutorial_by_id(tutorial_id)
         if tutorial and len(progress.completed_steps) >= len(tutorial.steps):
             from datetime import datetime
             progress.completed_at = datetime.now()
-        
+
         return True
-    
+
     def skip_tutorial(self, user_id: str, tutorial_id: str):
         """Mark a tutorial as skipped"""
         if user_id not in self.user_progress:
             return
-        
+
         if tutorial_id not in self.user_progress[user_id]:
             return
-        
+
         progress = self.user_progress[user_id][tutorial_id]
         progress.skipped = True
         from datetime import datetime
         progress.completed_at = datetime.now()
-    
+
     def get_progress(self, user_id: str, tutorial_id: str) -> Optional[TutorialProgress]:
         """Get user's progress for a specific tutorial"""
         if user_id not in self.user_progress:
             return None
         return self.user_progress[user_id].get(tutorial_id)
-    
+
     def has_completed_tutorial(self, user_id: str, tutorial_id: str) -> bool:
         """Check if user has completed a tutorial"""
         progress = self.get_progress(user_id, tutorial_id)

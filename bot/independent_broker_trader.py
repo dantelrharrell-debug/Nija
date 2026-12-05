@@ -1426,7 +1426,7 @@ class IndependentBrokerTrader:
                         try:
                             # 🔄 UNIFIED STRATEGY PER ACCOUNT - POSITION ADOPTION (EVERY CYCLE)
                             # Each user account independently adopts and manages positions with identical exit logic
-                            # 
+                            #
                             # 🔒 CRITICAL GUARDRAIL: This runs on EVERY trading cycle (2.5 min) to:
                             # 1. Scan Kraken (or any exchange) for existing open positions
                             # 2. Register them locally as managed_positions in NIJA's position tracker
@@ -1442,14 +1442,14 @@ class IndependentBrokerTrader:
                                 if hasattr(self.trading_strategy, 'adopt_existing_positions'):
                                     # Determine account_id for this user
                                     account_id = f"USER_{user_id}_{broker_name}"
-                                
+
                                     # Call the adopt function - returns detailed status dict
                                     adoption_status = self.trading_strategy.adopt_existing_positions(
                                         broker=broker,
                                         broker_name=broker_name,
                                         account_id=account_id
                                     )
-                                
+
                                     # 🔒 GUARDRAIL: Verify adoption completed successfully
                                     if adoption_status['success']:
                                         adopted = adoption_status['positions_adopted']
@@ -1701,7 +1701,7 @@ class IndependentBrokerTrader:
                                     failure_type = FailureType.NETWORK_ERROR
                                 else:
                                     failure_type = FailureType.UNKNOWN_ERROR
-                            
+
                                 self.isolation_manager.record_failure(
                                     'user', user_id, broker_type.value,
                                     trading_err,
@@ -1730,7 +1730,7 @@ class IndependentBrokerTrader:
                         logger.error(f"❌ {broker_name} (USER) CRITICAL ERROR in trading loop: {outer_err}")
                         logger.error(f"   ISOLATION GUARANTEE: This will NOT affect other users or platform")
                         logger.error(traceback.format_exc())
-                    
+
                         # Record critical failure with isolation manager
                         if self.isolation_manager and FailureType:
                             self.isolation_manager.record_failure(
@@ -1738,7 +1738,7 @@ class IndependentBrokerTrader:
                                 outer_err,
                                 FailureType.UNKNOWN_ERROR
                             )
-                    
+
                         if user_id not in self.user_broker_health:
                             self.user_broker_health[user_id] = {}
                         self.user_broker_health[user_id][broker_name] = {

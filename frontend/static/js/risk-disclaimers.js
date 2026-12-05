@@ -1,9 +1,9 @@
 /**
  * NIJA Risk Disclaimers & Safety Notices
- * 
+ *
  * CRITICAL: These disclaimers MUST be shown to users before any trading functionality.
  * Required for App Store compliance (Apple §2.5.6, Google Financial Services Policy)
- * 
+ *
  * Include this file in index.html: <script src="/static/js/risk-disclaimers.js"></script>
  */
 
@@ -19,7 +19,7 @@ const RISK_DISCLAIMERS = {
                 <span class="warning-icon">⚠️</span>
                 <h2>IMPORTANT RISK DISCLOSURE</h2>
             </div>
-            
+
             <div class="risk-content">
                 <div class="risk-section">
                     <h3>A. Risk Disclosure</h3>
@@ -30,7 +30,7 @@ const RISK_DISCLAIMERS = {
                         <li>Users are <strong>solely responsible</strong> for trading outcomes</li>
                     </ul>
                 </div>
-                
+
                 <div class="risk-section">
                     <h3>B. Platform Classification</h3>
                     <ul>
@@ -39,7 +39,7 @@ const RISK_DISCLAIMERS = {
                         <li>No copy trading or signal distribution occurs</li>
                     </ul>
                 </div>
-                
+
                 <div class="risk-section">
                     <h3>C. Operational Model</h3>
                     <ul>
@@ -50,7 +50,7 @@ const RISK_DISCLAIMERS = {
                         <li>Account-specific state, exposure, cooldowns, and execution context drive decisions. That’s it.</li>
                     </ul>
                 </div>
-                
+
                 <div class="risk-footer">
                     <p><strong>By continuing, you acknowledge that you understand and accept these risks.</strong></p>
                     <p>NIJA and its developers are not liable for any trading losses.</p>
@@ -58,14 +58,14 @@ const RISK_DISCLAIMERS = {
             </div>
         </div>
     `,
-    
+
     // Short disclaimer for in-app display
     SHORT_WARNING: `
-        ⚠️ RISK WARNING: Cryptocurrency trading involves substantial risk of loss. 
-        Past performance does not indicate future results. 
+        ⚠️ RISK WARNING: Cryptocurrency trading involves substantial risk of loss.
+        Past performance does not indicate future results.
         Only trade with money you can afford to lose.
     `,
-    
+
     // Education mode explanation
     EDUCATION_MODE: `
         <div class="education-explanation">
@@ -78,7 +78,7 @@ const RISK_DISCLAIMERS = {
                 <li>✅ Upgrade to live trading when you're ready</li>
             </ul>
             <p class="education-note">
-                <strong>Remember:</strong> All trades in education mode are simulated. 
+                <strong>Remember:</strong> All trades in education mode are simulated.
                 No real money is used or at risk.
             </p>
         </div>
@@ -136,7 +136,7 @@ function showRiskDisclaimer() {
             resolve(true);
             return;
         }
-        
+
         // Create modal
         const modal = document.createElement('div');
         modal.id = 'risk-disclaimer-modal';
@@ -151,10 +151,10 @@ function showRiskDisclaimer() {
                 </div>
             </div>
         `;
-        
+
         document.body.appendChild(modal);
         modal.style.display = 'block';
-        
+
         // Handle acknowledgment
         document.getElementById('acknowledge-risk-btn').addEventListener('click', () => {
             localStorage.setItem('nija_risk_acknowledged', 'true');
@@ -174,7 +174,7 @@ function showConsentCheckboxes() {
         const modal = document.createElement('div');
         modal.id = 'consent-modal';
         modal.className = 'modal consent-modal';
-        
+
         let checkboxesHTML = '<div class="consent-list">';
         REQUIRED_CONSENTS.forEach(consent => {
             checkboxesHTML += `
@@ -185,7 +185,7 @@ function showConsentCheckboxes() {
             `;
         });
         checkboxesHTML += '</div>';
-        
+
         modal.innerHTML = `
             <div class="modal-content consent-content">
                 <h2>Final Acknowledgment</h2>
@@ -198,35 +198,35 @@ function showConsentCheckboxes() {
                     </button>
                 </div>
                 <p class="consent-footer">
-                    By completing this setup, you agree to our 
-                    <a href="/terms" target="_blank">Terms of Service</a> and 
+                    By completing this setup, you agree to our
+                    <a href="/terms" target="_blank">Terms of Service</a> and
                     <a href="/privacy" target="_blank">Privacy Policy</a>.
                 </p>
             </div>
         `;
-        
+
         document.body.appendChild(modal);
         modal.style.display = 'block';
-        
+
         // Validate all checkboxes
         const confirmBtn = document.getElementById('confirm-consent-btn');
         const checkboxes = modal.querySelectorAll('.consent-checkbox');
-        
+
         function validateConsents() {
             const allChecked = Array.from(checkboxes).every(cb => cb.checked);
             confirmBtn.disabled = !allChecked;
         }
-        
+
         checkboxes.forEach(cb => {
             cb.addEventListener('change', validateConsents);
         });
-        
+
         // Handle buttons
         document.getElementById('cancel-consent-btn').addEventListener('click', () => {
             modal.remove();
             resolve(false);
         });
-        
+
         document.getElementById('confirm-consent-btn').addEventListener('click', () => {
             // Save consent
             const consents = {};
@@ -235,7 +235,7 @@ function showConsentCheckboxes() {
             });
             localStorage.setItem('nija_consents', JSON.stringify(consents));
             localStorage.setItem('nija_consents_date', new Date().toISOString());
-            
+
             modal.remove();
             resolve(true);
         });
@@ -248,7 +248,7 @@ function showConsentCheckboxes() {
 function showEducationModeBanner() {
     const existingBanner = document.getElementById('education-mode-banner');
     if (existingBanner) return; // Already shown
-    
+
     const banner = document.createElement('div');
     banner.id = 'education-mode-banner';
     banner.className = 'education-banner';
@@ -263,7 +263,7 @@ function showEducationModeBanner() {
             </span>
         </div>
     `;
-    
+
     // Insert at top of body
     document.body.insertBefore(banner, document.body.firstChild);
 }
@@ -283,7 +283,7 @@ function hasAcknowledgedRisks() {
 function hasGivenConsents() {
     const consents = localStorage.getItem('nija_consents');
     if (!consents) return false;
-    
+
     try {
         const consentData = JSON.parse(consents);
         return REQUIRED_CONSENTS.every(c => consentData[c.id] === true);
@@ -306,10 +306,10 @@ async function initializeDisclaimers() {
             return false;
         }
     }
-    
+
     // Show education mode banner (always in education mode by default)
     showEducationModeBanner();
-    
+
     return true;
 }
 

@@ -523,7 +523,7 @@ def create_app(config: Optional[Dict[str, Any]] = None) -> Flask:
         except Exception as e:
             logger.error(f"Error in critical_status: {e}")
             return jsonify({'error': 'Failed to retrieve critical status'}), 500
-    
+
     @app.route('/api/founder/adoption-failures', methods=['GET'])
     def adoption_failures():
         """Get adoption failure history"""
@@ -535,7 +535,7 @@ def create_app(config: Optional[Dict[str, Any]] = None) -> Flask:
         except Exception as e:
             logger.error(f"Error in adoption_failures: {e}")
             return jsonify({'error': 'Failed to retrieve adoption failures'}), 500
-    
+
     @app.route('/api/founder/broker-health', methods=['GET'])
     def broker_health_status():
         """Get broker health status"""
@@ -547,7 +547,7 @@ def create_app(config: Optional[Dict[str, Any]] = None) -> Flask:
         except Exception as e:
             logger.error(f"Error in broker_health_status: {e}")
             return jsonify({'error': 'Failed to retrieve broker health'}), 500
-    
+
     @app.route('/api/founder/trading-threads', methods=['GET'])
     def trading_threads_status():
         """Get trading thread status"""

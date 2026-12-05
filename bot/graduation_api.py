@@ -58,14 +58,14 @@ graduation_api = Blueprint('graduation', __name__, url_prefix='/api/graduation')
 def get_graduation_system(user_id: str) -> PaperTradingGraduationSystem:
     """
     Get graduation system for authenticated user.
-    
+
     Security:
         - user_id is sanitized using SafePathResolver
         - Runtime security metrics are tracked automatically
-    
+
     Args:
         user_id: User identifier (will be sanitized)
-        
+
     Returns:
         PaperTradingGraduationSystem instance
     """
@@ -79,13 +79,13 @@ def get_graduation_system(user_id: str) -> PaperTradingGraduationSystem:
 def get_status():
     """
     Get graduation status for a user.
-    
+
     Query Parameters:
         user_id: User identifier (optional, defaults to 'default_user')
-        
+
     Returns:
         JSON with graduation status
-        
+
     Security:
         - user_id parameter is sanitized before use
         - No sensitive information in error messages
@@ -94,22 +94,22 @@ def get_status():
         # SECURITY: Get user_id from authentication (mock for now)
         # In production, this would come from authenticated session
         user_id = request.args.get('user_id', 'default_user')
-        
+
         # SECURITY: Additional validation - ensure user_id is not empty
         if not user_id or not isinstance(user_id, str):
             return jsonify({
                 'success': False,
                 'error': 'Invalid user_id parameter'
             }), 400
-        
+
         system = get_graduation_system(user_id)
         status = system.get_status()
-        
+
         return jsonify({
             'success': True,
             'data': status
         }), 200
-        
+
     except ValueError as e:
         # Security validation failed
         logger.warning(f"Validation error in get_status: {e}")
@@ -117,7 +117,7 @@ def get_status():
             'success': False,
             'error': 'Invalid request parameters'
         }), 400
-        
+
     except Exception as e:
         # Don't leak internal error details
         logger.error(f"Error in get_status: {e}", exc_info=True)
@@ -131,41 +131,41 @@ def get_status():
 def get_limits():
     """
     Get current trading limits based on graduation level.
-    
+
     Query Parameters:
         user_id: User identifier (optional, defaults to 'default_user')
-        
+
     Returns:
         JSON with trading limits
-        
+
     Security:
         - user_id parameter is sanitized before use
     """
     try:
         # SECURITY: Get user_id from query params with validation
         user_id = request.args.get('user_id', 'default_user')
-        
+
         if not user_id or not isinstance(user_id, str):
             return jsonify({
                 'success': False,
                 'error': 'Invalid user_id parameter'
             }), 400
-        
+
         system = get_graduation_system(user_id)
         limits = system.get_current_limits()
-        
+
         return jsonify({
             'success': True,
             'data': limits
         }), 200
-        
+
     except ValueError as e:
         logger.warning(f"Validation error in get_limits: {e}")
         return jsonify({
             'success': False,
             'error': 'Invalid request parameters'
         }), 400
-        
+
     except Exception as e:
         logger.error(f"Error in get_limits: {e}", exc_info=True)
         return jsonify({
@@ -178,41 +178,41 @@ def get_limits():
 def get_criteria():
     """
     Get detailed graduation criteria and progress.
-    
+
     Query Parameters:
         user_id: User identifier (optional, defaults to 'default_user')
-        
+
     Returns:
         JSON with criteria details and current progress
-        
+
     Security:
         - user_id parameter is sanitized before use
     """
     try:
         # SECURITY: Validate and sanitize user_id
         user_id = request.args.get('user_id', 'default_user')
-        
+
         if not user_id or not isinstance(user_id, str):
             return jsonify({
                 'success': False,
                 'error': 'Invalid user_id parameter'
             }), 400
-        
+
         system = get_graduation_system(user_id)
         criteria = system.get_criteria_details()
-        
+
         return jsonify({
             'success': True,
             'data': criteria
         }), 200
-        
+
     except ValueError as e:
         logger.warning(f"Validation error in get_criteria: {e}")
         return jsonify({
             'success': False,
             'error': 'Invalid request parameters'
         }), 400
-        
+
     except Exception as e:
         logger.error(f"Error in get_criteria: {e}", exc_info=True)
         return jsonify({
@@ -225,7 +225,7 @@ def get_criteria():
 def update_metrics():
     """
     Update trading performance metrics for a user.
-    
+
     Request Body (JSON):
         {
             "user_id": "user123",
@@ -238,10 +238,10 @@ def update_metrics():
                 "avg_risk_reward": 1.8
             }
         }
-        
+
     Returns:
         JSON with success status and updated criteria
-        
+
     Security:
         - Validates all input parameters
         - Sanitizes user_id
@@ -249,13 +249,13 @@ def update_metrics():
     """
     try:
         data = request.get_json()
-        
+
         if not data:
             return jsonify({
                 'success': False,
                 'error': 'Request body required'
             }), 400
-        
+
         # SECURITY: Validate user_id
         user_id = data.get('user_id')
         if not user_id or not isinstance(user_id, str):
@@ -263,7 +263,7 @@ def update_metrics():
                 'success': False,
                 'error': 'Invalid user_id'
             }), 400
-        
+
         # SECURITY: Validate metrics
         metrics = data.get('metrics')
         if not metrics or not isinstance(metrics, dict):
@@ -271,18 +271,18 @@ def update_metrics():
                 'success': False,
                 'error': 'Invalid metrics data'
             }), 400
-        
+
         # Validate metric values are numeric
-        required_fields = ['total_trades', 'win_rate', 'sharpe_ratio', 
+        required_fields = ['total_trades', 'win_rate', 'sharpe_ratio',
                           'max_drawdown', 'profit_factor', 'avg_risk_reward']
-        
+
         for field in required_fields:
             if field not in metrics:
                 return jsonify({
                     'success': False,
                     'error': f'Missing required field: {field}'
                 }), 400
-            
+
             try:
                 float(metrics[field])
             except (ValueError, TypeError):
@@ -290,14 +290,14 @@ def update_metrics():
                     'success': False,
                     'error': f'Invalid value for {field}'
                 }), 400
-        
+
         # Update metrics
         system = get_graduation_system(user_id)
         system.update_metrics(metrics)
-        
+
         # Return updated criteria
         criteria = system.get_criteria_details()
-        
+
         return jsonify({
             'success': True,
             'data': {
@@ -305,14 +305,14 @@ def update_metrics():
                 'ready_for_graduation': system.is_ready_for_restricted_live()
             }
         }), 200
-        
+
     except ValueError as e:
         logger.warning(f"Validation error in update_metrics: {e}")
         return jsonify({
             'success': False,
             'error': 'Invalid request parameters'
         }), 400
-        
+
     except Exception as e:
         logger.error(f"Error in update_metrics: {e}", exc_info=True)
         return jsonify({
@@ -325,29 +325,29 @@ def update_metrics():
 def graduate_user():
     """
     Attempt to graduate user to next level.
-    
+
     Request Body (JSON):
         {
             "user_id": "user123",
             "target_level": "restricted_live"  # or "full_live"
         }
-        
+
     Returns:
         JSON with graduation result
-        
+
     Security:
         - Validates user_id and target_level
         - Checks graduation criteria before allowing progression
     """
     try:
         data = request.get_json()
-        
+
         if not data:
             return jsonify({
                 'success': False,
                 'error': 'Request body required'
             }), 400
-        
+
         # SECURITY: Validate user_id
         user_id = data.get('user_id')
         if not user_id or not isinstance(user_id, str):
@@ -355,7 +355,7 @@ def graduate_user():
                 'success': False,
                 'error': 'Invalid user_id'
             }), 400
-        
+
         # Validate target level
         target_level = data.get('target_level')
         if target_level not in ['restricted_live', 'full_live']:
@@ -363,9 +363,9 @@ def graduate_user():
                 'success': False,
                 'error': 'Invalid target_level. Must be "restricted_live" or "full_live"'
             }), 400
-        
+
         system = get_graduation_system(user_id)
-        
+
         # Attempt graduation
         if target_level == 'restricted_live':
             success = system.graduate_to_restricted_live()
@@ -373,7 +373,7 @@ def graduate_user():
         else:  # full_live
             success = system.graduate_to_full_live()
             message = "Graduated to full live trading" if success else "Criteria not met for full live"
-        
+
         if success:
             return jsonify({
                 'success': True,
@@ -388,14 +388,14 @@ def graduate_user():
                 'current_level': system.progress.level,
                 'criteria': system.get_criteria_details()
             }), 400
-        
+
     except ValueError as e:
         logger.warning(f"Validation error in graduate_user: {e}")
         return jsonify({
             'success': False,
             'error': 'Invalid request parameters'
         }), 400
-        
+
     except Exception as e:
         logger.error(f"Error in graduate_user: {e}", exc_info=True)
         return jsonify({
@@ -418,25 +418,25 @@ def health_check():
 def get_security_metrics():
     """
     Get runtime security metrics.
-    
+
     Returns security metrics from SafePathResolver including:
         - Total validations performed
         - Blocked attacks
         - Attack breakdown by type
         - Security score
-        
+
     Returns:
         JSON with security metrics
     """
     try:
         resolver = SafePathResolver.get_instance()
         metrics = resolver.get_metrics()
-        
+
         return jsonify({
             'success': True,
             'data': metrics
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Error getting security metrics: {e}", exc_info=True)
         return jsonify({
@@ -449,16 +449,16 @@ def get_security_metrics():
 def get_security_badge():
     """
     Get security badge for monitoring/CI.
-    
+
     Returns:
         Text security badge with current status
     """
     try:
         resolver = SafePathResolver.get_instance()
         badge = resolver.get_security_badge()
-        
+
         return badge, 200, {'Content-Type': 'text/plain; charset=utf-8'}
-        
+
     except Exception as e:
         logger.error(f"Error getting security badge: {e}", exc_info=True)
         return "Error generating security badge", 500

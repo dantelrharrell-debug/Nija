@@ -30,16 +30,16 @@ class TestUserThreadDecoupling(unittest.TestCase):
             enabled=True,
             independent_trading=True
         )
-        
+
         # Create mock multi-account manager
         mock_manager = MagicMock(spec=MultiAccountBrokerManager)
         mock_manager.user_configs = {'test_user': user_config}
-        
+
         # Create mock broker
         mock_broker = MagicMock()
         mock_broker.connected = True
         mock_broker.broker_name = 'test_broker'
-        
+
         # Set up user_brokers structure
         from bot.broker_manager import BrokerType
         mock_manager.user_brokers = {
@@ -47,17 +47,17 @@ class TestUserThreadDecoupling(unittest.TestCase):
                 BrokerType.KRAKEN: mock_broker
             }
         }
-        
+
         # Mock platform connection status as False
         # (This is the key test - user thread should start even if platform is disconnected)
         mock_manager.is_platform_connected = MagicMock(return_value=False)
-        
+
         # Verify that the user config has independent_trading=True
         self.assertTrue(user_config.independent_trading)
-        
+
         # Verify platform is not connected (simulating platform offline)
         self.assertFalse(mock_manager.is_platform_connected(BrokerType.KRAKEN))
-        
+
         # The key assertion: with independent_trading=True, the user should be allowed to trade
         # even when platform is offline. The logic checks:
         # if user_config and user_config.independent_trading: pass (continue to start thread)
@@ -79,18 +79,18 @@ class TestUserThreadDecoupling(unittest.TestCase):
             enabled=True,
             independent_trading=False  # This should prevent thread startup
         )
-        
+
         # Create mock multi-account manager
         mock_manager = MagicMock(spec=MultiAccountBrokerManager)
         mock_manager.user_configs = {'test_user': user_config}
-        
+
         # Mock platform connection status as True
         # (User thread should still be skipped because independent_trading=False)
         mock_manager.is_platform_connected = MagicMock(return_value=True)
-        
+
         # Verify platform is connected
         self.assertTrue(mock_manager.is_platform_connected(BrokerType.KRAKEN))
-        
+
         # The key assertion: with independent_trading=False, the user should NOT trade
         # even when platform is online. The logic checks:
         # if user_config and user_config.independent_trading: ... else: continue (skip)
@@ -106,23 +106,23 @@ class TestUserThreadDecoupling(unittest.TestCase):
         # This is a code inspection test
         import inspect
         from bot.independent_broker_trader import IndependentBrokerTrader
-        
+
         # Get the source code
         source = inspect.getsource(IndependentBrokerTrader.start_independent_trading)
-        
+
         # Find the user thread startup section
         # The source should check user_config.independent_trading
         self.assertIn('user_config.independent_trading', source)
-        
+
         # The section that processes user brokers should NOT check is_platform_connected
         # for determining whether to start the thread
         # Note: is_platform_connected might still exist for other purposes,
         # but the logic should be: if independent_trading: start, else: skip
         # without checking platform status in between
-        
+
         # Verify the new logic is present
         self.assertIn('user_configs.get', source)
-        
+
         print("✅ Verified: User thread logic checks independent_trading flag")
         print("✅ Verified: Platform status is decoupled from user thread startup")
 
@@ -144,9 +144,9 @@ class TestBackwardCompatibility(unittest.TestCase):
             'enabled': True
             # Note: No independent_trading field
         }
-        
+
         config = UserConfig.from_dict(data)
-        
+
         # Should default to False
         self.assertFalse(config.independent_trading)
 
@@ -157,7 +157,7 @@ class TestBackwardCompatibility(unittest.TestCase):
         """
         import json
         from pathlib import Path
-        
+
         # Check daivon_frazier
         daivon_path = Path(__file__).parent / 'config' / 'users' / 'daivon_frazier.json'
         if daivon_path.exists():
@@ -165,7 +165,7 @@ class TestBackwardCompatibility(unittest.TestCase):
                 daivon_data = json.load(f)
             self.assertTrue(daivon_data.get('independent_trading', False),
                           "daivon_frazier should have independent_trading: true")
-        
+
         # Check tania_gilbert
         tania_path = Path(__file__).parent / 'config' / 'users' / 'tania_gilbert.json'
         if tania_path.exists():

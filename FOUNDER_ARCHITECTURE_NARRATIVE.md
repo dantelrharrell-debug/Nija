@@ -1,6 +1,6 @@
 # Why This Architecture? A Founder's Perspective
 
-**Last Updated:** February 4, 2026  
+**Last Updated:** February 4, 2026
 **Author:** NIJA Founder
 
 ---
@@ -119,7 +119,7 @@ The #1 way traders blow up their accounts: **position sizing errors**. Taking a 
 
 **Our tiers:**
 - Micro Capital ($100-500): 2% max position size
-- Small Account ($500-2000): 2-3% max position size  
+- Small Account ($500-2000): 2-3% max position size
 - Investor Tier ($2000-10000): 3-4% max position size
 - Baller Tier ($10000+): 4-5% max position size
 
@@ -152,7 +152,7 @@ broker = BrokerFactory.create(exchange="coinbase")
 broker.execute_trade(symbol, side, size)
 
 # Same code works for any exchange
-broker = BrokerFactory.create(exchange="kraken")  
+broker = BrokerFactory.create(exchange="kraken")
 broker.execute_trade(symbol, side, size)
 ```
 
@@ -337,17 +337,17 @@ Building this way has tradeoffs. Let's be transparent about them:
 
 You're joining a platform that:
 
-✅ **Was built right, not fast**  
-✅ **Prioritizes your safety over our growth metrics**  
-✅ **Will scale gracefully as we add features**  
-✅ **Has architecture that institutional investors respect**  
-✅ **Won't need a "v2 rewrite" in 6 months**  
+✅ **Was built right, not fast**
+✅ **Prioritizes your safety over our growth metrics**
+✅ **Will scale gracefully as we add features**
+✅ **Has architecture that institutional investors respect**
+✅ **Won't need a "v2 rewrite" in 6 months**
 
 You're also joining a platform that:
 
-⚠️ **May move slower than competitors** (because we test thoroughly)  
-⚠️ **May have fewer "exciting" features** (because we focus on core safety)  
-⚠️ **May seem "overbuilt" for small accounts** (because we're building for scale)  
+⚠️ **May move slower than competitors** (because we test thoroughly)
+⚠️ **May have fewer "exciting" features** (because we focus on core safety)
+⚠️ **May seem "overbuilt" for small accounts** (because we're building for scale)
 
 If you want the fastest-moving, feature-richest, most aggressive trading platform, we might not be the best fit. If you want the **safest, most transparent, most thoughtfully designed** trading platform, welcome home.
 
@@ -400,14 +400,14 @@ Because in the long run, **doing it right the first time is always faster than r
 This is a living document. If you have questions about our architecture, decisions, or roadmap:
 
 - **Users:** Email support@nija.app
-- **Partners:** Email partnerships@nija.app  
+- **Partners:** Email partnerships@nija.app
 - **Investors:** Email invest@nija.app
 - **Developers:** See [ARCHITECTURE.md](ARCHITECTURE.md) and [PLATFORM_ARCHITECTURE.md](PLATFORM_ARCHITECTURE.md)
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** February 4, 2026  
+**Document Version:** 1.0
+**Last Updated:** February 4, 2026
 **Author:** NIJA Founder
 
 ---

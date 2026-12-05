@@ -7,7 +7,7 @@ by printing a text-based representation of the UI.
 
 def print_command_center_preview():
     """Print ASCII art preview of the Command Center"""
-    
+
     print("""
 ╔══════════════════════════════════════════════════════════════════════════════╗
 ║                                                                              ║
@@ -73,7 +73,7 @@ def print_command_center_preview():
 
 def print_metrics_legend():
     """Print legend explaining the metrics"""
-    
+
     print("""
 ╔══════════════════════════════════════════════════════════════════════════════╗
 ║                           METRIC DEFINITIONS                                 ║
@@ -85,7 +85,7 @@ def print_metrics_legend():
 
 🔥 RISK HEAT (0-100 scale)
    Measures overall portfolio risk exposure. Considers drawdown, position
-   concentration, and recent losses. 
+   concentration, and recent losses.
    - LOW (0-25): Safe trading conditions
    - MODERATE (25-50): Normal risk levels
    - HIGH (50-75): Elevated risk, caution advised

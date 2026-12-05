@@ -210,5 +210,3 @@ This simulation shows exactly what will happen during deployment:
 2. Remaining positions over the 8-position cap are closed (smallest first)
 3. Each user ends up with exactly 8 positions
 4. All closed positions have their profit/loss realized and tracked
-
-

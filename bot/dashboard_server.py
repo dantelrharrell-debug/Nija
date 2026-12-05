@@ -957,7 +957,7 @@ def human_readable_status():
         with app.test_request_context():
             status_response = get_trading_status()
             data = status_response.get_json()
-        
+
         # Get account manager to check copy trading status
         account_mgr = _get_account_manager()
         if account_mgr is None:
@@ -1133,7 +1133,7 @@ def human_readable_status():
         if data.get('users') and len(data.get('users', [])) > 0:
             html += """
         <h2 style="margin-top: 30px; color: #1d9bf0;">👥 User Accounts & Trading Activity</h2>"""
-            
+
             # Display trading mode banner based on actual status from MultiAccountBrokerManager
             if copy_trading_active:
                 html += """
@@ -1152,14 +1152,14 @@ def human_readable_status():
                 Each account trades <strong>independently</strong> using NIJA's strategy. All accounts scan markets and execute trades based on their own analysis and risk parameters.
             </div>
         </div>"""
-            
+
             html += """
         <div class="user-list">"""
             for user in data['users']:
                 status_icon = "✅" if user.get('enabled') else "❌"
                 pnl_color = "color: #00ba7c;" if user.get('total_pnl', 0) >= 0 else "color: #f91880;"
                 daily_pnl_color = "color: #00ba7c;" if user.get('daily_pnl', 0) >= 0 else "color: #f91880;"
-                
+
                 # Set trading mode label based on actual status from MultiAccountBrokerManager
                 trading_mode_label = "Copy Trading" if copy_trading_active else "Independent Trading"
 

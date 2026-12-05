@@ -449,5 +449,5 @@ screenshots/
 
 ---
 
-**Last Updated:** February 13, 2026  
+**Last Updated:** February 13, 2026
 **Next Review:** Before app store submission

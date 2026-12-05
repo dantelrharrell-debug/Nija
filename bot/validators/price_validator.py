@@ -19,7 +19,7 @@ logger = logging.getLogger("nija.validators.price")
 
 class PriceValidator:
     """Validates price data and market conditions"""
-    
+
     def __init__(
         self,
         max_price_age_seconds: int = 60,
@@ -28,7 +28,7 @@ class PriceValidator:
     ):
         """
         Initialize price validator
-        
+
         Args:
             max_price_age_seconds: Maximum acceptable price data age
             max_spread_pct: Maximum acceptable bid-ask spread percentage
@@ -38,7 +38,7 @@ class PriceValidator:
         self.max_spread_pct = max_spread_pct
         self.max_price_change_pct = max_price_change_pct
         self.last_prices: Dict[str, tuple[float, datetime]] = {}
-    
+
     def validate_price_freshness(
         self,
         symbol: str,
@@ -48,21 +48,21 @@ class PriceValidator:
     ) -> ValidationResult:
         """
         Validate that price data is fresh and recent
-        
+
         Args:
             symbol: Trading symbol
             price: Current price
             timestamp: Price timestamp (None = current time)
             broker: Broker name
-            
+
         Returns:
             ValidationResult
         """
         if timestamp is None:
             timestamp = datetime.utcnow()
-        
+
         age_seconds = (datetime.utcnow() - timestamp).total_seconds()
-        
+
         if age_seconds > self.max_price_age_seconds:
             return ValidationResult(
                 level=ValidationLevel.ERROR,
@@ -75,7 +75,7 @@ class PriceValidator:
                 metrics={'age_seconds': age_seconds, 'max_age_seconds': self.max_price_age_seconds},
                 recommended_action="Fetch fresh price data before trading"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.DATA_INTEGRITY,
@@ -85,7 +85,7 @@ class PriceValidator:
             broker=broker,
             metrics={'age_seconds': age_seconds}
         )
-    
+
     def validate_price_integrity(
         self,
         symbol: str,
@@ -94,12 +94,12 @@ class PriceValidator:
     ) -> ValidationResult:
         """
         Validate price data integrity (not NaN, not negative, etc.)
-        
+
         Args:
             symbol: Trading symbol
             price: Current price
             broker: Broker name
-            
+
         Returns:
             ValidationResult
         """
@@ -115,7 +115,7 @@ class PriceValidator:
                 can_proceed=False,
                 recommended_action="Do not trade - missing price data"
             )
-        
+
         if math.isnan(price):
             return ValidationResult(
                 level=ValidationLevel.CRITICAL,
@@ -127,7 +127,7 @@ class PriceValidator:
                 can_proceed=False,
                 recommended_action="Do not trade - corrupted price data"
             )
-        
+
         if math.isinf(price):
             return ValidationResult(
                 level=ValidationLevel.CRITICAL,
@@ -139,7 +139,7 @@ class PriceValidator:
                 can_proceed=False,
                 recommended_action="Do not trade - corrupted price data"
             )
-        
+
         if price <= 0:
             return ValidationResult(
                 level=ValidationLevel.CRITICAL,
@@ -151,7 +151,7 @@ class PriceValidator:
                 can_proceed=False,
                 recommended_action="Do not trade - invalid price"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.DATA_INTEGRITY,
@@ -161,7 +161,7 @@ class PriceValidator:
             broker=broker,
             metrics={'price': price}
         )
-    
+
     def validate_spread(
         self,
         symbol: str,
@@ -171,13 +171,13 @@ class PriceValidator:
     ) -> ValidationResult:
         """
         Validate bid-ask spread is reasonable
-        
+
         Args:
             symbol: Trading symbol
             bid: Bid price
             ask: Ask price
             broker: Broker name
-            
+
         Returns:
             ValidationResult
         """
@@ -192,7 +192,7 @@ class PriceValidator:
                 can_proceed=False,
                 recommended_action="Do not trade - invalid spread data"
             )
-        
+
         if ask < bid:
             return ValidationResult(
                 level=ValidationLevel.ERROR,
@@ -204,10 +204,10 @@ class PriceValidator:
                 can_proceed=False,
                 recommended_action="Do not trade - corrupted market data"
             )
-        
+
         mid_price = (bid + ask) / 2
         spread_pct = ((ask - bid) / mid_price) * 100
-        
+
         if spread_pct > self.max_spread_pct:
             return ValidationResult(
                 level=ValidationLevel.WARNING,
@@ -220,7 +220,7 @@ class PriceValidator:
                 metrics={'spread_pct': spread_pct, 'bid': bid, 'ask': ask},
                 recommended_action="Consider using limit orders to avoid excessive slippage"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.PRE_TRADE,
@@ -230,7 +230,7 @@ class PriceValidator:
             broker=broker,
             metrics={'spread_pct': spread_pct, 'bid': bid, 'ask': ask}
         )
-    
+
     def validate_price_movement(
         self,
         symbol: str,
@@ -239,21 +239,21 @@ class PriceValidator:
     ) -> ValidationResult:
         """
         Validate price movement from last known price
-        
+
         Args:
             symbol: Trading symbol
             current_price: Current price
             broker: Broker name
-            
+
         Returns:
             ValidationResult
         """
         key = f"{broker}:{symbol}"
-        
+
         # Store current price
         last_data = self.last_prices.get(key)
         self.last_prices[key] = (current_price, datetime.utcnow())
-        
+
         # First time seeing this price
         if last_data is None:
             return ValidationResult(
@@ -265,12 +265,12 @@ class PriceValidator:
                 broker=broker,
                 metrics={'price': current_price}
             )
-        
+
         last_price, last_time = last_data
-        
+
         # Calculate price change
         price_change_pct = abs((current_price - last_price) / last_price) * 100
-        
+
         if price_change_pct > self.max_price_change_pct:
             return ValidationResult(
                 level=ValidationLevel.WARNING,
@@ -287,7 +287,7 @@ class PriceValidator:
                 },
                 recommended_action="Verify market conditions before trading - potential volatility spike"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.DATA_INTEGRITY,

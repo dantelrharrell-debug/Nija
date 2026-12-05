@@ -80,7 +80,7 @@ class Lesson:
     content: Dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=datetime.utcnow)
     updated_at: datetime = field(default_factory=datetime.utcnow)
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary"""
         return {
@@ -109,7 +109,7 @@ class UserProgress:
     completed_at: Optional[datetime] = None
     quiz_score: Optional[float] = None
     time_spent_minutes: int = 0
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary"""
         return {
@@ -150,7 +150,7 @@ CURRICULUM = {
             'slides': ['slide1.png', 'slide2.png', 'slide3.png']
         }
     ),
-    
+
     'lesson_002': Lesson(
         id='lesson_002',
         title='Understanding RSI Indicators',
@@ -172,7 +172,7 @@ CURRICULUM = {
             'quiz_questions': 10
         }
     ),
-    
+
     'lesson_003': Lesson(
         id='lesson_003',
         title='Risk Management Fundamentals',
@@ -200,7 +200,7 @@ CURRICULUM = {
             'calculator_tools': ['position_sizer', 'risk_calculator']
         }
     ),
-    
+
     'lesson_004': Lesson(
         id='lesson_004',
         title='NIJA Dual RSI Strategy Explained',
@@ -222,7 +222,7 @@ CURRICULUM = {
             'live_examples': 5
         }
     ),
-    
+
     'lesson_005': Lesson(
         id='lesson_005',
         title='Market Psychology and Emotional Trading',
@@ -244,7 +244,7 @@ CURRICULUM = {
             'exercises': ['journaling_template', 'bias_checklist']
         }
     ),
-    
+
     'lesson_006': Lesson(
         id='lesson_006',
         title='Advanced Position Management',
@@ -277,12 +277,12 @@ CURRICULUM = {
 def get_lesson_catalog():
     """
     Get complete catalog of available lessons.
-    
+
     Query params:
         category: Filter by category
         difficulty: Filter by difficulty level
         content_type: Filter by content type
-    
+
     Returns:
         {
             "lessons": [...],
@@ -294,11 +294,11 @@ def get_lesson_catalog():
     category_filter = request.args.get('category')
     difficulty_filter = request.args.get('difficulty')
     content_type_filter = request.args.get('content_type')
-    
+
     try:
         lessons = []
         total_duration = 0
-        
+
         for lesson in CURRICULUM.values():
             # Apply filters
             if category_filter and lesson.category.value != category_filter:
@@ -307,13 +307,13 @@ def get_lesson_catalog():
                 continue
             if content_type_filter and lesson.content_type.value != content_type_filter:
                 continue
-            
+
             lessons.append(lesson.to_dict())
             total_duration += lesson.duration_minutes
-        
+
         # Get unique categories
         categories = list(set(lesson.category.value for lesson in CURRICULUM.values()))
-        
+
         return jsonify({
             'success': True,
             'lessons': lessons,
@@ -321,7 +321,7 @@ def get_lesson_catalog():
             'categories': categories,
             'total_duration_minutes': total_duration
         })
-    
+
     except Exception as e:
         logger.error(f"Error fetching lesson catalog: {e}")
         return jsonify({'error': 'Failed to fetch catalog', 'details': str(e)}), 500
@@ -331,19 +331,19 @@ def get_lesson_catalog():
 def get_lesson_detail(lesson_id: str):
     """
     Get detailed information about a specific lesson.
-    
+
     Args:
         lesson_id: Lesson identifier
-    
+
     Returns:
         Detailed lesson information including content, objectives, and prerequisites
     """
     try:
         if lesson_id not in CURRICULUM:
             return jsonify({'error': 'Lesson not found'}), 404
-        
+
         lesson = CURRICULUM[lesson_id]
-        
+
         # Get prerequisite lesson titles
         prerequisite_info = []
         for prereq_id in lesson.prerequisites:
@@ -353,16 +353,16 @@ def get_lesson_detail(lesson_id: str):
                     'id': prereq.id,
                     'title': prereq.title
                 })
-        
+
         response = lesson.to_dict()
         response['prerequisite_details'] = prerequisite_info
         response['content'] = lesson.content
-        
+
         return jsonify({
             'success': True,
             'lesson': response
         })
-    
+
     except Exception as e:
         logger.error(f"Error fetching lesson {lesson_id}: {e}")
         return jsonify({'error': 'Failed to fetch lesson', 'details': str(e)}), 500
@@ -372,10 +372,10 @@ def get_lesson_detail(lesson_id: str):
 def get_user_progress():
     """
     Get user's overall progress through the curriculum.
-    
+
     Query params:
         user_id: User identifier
-    
+
     Returns:
         {
             "total_lessons": 6,
@@ -387,14 +387,14 @@ def get_user_progress():
         }
     """
     user_id = request.args.get('user_id')
-    
+
     if not user_id:
         return jsonify({'error': 'user_id is required'}), 400
-    
+
     try:
         # TODO: Fetch from database
         # For now, return mock data
-        
+
         return jsonify({
             'success': True,
             'total_lessons': len(CURRICULUM),
@@ -405,7 +405,7 @@ def get_user_progress():
             'achievements': [],
             'next_recommended_lesson': 'lesson_001'
         })
-    
+
     except Exception as e:
         logger.error(f"Error fetching progress for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch progress', 'details': str(e)}), 500
@@ -415,7 +415,7 @@ def get_user_progress():
 def update_lesson_progress():
     """
     Update user's progress for a specific lesson.
-    
+
     Request body:
         {
             "user_id": "user123",
@@ -429,21 +429,21 @@ def update_lesson_progress():
     if not lesson_id:
         return jsonify({'error': 'lesson_id is required'}), 400
     data = request.get_json()
-    
+
     if not data or 'user_id' not in data:
         return jsonify({'error': 'user_id is required'}), 400
-    
+
     try:
         user_id = data['user_id']
         status = data.get('status', 'in_progress')
         progress_percentage = data.get('progress_percentage', 0.0)
         time_spent = data.get('time_spent_minutes', 0)
         quiz_score = data.get('quiz_score')
-        
+
         # TODO: Save to database
-        
+
         logger.info(f"Updated progress for user {user_id}, lesson {lesson_id}: {progress_percentage}%")
-        
+
         return jsonify({
             'success': True,
             'message': 'Progress updated successfully',
@@ -451,7 +451,7 @@ def update_lesson_progress():
             'status': status,
             'progress_percentage': progress_percentage
         })
-    
+
     except Exception as e:
         logger.error(f"Error updating progress: {e}")
         return jsonify({'error': 'Failed to update progress', 'details': str(e)}), 500
@@ -461,20 +461,20 @@ def update_lesson_progress():
 def get_lesson_quiz(lesson_id: str):
     """
     Get quiz questions for a lesson.
-    
+
     Args:
         lesson_id: Lesson identifier
-    
+
     Returns:
         Quiz questions for the lesson
     """
     try:
         if lesson_id not in CURRICULUM:
             return jsonify({'error': 'Lesson not found'}), 404
-        
+
         # TODO: Fetch quiz questions from database
         # For now, return mock quiz
-        
+
         quiz = {
             'lesson_id': lesson_id,
             'questions': [
@@ -506,12 +506,12 @@ def get_lesson_quiz(lesson_id: str):
             'passing_score': 70.0,
             'time_limit_minutes': 10
         }
-        
+
         return jsonify({
             'success': True,
             'quiz': quiz
         })
-    
+
     except Exception as e:
         logger.error(f"Error fetching quiz for lesson {lesson_id}: {e}")
         return jsonify({'error': 'Failed to fetch quiz', 'details': str(e)}), 500
@@ -521,7 +521,7 @@ def get_lesson_quiz(lesson_id: str):
 def submit_quiz_answers(lesson_id: str):
     """
     Submit quiz answers and get score.
-    
+
     Request body:
         {
             "user_id": "user123",
@@ -530,7 +530,7 @@ def submit_quiz_answers(lesson_id: str):
                 "q2": 2
             }
         }
-    
+
     Returns:
         {
             "score": 100.0,
@@ -540,13 +540,13 @@ def submit_quiz_answers(lesson_id: str):
         }
     """
     data = request.get_json()
-    
+
     if not data or 'user_id' not in data or 'answers' not in data:
         return jsonify({'error': 'user_id and answers are required'}), 400
-    
+
     try:
         # TODO: Grade quiz and save results
-        
+
         return jsonify({
             'success': True,
             'score': 0.0,
@@ -555,7 +555,7 @@ def submit_quiz_answers(lesson_id: str):
             'total_questions': 0,
             'message': 'Quiz submission endpoint - implementation pending'
         })
-    
+
     except Exception as e:
         logger.error(f"Error submitting quiz: {e}")
         return jsonify({'error': 'Failed to submit quiz', 'details': str(e)}), 500
@@ -565,14 +565,14 @@ def submit_quiz_answers(lesson_id: str):
 def ai_explain_concept():
     """
     Get AI-powered explanation of a trading concept.
-    
+
     Request body:
         {
             "user_id": "user123",
             "question": "How does trailing stop loss work?",
             "context": "lesson_006"
         }
-    
+
     Returns:
         {
             "explanation": "A trailing stop loss is...",
@@ -581,16 +581,16 @@ def ai_explain_concept():
         }
     """
     data = request.get_json()
-    
+
     if not data or 'question' not in data:
         return jsonify({'error': 'question is required'}), 400
-    
+
     try:
         question = data['question']
         context = data.get('context')
-        
+
         # TODO: Integrate with AI service (OpenAI, etc.)
-        
+
         return jsonify({
             'success': True,
             'question': question,
@@ -599,7 +599,7 @@ def ai_explain_concept():
             'related_lessons': [],
             'message': 'AI explanation endpoint - implementation pending'
         })
-    
+
     except Exception as e:
         logger.error(f"Error generating AI explanation: {e}")
         return jsonify({'error': 'Failed to generate explanation', 'details': str(e)}), 500
@@ -609,10 +609,10 @@ def ai_explain_concept():
 def get_user_achievements():
     """
     Get user's earned achievements and badges.
-    
+
     Query params:
         user_id: User identifier
-    
+
     Returns:
         {
             "achievements": [
@@ -626,20 +626,20 @@ def get_user_achievements():
         }
     """
     user_id = request.args.get('user_id')
-    
+
     if not user_id:
         return jsonify({'error': 'user_id is required'}), 400
-    
+
     try:
         # TODO: Fetch achievements from database
-        
+
         return jsonify({
             'success': True,
             'achievements': [],
             'total_achievements': 0,
             'message': 'Achievements endpoint - implementation pending'
         })
-    
+
     except Exception as e:
         logger.error(f"Error fetching achievements for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch achievements', 'details': str(e)}), 500
@@ -652,7 +652,7 @@ def get_user_achievements():
 def register_education_api(app):
     """
     Register the Education API blueprint.
-    
+
     Args:
         app: Flask application instance
     """

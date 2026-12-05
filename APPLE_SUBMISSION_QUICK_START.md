@@ -3,36 +3,36 @@
 ## Which Document Do I Need?
 
 ### 🎯 **FINAL_PRE_SUBMISSION_CHECKLIST_ONE_PAGE.md** ← START HERE
-**Use this if you need**: A quick, scannable checklist to hand to your submission team  
-**Length**: 1 page (188 lines)  
-**Best for**: Final day-of-submission verification, team sign-offs, quick reference  
-**Print it**: Yes! Designed to be printed and checked off  
+**Use this if you need**: A quick, scannable checklist to hand to your submission team
+**Length**: 1 page (188 lines)
+**Best for**: Final day-of-submission verification, team sign-offs, quick reference
+**Print it**: Yes! Designed to be printed and checked off
 
 ### 📖 FINAL_PRE_SUBMISSION_CHECKLIST_GUIDE.md
-**Use this if you need**: Understanding of what the one-page checklist covers  
-**Length**: 2-3 pages  
-**Best for**: Team leads, QAs, PMs who need context  
+**Use this if you need**: Understanding of what the one-page checklist covers
+**Length**: 2-3 pages
+**Best for**: Team leads, QAs, PMs who need context
 
 ### 📋 FINAL_PRE_SUBMISSION_CHECKLIST.md (original)
-**Use this if you need**: Comprehensive step-by-step guide with detailed instructions  
-**Length**: 20+ pages (765 lines)  
-**Best for**: Developers implementing features, detailed QA testing  
+**Use this if you need**: Comprehensive step-by-step guide with detailed instructions
+**Length**: 20+ pages (765 lines)
+**Best for**: Developers implementing features, detailed QA testing
 
 ---
 
 ## Quick Decision Tree
 
-**Question**: Is this your first submission?  
-- **YES** → Read FINAL_PRE_SUBMISSION_CHECKLIST.md (comprehensive version) first, then use ONE_PAGE for final check  
-- **NO** → Use FINAL_PRE_SUBMISSION_CHECKLIST_ONE_PAGE.md directly  
+**Question**: Is this your first submission?
+- **YES** → Read FINAL_PRE_SUBMISSION_CHECKLIST.md (comprehensive version) first, then use ONE_PAGE for final check
+- **NO** → Use FINAL_PRE_SUBMISSION_CHECKLIST_ONE_PAGE.md directly
 
-**Question**: Are you submitting today?  
-- **YES** → Print FINAL_PRE_SUBMISSION_CHECKLIST_ONE_PAGE.md and check every box  
-- **NO** → Work through FINAL_PRE_SUBMISSION_CHECKLIST.md over next few weeks  
+**Question**: Are you submitting today?
+- **YES** → Print FINAL_PRE_SUBMISSION_CHECKLIST_ONE_PAGE.md and check every box
+- **NO** → Work through FINAL_PRE_SUBMISSION_CHECKLIST.md over next few weeks
 
-**Question**: Did you get rejected?  
-- **YES** → Check "Common Rejection Fixes" in ONE_PAGE checklist  
-- **Need more detail** → See APPLE_APP_REVIEW_FINANCIAL_FUNCTIONALITY.md  
+**Question**: Did you get rejected?
+- **YES** → Check "Common Rejection Fixes" in ONE_PAGE checklist
+- **Need more detail** → See APPLE_APP_REVIEW_FINANCIAL_FUNCTIONALITY.md
 
 ---
 
@@ -86,19 +86,19 @@
 
 ## Emergency Quick Reference
 
-**Rejected for financial compliance?**  
+**Rejected for financial compliance?**
 → APPLE_APP_REVIEW_FINANCIAL_FUNCTIONALITY.md
 
-**Rejected for missing disclaimers?**  
+**Rejected for missing disclaimers?**
 → APPLE_UI_WORDING_GUIDE.md + Check risk disclaimer section
 
-**Rejected for unclear functionality?**  
+**Rejected for unclear functionality?**
 → EDUCATION_MODE_ONBOARDING.md + Update screenshots
 
-**Can't find a specific guideline?**  
+**Can't find a specific guideline?**
 → APPLE_GUIDELINES_MAPPING.md
 
-**Need to know exact UI copy?**  
+**Need to know exact UI copy?**
 → APPLE_UI_WORDING_GUIDE.md
 
 ---

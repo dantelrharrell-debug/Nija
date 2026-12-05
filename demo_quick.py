@@ -44,7 +44,7 @@ print(f"   Can add more BTC? {can_add}")
 if not can_add:
     print(f"   Reason: {reason}")
 
-# Test 3: Portfolio Super-State Machine  
+# Test 3: Portfolio Super-State Machine
 print("\n3️⃣  Portfolio Super-State Machine")
 print("-" * 70)
 from bot.portfolio_super_state_machine import (

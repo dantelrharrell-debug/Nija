@@ -1148,10 +1148,10 @@ def is_micro_master(balance: float) -> bool:
 def log_tier_floors() -> None:
     """
     Log all tier floor configurations at startup for visibility.
-    
+
     This helps verify that tier floor enforcement is configured correctly,
     especially after the INVESTOR tier 22% floor fix (Jan 30, 2026).
-    
+
     Called during risk manager initialization to provide startup diagnostics.
     """
     logger.info("=" * 80)
@@ -1162,14 +1162,14 @@ def log_tier_floors() -> None:
     logger.info("   These floors ensure position sizes don't fall below tier-appropriate levels,")
     logger.info("   even with fee-aware adjustments or quality multipliers.")
     logger.info("")
-    
+
     # Define tier order for display
     tier_order = ['MICRO_PLATFORM', 'STARTER', 'SAVER', 'INVESTOR', 'INCOME', 'LIVABLE', 'BALLER']
-    
+
     for tier_name in tier_order:
         if tier_name in PLATFORM_FUNDING_RULES:
             rules = PLATFORM_FUNDING_RULES[tier_name]
-            
+
             # Format capital range
             capital_min = rules.absolute_minimum
             if tier_name == 'BALLER':
@@ -1188,17 +1188,17 @@ def log_tier_floors() -> None:
                         capital_range = f"${capital_min:.0f}+"
                 else:
                     capital_range = f"${capital_min:.0f}+"
-            
+
             # Highlight INVESTOR tier (recent fix)
             highlight = " ← Tier floor fix (Jan 30, 2026)" if tier_name == 'INVESTOR' else ""
-            
+
             # Format tier name with padding
             tier_display = f"{tier_name:12}"
             capital_display = f"{capital_range:18}"
             floor_display = f"{rules.max_trade_size_pct:5.1f}% floor"
-            
+
             logger.info(f"   {tier_display} {capital_display} {floor_display}{highlight}")
-    
+
     logger.info("")
     logger.info("ℹ️  Tier floors prevent LOW_CAPITAL mode and quality multipliers from")
     logger.info("   reducing position sizes below tier-appropriate minimums.")
@@ -1210,61 +1210,61 @@ def log_tier_floors() -> None:
 def emit_tier_floor_metrics() -> Dict[str, float]:
     """
     Emit tier floor metrics to monitoring system.
-    
+
     Returns tier floor data as a dictionary that can be sent to metrics systems
     like Prometheus, StatsD, Datadog, etc.
-    
+
     This should be called once at startup to register tier floor gauges.
-    
+
     Returns:
         Dict mapping metric names to values
     """
     metrics = {}
-    
+
     tier_order = ['MICRO_PLATFORM', 'STARTER', 'SAVER', 'INVESTOR', 'INCOME', 'LIVABLE', 'BALLER']
-    
+
     for tier_name in tier_order:
         if tier_name in PLATFORM_FUNDING_RULES:
             rules = PLATFORM_FUNDING_RULES[tier_name]
-            
+
             # Create metric name (lowercase, underscores)
             metric_base = f"nija_tier_floor_{tier_name.lower()}"
-            
+
             # Emit floor percentage as gauge
             metrics[f"{metric_base}_pct"] = rules.max_trade_size_pct
-            
+
             # Emit capital range
             metrics[f"{metric_base}_capital_min"] = rules.absolute_minimum
-            
+
             # Emit max positions
             metrics[f"{metric_base}_max_positions"] = float(rules.max_positions)
-    
+
     logger.info(f"📊 Emitted {len(metrics)} tier floor metrics to monitoring system")
-    
+
     return metrics
 
 
 def assert_expected_tier_floors() -> None:
     """
     Assert that tier floors match expected values in ALL environments.
-    
+
     This validates critical tier floor configurations at startup,
     particularly the INVESTOR tier 22% floor fix (Jan 30, 2026).
-    
+
     IMPORTANT: Assertions run in ALL environments (dev, staging, production).
     This ensures low-capital protection is enforced everywhere and provides
     stronger safety guarantees that Apple reviewers expect.
-    
+
     Raises:
         AssertionError: If any tier floor doesn't match expected value
     """
     import os
-    
+
     # Get environment name for logging
     environment = os.getenv('ENVIRONMENT', 'development').lower()
-    
+
     logger.info(f"🔍 Validating tier floor configuration ({environment} environment)...")
-    
+
     # Expected tier floors (updated Jan 30, 2026)
     expected_floors = {
         'MICRO_PLATFORM': 40.0,
@@ -1275,26 +1275,26 @@ def assert_expected_tier_floors() -> None:
         'LIVABLE': 10.0,
         'BALLER': 5.0,
     }
-    
+
     errors = []
-    
+
     for tier_name, expected_floor in expected_floors.items():
         if tier_name not in PLATFORM_FUNDING_RULES:
             errors.append(f"Missing tier configuration: {tier_name}")
             continue
-        
+
         actual_floor = PLATFORM_FUNDING_RULES[tier_name].max_trade_size_pct
-        
+
         if actual_floor != expected_floor:
             errors.append(
                 f"Tier {tier_name}: Expected {expected_floor}% floor, got {actual_floor}%"
             )
-    
+
     if errors:
         error_msg = "❌ TIER FLOOR VALIDATION FAILED:\n" + "\n".join(f"  • {e}" for e in errors)
         logger.error(error_msg)
         raise AssertionError(error_msg)
-    
+
     logger.info("✅ All tier floors validated successfully (low-capital protection enforced)")
     logger.info(f"   INVESTOR tier confirmed at 22% floor (Jan 30, 2026 fix)")
 
@@ -1302,21 +1302,21 @@ def assert_expected_tier_floors() -> None:
 def get_tier_floors_for_api() -> Dict[str, Any]:
     """
     Get tier floor data formatted for API/dashboard consumption.
-    
+
     Returns tier floor information in a structured format suitable
     for JSON serialization and display in dashboards.
-    
+
     Returns:
         Dict with tier floor data for all tiers
     """
     tier_order = ['MICRO_PLATFORM', 'STARTER', 'SAVER', 'INVESTOR', 'INCOME', 'LIVABLE', 'BALLER']
-    
+
     tiers = []
-    
+
     for tier_name in tier_order:
         if tier_name in PLATFORM_FUNDING_RULES:
             rules = PLATFORM_FUNDING_RULES[tier_name]
-            
+
             # Determine capital range
             if tier_name == 'BALLER':
                 capital_min = rules.absolute_minimum
@@ -1338,12 +1338,12 @@ def get_tier_floors_for_api() -> Dict[str, Any]:
                         capital_max = None
                 else:
                     capital_max = None
-                
+
                 if capital_max:
                     capital_range = f"${capital_min:.0f}-${capital_max:.0f}"
                 else:
                     capital_range = f"${capital_min:.0f}+"
-            
+
             tier_data = {
                 'name': tier_name,
                 'capital_min': capital_min,
@@ -1356,13 +1356,13 @@ def get_tier_floors_for_api() -> Dict[str, Any]:
                 'requires_copy_trading': rules.requires_copy_trading,
                 'description': rules.warning_message.split('.')[0],  # First sentence
             }
-            
+
             # Add special note for INVESTOR tier
             if tier_name == 'INVESTOR':
                 tier_data['notes'] = 'Tier floor fix implemented Jan 30, 2026 (20% → 22%)'
-            
+
             tiers.append(tier_data)
-    
+
     return {
         'tiers': tiers,
         'generated_at': datetime.now().isoformat(),  # When this response was created

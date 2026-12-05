@@ -1,6 +1,6 @@
 # NIJA Mobile Privacy Policy — Counsel Review Draft
 
-**Last updated:** August 27, 2026  
+**Last updated:** August 27, 2026
 **Status:** Pre-release draft. Must be reviewed by qualified counsel and reconciled against the exact production release before publication.
 
 NIJA AI Trading ("NIJA," "we," "our," or "us") provides software for trading education, simulation, broker-account monitoring, risk controls, and, where enabled, broker-connected trading functionality. This Privacy Policy describes the categories of information NIJA may process through the mobile application and related services, why that information is used, how it may be shared, and the choices available to users.
@@ -156,8 +156,8 @@ NIJA may update this Privacy Policy as the service, legal requirements, or data 
 
 ## 13. Contact
 
-NIJA's verified legal entity is **NIJA AI Trading LLC**.  
-**Business phone:** 425-765-0283  
+NIJA's verified legal entity is **NIJA AI Trading LLC**.
+**Business phone:** 425-765-0283
 For privacy or support requests, use the official contact/support channel published on `https://nijaaitrading.com`. Any legally required mailing address and jurisdiction-specific contact details remain subject to counsel review before publication.
 
 ## Pre-Publication Sign-Off

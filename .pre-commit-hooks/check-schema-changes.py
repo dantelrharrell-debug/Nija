@@ -25,7 +25,7 @@ SCHEMA_CHANGE_PATTERNS = [
     (r'ForeignKey\s*\(', 'Foreign key definition'),
     (r'Index\s*\(', 'Index definition'),
     (r'UniqueConstraint\s*\(', 'Unique constraint definition'),
-    
+
     # Direct SQL operations (should be in migrations)
     (r'CREATE\s+TABLE', 'CREATE TABLE statement'),
     (r'DROP\s+TABLE', 'DROP TABLE statement'),
@@ -70,88 +70,88 @@ def should_check_file(filepath: str) -> bool:
     for pattern in EXCLUDE_PATTERNS:
         if Path(filepath).match(pattern):
             return False
-    
+
     # Check if it's a model file or in database directory
     if 'model' in filepath.lower() or 'database' in filepath.lower():
         return True
-    
+
     return False
 
 
 def check_file_for_schema_changes(filepath: str) -> List[Tuple[int, str, str]]:
     """
     Check file for schema changes.
-    
+
     Returns:
         List of (line_number, pattern_description, line_content)
     """
     issues = []
-    
+
     try:
         with open(filepath, 'r') as f:
             lines = f.readlines()
-        
+
         for i, line in enumerate(lines, 1):
             for pattern, description in SCHEMA_CHANGE_PATTERNS:
                 if re.search(pattern, line, re.IGNORECASE):
                     issues.append((i, description, line.strip()))
-        
+
     except Exception as e:
         print(f"Warning: Could not read {filepath}: {e}", file=sys.stderr)
-    
+
     return issues
 
 
 def check_recent_migrations() -> bool:
     """Check if there are recent migration files"""
     migrations_dir = Path('alembic/versions')
-    
+
     if not migrations_dir.exists():
         return False
-    
+
     # Get list of migration files
     migration_files = list(migrations_dir.glob('*.py'))
     migration_files = [f for f in migration_files if f.name != '__init__.py']
-    
+
     if not migration_files:
         return False
-    
+
     # Check if any migrations are staged
     staged_files = get_staged_files()
     staged_migrations = [f for f in staged_files if 'alembic/versions' in f]
-    
+
     return len(staged_migrations) > 0
 
 
 def main():
     """Main hook logic"""
     print("🔍 Checking for database schema changes...")
-    
+
     staged_files = get_staged_files()
     if not staged_files:
         print("✅ No staged files to check")
         return 0
-    
+
     # Check each staged file
     schema_changes_found = False
     files_with_changes = []
-    
+
     for filepath in staged_files:
         if not should_check_file(filepath):
             continue
-        
+
         issues = check_file_for_schema_changes(filepath)
         if issues:
             schema_changes_found = True
             files_with_changes.append((filepath, issues))
-    
+
     if not schema_changes_found:
         print("✅ No schema changes detected")
         return 0
-    
+
     # Schema changes found - check for migration
     print("\n⚠️  DATABASE SCHEMA CHANGES DETECTED\n")
-    
+
     for filepath, issues in files_with_changes:
         print(f"📄 {filepath}:")
         for line_num, description, line_content in issues[:3]:  # Show first 3
@@ -160,13 +160,13 @@ def main():
         if len(issues) > 3:
             print(f"   ... and {len(issues) - 3} more")
         print()
-    
+
     # Check if migration exists
     if check_recent_migrations():
         print("✅ Migration file found in staged changes")
         print("📝 Proceeding with commit\n")
         return 0
-    
+
     # No migration found
     print("❌ SCHEMA FREEZE VIOLATION")
     print("=" * 70)
@@ -196,7 +196,7 @@ def main():
     print("To bypass this check (NOT RECOMMENDED):")
     print("   git commit --no-verify")
     print()
-    
+
     return 1
 
 

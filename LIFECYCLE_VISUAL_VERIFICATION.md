@@ -169,8 +169,8 @@ All exit points are now logged with distinctive visual markers:
 ┃ This is an intentional shutdown (not a crash).                    ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ```
-**Triggered by:** EMERGENCY_STOP file present at startup  
-**Expected:** Yes, intentional shutdown  
+**Triggered by:** EMERGENCY_STOP file present at startup
+**Expected:** Yes, intentional shutdown
 **Restart:** No
 
 ### 2. Signal Handler (Exit Code 0)
@@ -188,8 +188,8 @@ All exit points are now logged with distinctive visual markers:
 ┃   🔹 ✅ HealthServer (ID: xxxxx)                                   ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ```
-**Triggered by:** SIGTERM or SIGINT signal  
-**Expected:** Yes, graceful shutdown  
+**Triggered by:** SIGTERM or SIGINT signal
+**Expected:** Yes, graceful shutdown
 **Restart:** Depends on platform policy (Railway: No with ON_FAILURE)
 
 ### 3. Configuration Error - KeyboardInterrupt (Exit Code 0)
@@ -206,8 +206,8 @@ All exit points are now logged with distinctive visual markers:
 ┃   🔹 ✅ HeartbeatWorker (ID: xxxxx)                                ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ```
-**Triggered by:** Ctrl+C while in config error keep-alive  
-**Expected:** Unusual (should use signal handler)  
+**Triggered by:** Ctrl+C while in config error keep-alive
+**Expected:** Unusual (should use signal handler)
 **Restart:** No
 
 ### 4. Broker Connection Failed (Exit Code 1)
@@ -225,8 +225,8 @@ All exit points are now logged with distinctive visual markers:
 ┃ Total Threads: 3                                                  ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ```
-**Triggered by:** RuntimeError during broker initialization  
-**Expected:** No, this is an error  
+**Triggered by:** RuntimeError during broker initialization
+**Expected:** No, this is an error
 **Restart:** Yes (Railway restarts on failure up to 3 times)
 
 ### 5. Fatal Initialization Error (Exit Code 1)
@@ -241,8 +241,8 @@ All exit points are now logged with distinctive visual markers:
 ┃ Total Threads: 2                                                  ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ```
-**Triggered by:** Other RuntimeError during initialization  
-**Expected:** No, this is an error  
+**Triggered by:** Other RuntimeError during initialization
+**Expected:** No, this is an error
 **Restart:** Yes (Railway restarts on failure)
 
 ### 6. Unhandled Fatal Error (Exit Code 1)
@@ -258,8 +258,8 @@ All exit points are now logged with distinctive visual markers:
 ┃ Total Threads: 3                                                  ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ```
-**Triggered by:** Any unhandled exception  
-**Expected:** No, this is an error  
+**Triggered by:** Any unhandled exception
+**Expected:** No, this is an error
 **Restart:** Yes (Railway restarts on failure)
 
 ## Thread Lifecycle Reference

@@ -4,8 +4,8 @@
 
 This document summarizes the In-App Purchase (IAP) integration work completed for the NIJA mobile app. The implementation provides a complete subscription management system compatible with both iOS (App Store) and Android (Google Play).
 
-**Status:** ✅ Code Complete - Ready for Store Configuration  
-**Completion Date:** February 13, 2026  
+**Status:** ✅ Code Complete - Ready for Store Configuration
+**Completion Date:** February 13, 2026
 **Estimated Remaining Work:** 1-2 weeks (store setup + testing)
 
 ---
@@ -536,7 +536,7 @@ Estimated total time to launch: **1-2 weeks** with dedicated effort.
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** February 13, 2026  
-**Status:** Implementation Complete - Awaiting Store Setup  
+**Document Version:** 1.0
+**Last Updated:** February 13, 2026
+**Status:** Implementation Complete - Awaiting Store Setup
 **Author:** NIJA Development Team via GitHub Copilot Agent

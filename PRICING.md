@@ -1,7 +1,7 @@
 # NIJA Official Pricing Policy
 
-**Effective:** August 29, 2026  
-**Currency:** USD  
+**Effective:** August 29, 2026
+**Currency:** USD
 **Status:** Canonical public pricing policy
 
 This document is the authoritative public pricing policy for NIJA. Older Basic/Pro/Enterprise price tables are retired and must not be used in customer-facing sales, website copy, call-center scripts, checkout copy, or new billing integrations.

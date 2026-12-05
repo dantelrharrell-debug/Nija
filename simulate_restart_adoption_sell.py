@@ -29,22 +29,22 @@ logger = logging.getLogger(__name__)
 
 class MockBroker:
     """Mock broker for simulation"""
-    
+
     def __init__(self, name="KRAKEN", initial_positions=None):
         self.name = name
         self.connected = True
         self.positions = initial_positions or []
         self.orders_placed = []
         self.position_tracker = MockPositionTracker()
-        
+
     def get_positions(self):
         """Return current positions"""
         return self.positions
-    
+
     def get_account_balance(self):
         """Return mock balance"""
         return 5000.0
-    
+
     def submit_market_order_via_pipeline(self, symbol, side, quantity, size_type='base'):
         """Mock pipeline-style order placement for simulation."""
         order = {
@@ -56,21 +56,21 @@ class MockBroker:
             'status': 'filled'
         }
         self.orders_placed.append(order)
-        
+
         # Remove position when sold
         if side == 'sell':
             self.positions = [p for p in self.positions if p['symbol'] != symbol]
-        
+
         logger.info(f"   📤 MOCK ORDER: {side.upper()} {quantity} {symbol}")
         return order
 
 
 class MockPositionTracker:
     """Mock position tracker"""
-    
+
     def __init__(self):
         self.positions = {}
-        
+
     def track_entry(self, symbol, entry_price, quantity, size_usd, strategy="ADOPTED"):
         """Track position entry"""
         self.positions[symbol] = {
@@ -81,7 +81,7 @@ class MockPositionTracker:
             'strategy': strategy
         }
         return True
-    
+
     def get_position(self, symbol):
         """Get tracked position"""
         return self.positions.get(symbol)
@@ -99,7 +99,7 @@ def print_banner(title):
 def simulate_crash_and_restart():
     """
     Simulate a bot crash and restart scenario.
-    
+
     Scenario:
     1. Bot was running with 3 open positions
     2. Bot crashes (process killed, memory lost)
@@ -107,27 +107,27 @@ def simulate_crash_and_restart():
     4. Positions hit exit conditions
     5. Bot sells positions
     """
-    
+
     print_banner("🧪 SIMULATION: Forced Restart + Adoption + Sell")
-    
+
     # ═══════════════════════════════════════════════════════════════
     # STEP 1: Bot State BEFORE Crash
     # ═══════════════════════════════════════════════════════════════
     print_banner("STEP 1: Bot State BEFORE Crash")
-    
+
     logger.info("Bot is running with 3 open positions:")
     logger.info("  • BTCUSD: Entry=$50000, Size=$1000")
     logger.info("  • ETHUSD: Entry=$3000, Size=$600")
     logger.info("  • SOLUSD: Entry=$100, Size=$400")
     logger.info("Total capital deployed: $2000")
-    
+
     time.sleep(1)
-    
+
     # ═══════════════════════════════════════════════════════════════
     # STEP 2: Bot Crashes (Simulated)
     # ═══════════════════════════════════════════════════════════════
     print_banner("STEP 2: Bot CRASHES ⚠️")
-    
+
     logger.error("💥 BOT PROCESS KILLED")
     logger.error("   - In-memory position tracker: LOST")
     logger.error("   - Stop-loss tracking: LOST")
@@ -137,19 +137,19 @@ def simulate_crash_and_restart():
     logger.warning("❌ Without position adoption, these positions would be UNMANAGED")
     logger.warning("   No stop-loss protection = unlimited downside risk")
     logger.warning("   No profit-taking = missed exit opportunities")
-    
+
     time.sleep(2)
-    
+
     # ═══════════════════════════════════════════════════════════════
     # STEP 3: Bot Restarts + Position Adoption
     # ═══════════════════════════════════════════════════════════════
     print_banner("STEP 3: Bot RESTARTS + Position Adoption")
-    
+
     logger.info("🔄 Bot process restarting...")
     logger.info("   Loading TradingStrategy...")
     logger.info("   Connecting to Kraken...")
     logger.info("   ✅ Connection established")
-    
+
     # Positions still exist on exchange (prices have moved)
     positions_on_exchange = [
         {
@@ -174,26 +174,26 @@ def simulate_crash_and_restart():
             'size_usd': 400.0
         }
     ]
-    
+
     broker = MockBroker("KRAKEN", initial_positions=positions_on_exchange)
-    
+
     # Import TradingStrategy and run adoption
     try:
         from trading_strategy import TradingStrategy
-        
+
         strategy = TradingStrategy()
-        
+
         # 🔒 CRITICAL: Run position adoption
         logger.info("")
         logger.info("🔄 Running adopt_existing_positions()...")
         time.sleep(1)
-        
+
         adoption_status = strategy.adopt_existing_positions(
             broker=broker,
             broker_name="KRAKEN",
             account_id="SIMULATION_ACCOUNT"
         )
-        
+
         # Verify adoption succeeded
         if adoption_status['success']:
             logger.info("")
@@ -210,18 +210,18 @@ def simulate_crash_and_restart():
             logger.error("❌ ADOPTION FAILED")
             logger.error(f"   Error: {adoption_status.get('error')}")
             return
-        
+
     except ImportError as e:
         logger.warning(f"⚠️  Could not import TradingStrategy: {e}")
         logger.warning("   Simulating adoption manually...")
-        
+
         # Manual simulation of adoption
         adoption_status = {
             'success': True,
             'positions_found': 3,
             'positions_adopted': 3
         }
-        
+
         for pos in positions_on_exchange:
             broker.position_tracker.track_entry(
                 symbol=pos['symbol'],
@@ -230,17 +230,17 @@ def simulate_crash_and_restart():
                 size_usd=pos['size_usd'],
                 strategy="ADOPTED"
             )
-    
+
     time.sleep(2)
-    
+
     # ═══════════════════════════════════════════════════════════════
     # STEP 4: Position Monitoring + Exit Decisions
     # ═══════════════════════════════════════════════════════════════
     print_banner("STEP 4: Position Monitoring + Exit Decisions")
-    
+
     logger.info("🔍 Checking exit conditions for each position...")
     logger.info("")
-    
+
     # Check BTC (in profit)
     btc_pos = positions_on_exchange[0]
     btc_pnl_pct = ((btc_pos['current_price'] - btc_pos['entry_price']) / btc_pos['entry_price']) * 100
@@ -250,9 +250,9 @@ def simulate_crash_and_restart():
     logger.info(f"   P&L: +{btc_pnl_pct:.2f}%")
     logger.info(f"   ✅ PROFIT TARGET HIT (+3.0% > +2.5% target)")
     logger.info(f"   Action: SELL")
-    
+
     time.sleep(1)
-    
+
     # Check ETH (in profit)
     eth_pos = positions_on_exchange[1]
     eth_pnl_pct = ((eth_pos['current_price'] - eth_pos['entry_price']) / eth_pos['entry_price']) * 100
@@ -263,9 +263,9 @@ def simulate_crash_and_restart():
     logger.info(f"   P&L: +{eth_pnl_pct:.2f}%")
     logger.info(f"   ✅ PROFIT TARGET HIT (+3.0% > +2.5% target)")
     logger.info(f"   Action: SELL")
-    
+
     time.sleep(1)
-    
+
     # Check SOL (stop-loss hit)
     sol_pos = positions_on_exchange[2]
     sol_pnl_pct = ((sol_pos['current_price'] - sol_pos['entry_price']) / sol_pos['entry_price']) * 100
@@ -276,48 +276,48 @@ def simulate_crash_and_restart():
     logger.info(f"   P&L: {sol_pnl_pct:.2f}%")
     logger.info(f"   🛑 STOP-LOSS HIT (-4.0% < -0.8% stop)")
     logger.info(f"   Action: SELL")
-    
+
     time.sleep(2)
-    
+
     # ═══════════════════════════════════════════════════════════════
     # STEP 5: Execute Sells
     # ═══════════════════════════════════════════════════════════════
     print_banner("STEP 5: Execute Sells")
-    
+
     logger.info("📤 Placing sell orders...")
     logger.info("")
-    
+
     # Sell BTC
     broker.submit_market_order_via_pipeline(btc_pos['symbol'], 'sell', btc_pos['quantity'])
     btc_profit = btc_pos['size_usd'] * (btc_pnl_pct / 100)
     logger.info(f"   ✅ {btc_pos['symbol']} sold at ${btc_pos['current_price']:.2f}")
     logger.info(f"      Profit: ${btc_profit:.2f}")
-    
+
     time.sleep(0.5)
-    
+
     # Sell ETH
     broker.submit_market_order_via_pipeline(eth_pos['symbol'], 'sell', eth_pos['quantity'])
     eth_profit = eth_pos['size_usd'] * (eth_pnl_pct / 100)
     logger.info(f"   ✅ {eth_pos['symbol']} sold at ${eth_pos['current_price']:.2f}")
     logger.info(f"      Profit: ${eth_profit:.2f}")
-    
+
     time.sleep(0.5)
-    
+
     # Sell SOL
     broker.submit_market_order_via_pipeline(sol_pos['symbol'], 'sell', sol_pos['quantity'])
     sol_loss = sol_pos['size_usd'] * (sol_pnl_pct / 100)
     logger.info(f"   ✅ {sol_pos['symbol']} sold at ${sol_pos['current_price']:.2f}")
     logger.info(f"      Loss: ${sol_loss:.2f}")
-    
+
     time.sleep(1)
-    
+
     # ═══════════════════════════════════════════════════════════════
     # STEP 6: Results Summary
     # ═══════════════════════════════════════════════════════════════
     print_banner("STEP 6: Results Summary")
-    
+
     total_pnl = btc_profit + eth_profit + sol_loss
-    
+
     logger.info("📊 SIMULATION RESULTS:")
     logger.info("")
     logger.info(f"   Initial State: 3 open positions, $2000 deployed")
@@ -336,9 +336,9 @@ def simulate_crash_and_restart():
     logger.info("   ✅ Profit targets FIRED")
     logger.info("   ✅ Stop-loss PROTECTED capital")
     logger.info("   ✅ Net positive return despite one loss")
-    
+
     print_banner("✅ SIMULATION COMPLETE")
-    
+
     logger.info("CONCLUSION:")
     logger.info("   The adopt_existing_positions() function ensures that:")
     logger.info("   1. Positions survive bot restarts")

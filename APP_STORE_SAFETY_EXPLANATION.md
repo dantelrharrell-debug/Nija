@@ -1,13 +1,13 @@
 # App Store Safety Explanation - NIJA Trading Platform
 
-**Document Version:** 1.0  
-**Last Updated:** February 2, 2026  
-**For:** Apple App Review / Google Play Review  
+**Document Version:** 1.0
+**Last Updated:** February 2, 2026
+**For:** Apple App Review / Google Play Review
 **Purpose:** Demonstrate safety of NIJA's independent trading model
 
 ---
 
-> **CRITICAL SAFETY GUARANTEE**  
+> **CRITICAL SAFETY GUARANTEE**
 > **Tier-based capital protection is enforced in all environments and cannot be bypassed.**
 
 ---
@@ -766,10 +766,10 @@ Users grant NIJA **limited API permissions** on their exchange:
    ```bash
    # Small accounts
    python simulate_live_trade.py --platform-balance 1000 --platform-trade-size 20
-   
+
    # Large accounts
    python simulate_live_trade.py --platform-balance 100000 --platform-trade-size 2000
-   
+
    # Kraken exchange (higher minimums)
    python simulate_live_trade.py --exchange kraken
    ```
@@ -782,19 +782,19 @@ Users grant NIJA **limited API permissions** on their exchange:
 
 ### Questions App Reviewers May Ask
 
-**Q: Is this copy trading?**  
+**Q: Is this copy trading?**
 A: No. Each account runs the shared software logic with independent per-account evaluation and makes its own decisions. Position sizes are calculated based on each account's balance and risk budget, not copied from another account.
 
-**Q: Why would results differ if everyone uses the shared software logic with independent per-account evaluation?**  
+**Q: Why would results differ if everyone uses the shared software logic with independent per-account evaluation?**
 A: Timing variations (network latency, scan schedules, per-account jitter), account-specific factors (balance, existing positions, risk settings, cooldown variance), and execution differences (fill prices, slippage). This is expected and properly disclosed.
 
-**Q: How do you ensure smaller accounts are protected?**  
+**Q: How do you ensure smaller accounts are protected?**
 A: Multiple mechanisms: exchange minimum trade sizes ($2-$10), tier-based position limits, fee-aware sizing (rejects unprofitable trades), stop losses, daily loss limits, drawdown protection.
 
-**Q: Can users lose money?**  
+**Q: Can users lose money?**
 A: Yes, and we're very clear about this. Trading involves substantial risk. We display risk warnings throughout the app, require acknowledgment, and recommend starting small. Safety mechanisms limit losses, but profit is never guaranteed.
 
-**Q: Do you hold user funds?**  
+**Q: Do you hold user funds?**
 A: Never. Users maintain funds on their own exchange account. NIJA only has trading permissions via API keys (no withdrawal access). Users can revoke access anytime.
 
 ---
@@ -846,13 +846,13 @@ We've designed NIJA to meet the highest standards for financial applications whi
 
 ## Contact for Review Questions
 
-**Developer Contact:** support@nija.app  
-**Documentation:** This document + APPLE_APP_REVIEW_FINANCIAL_FUNCTIONALITY.md  
-**Simulation Tool:** `simulate_live_trade.py` (no credentials required)  
+**Developer Contact:** support@nija.app
+**Documentation:** This document + APPLE_APP_REVIEW_FINANCIAL_FUNCTIONALITY.md
+**Simulation Tool:** `simulate_live_trade.py` (no credentials required)
 **Demo Account:** Available upon request for App Review team testing
 
 ---
 
-*Document Version: 1.0*  
-*Last Updated: February 2, 2026*  
+*Document Version: 1.0*
+*Last Updated: February 2, 2026*
 *For: Apple App Review / Google Play Review*

@@ -62,12 +62,12 @@ def get_portfolio_summary():
     try:
         dashboard = get_performance_dashboard()
         summary = dashboard.get_portfolio_summary()
-        
+
         return jsonify({
             'success': True,
             'data': summary
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Error getting portfolio summary: {e}")
         return jsonify({
@@ -335,12 +335,12 @@ def get_investor_summary():
     try:
         dashboard = get_performance_dashboard()
         summary = dashboard.get_investor_summary()
-        
+
         return jsonify({
             'success': True,
             'data': summary
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Error getting investor summary: {e}")
         return jsonify({

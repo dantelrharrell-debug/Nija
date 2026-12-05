@@ -55,7 +55,7 @@ class LevelLimits:
     leverage_allowed: bool
     max_leverage: float
     forced_stop_loss: bool = True
-    
+
     def to_dict(self) -> Dict:
         return {
             "max_account_value": self.max_account_value,
@@ -78,27 +78,27 @@ class GraduationRecord:
     from_level: TradingLevel
     to_level: TradingLevel
     timestamp: datetime = field(default_factory=datetime.now)
-    
+
     # Performance snapshot
     performance_snapshot: Dict = field(default_factory=dict)
-    
+
     # Assessment results
     knowledge_test_score: Optional[float] = None
     suitability_assessment: Dict = field(default_factory=dict)
     risk_education_completed: bool = False
-    
+
     # Approval
     status: GraduationStatus = GraduationStatus.PENDING
     approval_timestamp: Optional[datetime] = None
     approved_by: Optional[str] = None
     denial_reason: Optional[str] = None
-    
+
     # Compliance
     kyc_level: str = "none"  # "none", "basic", "enhanced"
     kyc_verified_at: Optional[datetime] = None
     video_verification: bool = False
     compliance_notes: str = ""
-    
+
     def to_dict(self) -> Dict:
         return {
             "user_id": self.user_id,
@@ -127,24 +127,24 @@ class DowngradeRecord:
     from_level: TradingLevel
     to_level: TradingLevel
     timestamp: datetime = field(default_factory=datetime.now)
-    
+
     # Reason
     reason: DowngradeReason = DowngradeReason.PERFORMANCE
     trigger: str = ""
-    
+
     # Automatic vs Manual
     automatic: bool = True
     triggered_by_system: Optional[str] = None
     manual_override_by: Optional[str] = None
-    
+
     # Impact
     duration_seconds: Optional[int] = None  # Time until can reapply
     limits_reduced: Dict = field(default_factory=dict)
-    
+
     # User notification
     user_notified: bool = False
     notification_sent_at: Optional[datetime] = None
-    
+
     def to_dict(self) -> Dict:
         return {
             "user_id": self.user_id,
@@ -168,7 +168,7 @@ class GraduationSystem:
     Manages user progression through trading levels with institutional-grade
     safety controls and regulatory compliance.
     """
-    
+
     # Level 1: Paper Trading (Education Phase)
     LEVEL_1_LIMITS = LevelLimits(
         max_account_value=10000.0,  # Virtual money
@@ -182,7 +182,7 @@ class GraduationSystem:
         max_leverage=1.0,
         forced_stop_loss=False  # Optional in paper
     )
-    
+
     # Level 2: Limited Live Trading (Validation Phase)
     LEVEL_2_LIMITS = LevelLimits(
         max_account_value=5000.0,
@@ -196,7 +196,7 @@ class GraduationSystem:
         max_leverage=1.0,
         forced_stop_loss=True  # Mandatory
     )
-    
+
     # Level 3: Full Live Trading (Progressive unlocking)
     LEVEL_3_INITIAL_LIMITS = LevelLimits(
         max_account_value=50000.0,
@@ -210,42 +210,42 @@ class GraduationSystem:
         max_leverage=1.5,
         forced_stop_loss=True
     )
-    
+
     # Cooling-off periods (in seconds)
     LEVEL_2_COOLOFF = 7 * 24 * 3600  # 7 days after KYC
     LEVEL_3_COOLOFF = 14 * 24 * 3600  # 14 days after application
     LARGE_LOSS_COOLOFF = 3 * 24 * 3600  # 3 days after 20%+ loss
     STREAK_LOSS_COOLOFF = 24 * 3600  # 24 hours after 5 consecutive losses
     KILL_SWITCH_COOLOFF = 7 * 24 * 3600  # 7 days after manual halt
-    
+
     def __init__(self, database_connection=None):
         """
         Initialize graduation system.
-        
+
         Args:
             database_connection: Database connection for storing records
         """
         self.db = database_connection
         self.graduation_records: List[GraduationRecord] = []
         self.downgrade_records: List[DowngradeRecord] = []
-    
+
     def check_level1_graduation_eligibility(
-        self, 
+        self,
         user_id: str,
         performance_data: Dict
     ) -> Tuple[bool, str, Dict]:
         """
         Check if user meets Level 1 → Level 2 graduation criteria.
-        
+
         Args:
             user_id: User identifier
             performance_data: Dictionary of performance metrics
-            
+
         Returns:
             Tuple of (eligible, reason, missing_criteria)
         """
         logger.info(f"Checking Level 1 graduation eligibility for user {user_id}")
-        
+
         criteria = {
             "win_rate": performance_data.get("win_rate", 0) >= 0.52,
             "sharpe_ratio": performance_data.get("sharpe_ratio", 0) >= 1.0,
@@ -257,9 +257,9 @@ class GraduationSystem:
             "risk_education": performance_data.get("risk_education_completed", False),
             "trading_days": performance_data.get("trading_days", 0) >= 30
         }
-        
+
         all_met = all(criteria.values())
-        
+
         if all_met:
             logger.info(f"User {user_id} meets all Level 1 graduation criteria")
             return True, "All criteria met - eligible for Level 2", {}
@@ -268,7 +268,7 @@ class GraduationSystem:
             reason = f"Missing {len(missing)} criteria: {', '.join(missing.keys())}"
             logger.info(f"User {user_id} not eligible: {reason}")
             return False, reason, missing
-    
+
     def check_level2_graduation_eligibility(
         self,
         user_id: str,
@@ -276,16 +276,16 @@ class GraduationSystem:
     ) -> Tuple[bool, str, Dict]:
         """
         Check if user meets Level 2 → Level 3 graduation criteria.
-        
+
         Args:
             user_id: User identifier
             performance_data: Dictionary of performance metrics
-            
+
         Returns:
             Tuple of (eligible, reason, missing_criteria)
         """
         logger.info(f"Checking Level 2 graduation eligibility for user {user_id}")
-        
+
         criteria = {
             "profitable_months": performance_data.get("consecutive_profitable_months", 0) >= 3,
             "win_rate": performance_data.get("win_rate_90d", 0) >= 0.55,
@@ -298,9 +298,9 @@ class GraduationSystem:
             "risk_essay": performance_data.get("risk_essay_submitted", False),
             "trading_days": performance_data.get("level2_trading_days", 0) >= 90
         }
-        
+
         all_met = all(criteria.values())
-        
+
         if all_met:
             logger.info(f"User {user_id} meets all Level 2 graduation criteria")
             return True, "All criteria met - eligible for Level 3", {}
@@ -309,7 +309,7 @@ class GraduationSystem:
             reason = f"Missing {len(missing)} criteria: {', '.join(missing.keys())}"
             logger.info(f"User {user_id} not eligible: {reason}")
             return False, reason, missing
-    
+
     def apply_circuit_breaker(
         self,
         user_id: str,
@@ -319,13 +319,13 @@ class GraduationSystem:
     ) -> bool:
         """
         Apply circuit breaker to halt user trading.
-        
+
         Args:
             user_id: User identifier
             level: Current trading level
             trigger: Reason for circuit breaker
             duration_hours: Hours to halt trading
-            
+
         Returns:
             True if applied successfully
         """
@@ -333,10 +333,10 @@ class GraduationSystem:
             f"Circuit breaker triggered for user {user_id} at {level.name}: "
             f"{trigger} (duration: {duration_hours} hours)"
         )
-        
+
         # Implementation would halt trading in user's account
         # For now, just log
-        
+
         # Store circuit breaker event
         event = {
             "user_id": user_id,
@@ -346,12 +346,12 @@ class GraduationSystem:
             "timestamp": datetime.now().isoformat(),
             "halt_until": (datetime.now() + timedelta(hours=duration_hours)).isoformat()
         }
-        
+
         # Notify user
         self._notify_user_circuit_breaker(user_id, trigger, duration_hours)
-        
+
         return True
-    
+
     def check_level2_circuit_breakers(
         self,
         user_id: str,
@@ -359,24 +359,24 @@ class GraduationSystem:
     ) -> Optional[str]:
         """
         Check Level 2 circuit breaker conditions.
-        
+
         Args:
             user_id: User identifier
             account_data: Current account state
-            
+
         Returns:
             Circuit breaker trigger reason if should halt, None otherwise
         """
         # 3 consecutive losses
         if account_data.get("consecutive_losses", 0) >= 3:
             self.apply_circuit_breaker(
-                user_id, 
+                user_id,
                 TradingLevel.LIMITED_LIVE,
                 "3 consecutive losses",
                 24
             )
             return "consecutive_losses"
-        
+
         # 10% drawdown in 24 hours
         if account_data.get("drawdown_24h_pct", 0) >= 0.10:
             self.apply_circuit_breaker(
@@ -386,7 +386,7 @@ class GraduationSystem:
                 48
             )
             return "rapid_drawdown"
-        
+
         # Daily loss limit
         if account_data.get("daily_loss", 0) >= 250:
             self.apply_circuit_breaker(
@@ -396,7 +396,7 @@ class GraduationSystem:
                 24
             )
             return "daily_loss_limit"
-        
+
         # Weekly loss limit
         if account_data.get("weekly_loss", 0) >= 500:
             self.apply_circuit_breaker(
@@ -406,9 +406,9 @@ class GraduationSystem:
                 168  # 7 days
             )
             return "weekly_loss_limit"
-        
+
         return None
-    
+
     def check_level3_circuit_breakers(
         self,
         user_id: str,
@@ -416,11 +416,11 @@ class GraduationSystem:
     ) -> Optional[str]:
         """
         Check Level 3 circuit breaker conditions.
-        
+
         Args:
             user_id: User identifier
             account_data: Current account state
-            
+
         Returns:
             Circuit breaker trigger reason if should halt, None otherwise
         """
@@ -435,7 +435,7 @@ class GraduationSystem:
                 duration_days=90
             )
             return "severe_monthly_loss"
-        
+
         # 15% monthly loss - reduce limits
         if account_data.get("monthly_loss_pct", 0) >= 0.15:
             self.apply_circuit_breaker(
@@ -446,7 +446,7 @@ class GraduationSystem:
             )
             # Also reduce limits by 50%
             return "monthly_loss_threshold"
-        
+
         # Rapid 5% loss in 1 hour
         if account_data.get("hourly_loss_pct", 0) >= 0.05:
             self.apply_circuit_breaker(
@@ -456,9 +456,9 @@ class GraduationSystem:
                 1
             )
             return "rapid_hourly_loss"
-        
+
         return None
-    
+
     def progressive_limit_unlock(
         self,
         user_id: str,
@@ -468,13 +468,13 @@ class GraduationSystem:
     ) -> LevelLimits:
         """
         Calculate progressive limits based on experience and performance.
-        
+
         Args:
             user_id: User identifier
             level: Current trading level
             months_trading: Months of profitable trading at current level
             performance_metrics: Recent performance data
-            
+
         Returns:
             LevelLimits object with calculated limits
         """
@@ -484,7 +484,7 @@ class GraduationSystem:
                 return self.LEVEL_2_LIMITS
             else:
                 return self.LEVEL_1_LIMITS
-        
+
         # Level 3 progressive unlocking based on months trading
         if months_trading < 3:
             # Initial 3 months
@@ -546,7 +546,7 @@ class GraduationSystem:
                 max_leverage=5.0,
                 forced_stop_loss=True
             )
-    
+
     def create_graduation_record(
         self,
         user_id: str,
@@ -557,14 +557,14 @@ class GraduationSystem:
     ) -> GraduationRecord:
         """
         Create a graduation record for user.
-        
+
         Args:
             user_id: User identifier
             from_level: Current level
             to_level: Target level
             performance_snapshot: Performance data at time of application
             kyc_level: KYC verification level
-            
+
         Returns:
             GraduationRecord object
         """
@@ -576,14 +576,14 @@ class GraduationSystem:
             kyc_level=kyc_level,
             status=GraduationStatus.PENDING
         )
-        
+
         self.graduation_records.append(record)
         logger.info(
             f"Created graduation record: {user_id} {from_level.name} → {to_level.name}"
         )
-        
+
         return record
-    
+
     def downgrade_user(
         self,
         user_id: str,
@@ -595,7 +595,7 @@ class GraduationSystem:
     ) -> DowngradeRecord:
         """
         Downgrade user to lower trading level.
-        
+
         Args:
             user_id: User identifier
             from_level: Current level
@@ -603,7 +603,7 @@ class GraduationSystem:
             reason: Reason for downgrade
             trigger: Specific trigger description
             duration_days: Days before can reapply
-            
+
         Returns:
             DowngradeRecord object
         """
@@ -617,19 +617,19 @@ class GraduationSystem:
             triggered_by_system="circuit_breaker",
             duration_seconds=duration_days * 24 * 3600
         )
-        
+
         self.downgrade_records.append(record)
-        
+
         logger.warning(
             f"User {user_id} downgraded: {from_level.name} → {to_level.name} "
             f"due to {reason.value} ({trigger})"
         )
-        
+
         # Notify user
         self._notify_user_downgrade(user_id, from_level, to_level, trigger, duration_days)
-        
+
         return record
-    
+
     def _notify_user_circuit_breaker(
         self,
         user_id: str,
@@ -642,7 +642,7 @@ class GraduationSystem:
             f"Notification sent to {user_id}: Circuit breaker triggered - {trigger} "
             f"(trading halted for {duration_hours} hours)"
         )
-    
+
     def _notify_user_downgrade(
         self,
         user_id: str,
@@ -657,7 +657,7 @@ class GraduationSystem:
             f"Notification sent to {user_id}: Downgraded from {from_level.name} "
             f"to {to_level.name} - {trigger} (review period: {duration_days} days)"
         )
-    
+
     def get_user_limits(
         self,
         user_id: str,
@@ -666,12 +666,12 @@ class GraduationSystem:
     ) -> LevelLimits:
         """
         Get current limits for user based on level and experience.
-        
+
         Args:
             user_id: User identifier
             level: Current trading level
             months_at_level: Months at current level (for progressive unlocking)
-            
+
         Returns:
             LevelLimits object
         """
@@ -686,10 +686,10 @@ class GraduationSystem:
 # Example usage
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    
+
     # Initialize system
     graduation_system = GraduationSystem()
-    
+
     # Example: Check Level 1 graduation eligibility
     user_id = "user_123"
     performance = {
@@ -703,30 +703,30 @@ if __name__ == "__main__":
         "risk_education_completed": True,
         "trading_days": 47
     }
-    
+
     eligible, reason, missing = graduation_system.check_level1_graduation_eligibility(
         user_id, performance
     )
-    
+
     print(f"\nLevel 1 Graduation Check:")
     print(f"Eligible: {eligible}")
     print(f"Reason: {reason}")
     if missing:
         print(f"Missing criteria: {missing}")
-    
+
     # Example: Get user limits
     level_2_limits = graduation_system.get_user_limits(
         user_id,
         TradingLevel.LIMITED_LIVE,
         months_at_level=0
     )
-    
+
     print(f"\nLevel 2 Limits:")
     print(f"Max account value: ${level_2_limits.max_account_value:,.0f}")
     print(f"Max position size: ${level_2_limits.max_position_size:,.0f}")
     print(f"Max open positions: {level_2_limits.max_open_positions}")
     print(f"Daily loss limit: ${level_2_limits.daily_loss_limit:,.0f}")
-    
+
     # Example: Progressive unlocking at Level 3
     for months in [0, 3, 6, 12]:
         limits = graduation_system.get_user_limits(

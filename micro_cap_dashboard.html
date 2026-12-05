@@ -515,7 +515,7 @@
         function updateDashboard(data) {
             // Update timestamp
             const now = new Date();
-            document.getElementById('last-update').textContent = 
+            document.getElementById('last-update').textContent =
                 `Last updated: ${now.toLocaleTimeString()}`;
 
             // Update trade counter and progress
@@ -527,45 +527,45 @@
             progressFill.textContent = `${Math.round(progressPct)}%`;
 
             // Update balances
-            document.getElementById('cash-balance').textContent = 
+            document.getElementById('cash-balance').textContent =
                 `$${(data.balances.cash || 0).toFixed(2)}`;
-            document.getElementById('account-equity').textContent = 
+            document.getElementById('account-equity').textContent =
                 `$${(data.balances.equity || 0).toFixed(2)}`;
-            document.getElementById('available-capital').textContent = 
+            document.getElementById('available-capital').textContent =
                 `$${(data.balances.available || 0).toFixed(2)}`;
-            document.getElementById('reserved-buffer').textContent = 
+            document.getElementById('reserved-buffer').textContent =
                 `$${(data.balances.reserved || 0).toFixed(2)}`;
 
             // Update held capital
-            document.getElementById('positions-value').textContent = 
+            document.getElementById('positions-value').textContent =
                 `$${(data.held_capital.value || 0).toFixed(2)}`;
-            document.getElementById('open-positions-count').textContent = 
+            document.getElementById('open-positions-count').textContent =
                 data.held_capital.count || 0;
             const unrealizedPnl = data.held_capital.unrealized_pnl || 0;
             const unrealizedPnlEl = document.getElementById('unrealized-pnl');
             unrealizedPnlEl.textContent = `$${unrealizedPnl.toFixed(2)}`;
             unrealizedPnlEl.className = 'metric-value ' + (unrealizedPnl >= 0 ? 'positive' : 'negative');
-            document.getElementById('exposure-pct').textContent = 
+            document.getElementById('exposure-pct').textContent =
                 `${(data.held_capital.exposure_pct || 0).toFixed(1)}%`;
 
             // Update expectancy
-            document.getElementById('win-rate').textContent = 
+            document.getElementById('win-rate').textContent =
                 `${(data.expectancy.win_rate || 0).toFixed(1)}%`;
-            document.getElementById('profit-factor').textContent = 
+            document.getElementById('profit-factor').textContent =
                 (data.expectancy.profit_factor || 0).toFixed(2);
-            document.getElementById('avg-win').textContent = 
+            document.getElementById('avg-win').textContent =
                 `$${(data.expectancy.avg_win || 0).toFixed(2)}`;
-            document.getElementById('avg-loss').textContent = 
+            document.getElementById('avg-loss').textContent =
                 `$${Math.abs(data.expectancy.avg_loss || 0).toFixed(2)}`;
 
             // Update drawdown
             const currentDrawdown = data.drawdown.current || 0;
             const maxDrawdown = data.drawdown.max || 0;
-            document.getElementById('current-drawdown').textContent = 
+            document.getElementById('current-drawdown').textContent =
                 `${currentDrawdown.toFixed(1)}%`;
-            document.getElementById('max-drawdown').textContent = 
+            document.getElementById('max-drawdown').textContent =
                 `${maxDrawdown.toFixed(1)}%`;
-            document.getElementById('peak-balance').textContent = 
+            document.getElementById('peak-balance').textContent =
                 `$${(data.drawdown.peak_balance || 0).toFixed(2)}`;
 
             // Update drawdown card color based on severity
@@ -593,9 +593,9 @@
         function updateComplianceAlerts(alerts) {
             const alertsList = document.getElementById('compliance-alerts');
             const complianceCard = document.getElementById('compliance-card');
-            
+
             alertsList.innerHTML = '';
-            
+
             if (alerts.length === 0) {
                 alertsList.innerHTML = `
                     <li class="alert-item success">
@@ -607,25 +607,25 @@
             } else {
                 let hasError = false;
                 let hasWarning = false;
-                
+
                 alerts.forEach(alert => {
                     const li = document.createElement('li');
                     li.className = `alert-item ${alert.severity}`;
-                    
-                    const icon = alert.severity === 'error' ? '🚨' : 
+
+                    const icon = alert.severity === 'error' ? '🚨' :
                                 alert.severity === 'warning' ? '⚠️' : 'ℹ️';
-                    
+
                     li.innerHTML = `
                         <span>${icon}</span>
                         <span>${alert.message}</span>
                     `;
                     alertsList.appendChild(li);
-                    
+
                     if (alert.severity === 'error') hasError = true;
                     if (alert.severity === 'warning') hasWarning = true;
                 });
-                
-                complianceCard.className = hasError ? 'card error' : 
+
+                complianceCard.className = hasError ? 'card error' :
                                           hasWarning ? 'card warning' : 'card';
             }
         }
@@ -633,7 +633,7 @@
         // Update open orders table
         function updateOpenOrders(orders) {
             const tbody = document.getElementById('open-orders-body');
-            
+
             if (orders.length === 0) {
                 tbody.innerHTML = `
                     <tr>
@@ -644,12 +644,12 @@
                 `;
                 return;
             }
-            
+
             tbody.innerHTML = '';
             orders.forEach(order => {
                 const pnlPct = order.pnl_pct || 0;
                 const pnlClass = pnlPct >= 0 ? 'positive' : 'negative';
-                
+
                 const row = document.createElement('tr');
                 row.innerHTML = `
                     <td><strong>${order.symbol}</strong></td>
@@ -683,7 +683,7 @@
         function init() {
             // Initial fetch
             fetchDashboardData();
-            
+
             // Set up auto-refresh
             setInterval(fetchDashboardData, REFRESH_INTERVAL);
         }

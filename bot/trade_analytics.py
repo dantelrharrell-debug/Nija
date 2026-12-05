@@ -39,15 +39,15 @@ class EntryReason(Enum):
     RSI_14_OVERSOLD = "rsi_14_oversold"
     DUAL_RSI_OVERSOLD = "dual_rsi_oversold"
     RSI_DIVERGENCE = "rsi_divergence"
-    
+
     # TradingView signals
     TRADINGVIEW_BUY_SIGNAL = "tradingview_buy_signal"
     TRADINGVIEW_SELL_SIGNAL = "tradingview_sell_signal"
-    
+
     # Market conditions
     MARKET_READINESS_PASSED = "market_readiness_passed"
     STRONG_MOMENTUM = "strong_momentum"
-    
+
     # Other
     MANUAL_ENTRY = "manual_entry"
     HEARTBEAT_TRADE = "heartbeat_trade"
@@ -62,27 +62,27 @@ class ExitReason(Enum):
     PROFIT_TARGET_3 = "profit_target_3"
     FULL_PROFIT_TARGET = "full_profit_target"
     TRAILING_STOP_HIT = "trailing_stop_hit"
-    
+
     # Stop losses
     STOP_LOSS_HIT = "stop_loss_hit"
     TIME_BASED_STOP = "time_based_stop"
     LOSING_TRADE_EXIT = "losing_trade_exit"
-    
+
     # RSI-based exits
     RSI_OVERBOUGHT = "rsi_overbought"
     RSI_OVERSOLD_EXIT = "rsi_oversold_exit"
-    
+
     # Risk management
     DAILY_LOSS_LIMIT = "daily_loss_limit"
     POSITION_LIMIT_ENFORCEMENT = "position_limit_enforcement"
     KILL_SWITCH = "kill_switch"
     LIQUIDATE_ALL = "liquidate_all"
-    
+
     # Position management
     DUST_POSITION = "dust_position"
     ZOMBIE_POSITION = "zombie_position"
     ADOPTION_EXIT = "adoption_exit"
-    
+
     # Manual
     MANUAL_EXIT = "manual_exit"
     UNKNOWN = "unknown"
@@ -135,7 +135,7 @@ class TradeRecord:
     entry_time: str = ""
     exit_time: Optional[str] = None
     duration_seconds: float = 0.0
-    
+
     # ENHANCED: Reason codes and attribution (Requirement #1 & #2)
     entry_reason: str = "unknown"  # EntryReason value
     entry_signal_type: str = "unknown"  # SignalType value
@@ -153,21 +153,21 @@ class MarketScanMetrics:
     timestamp_start: str
     timestamp_end: str
     duration_seconds: float
-    
+
     # Markets
     total_markets_available: int
     markets_scanned: int
     markets_skipped: int
-    
+
     # Timing breakdown
     avg_time_per_market_ms: float
     total_api_calls: int
     total_rate_limit_delays_ms: float
-    
+
     # Outcomes
     signals_generated: int
     trades_executed: int
-    
+
     # Batch info
     batch_size: int
     batch_number: int
@@ -178,24 +178,24 @@ class MarketScanMetrics:
 class CapitalUtilization:
     """Capital utilization snapshot (Requirement #4)"""
     timestamp: str
-    
+
     # Total capital
     total_capital_usd: float
-    
+
     # Capital allocation
     capital_in_positions_usd: float
     idle_capital_usd: float
-    
+
     # Metrics
     utilization_pct: float
     num_positions: int
     avg_position_size_usd: float
-    
+
     # Position details
     largest_position_usd: float
     smallest_position_usd: float
     largest_position_symbol: str
-    
+
     # Performance context
     unrealized_pnl_usd: float
     realized_pnl_today_usd: float
@@ -204,7 +204,7 @@ class CapitalUtilization:
 class TradeAnalytics:
     """
     Comprehensive trade analytics and performance tracking
-    
+
     Enhanced with:
     1. PnL Attribution (per strategy / per signal)
     2. Trade Outcome Reason Codes (entry/exit reasons)
@@ -262,7 +262,7 @@ class TradeAnalytics:
 
         self.trades_file = self.data_dir / "trade_history.json"
         self.daily_summary_file = self.data_dir / "daily_summary.json"
-        
+
         # NEW: Enhanced analytics files
         self.pnl_attribution_file = self.analytics_dir / "pnl_attribution.json"
         self.scans_file = self.analytics_dir / "market_scans.jsonl"
@@ -275,21 +275,21 @@ class TradeAnalytics:
         # Session tracking
         self.session_start = datetime.now()
         self.session_trades: List[TradeRecord] = []
-        
+
         # Thread safety for concurrent access
         self._lock = threading.Lock()
-        
+
         # NEW: PnL Attribution tracking (Requirement #1)
         self.pnl_by_signal: Dict[str, float] = defaultdict(float)
         self.pnl_by_strategy: Dict[str, float] = defaultdict(float)
         self.trades_by_entry_reason: Dict[str, int] = defaultdict(int)
         self.trades_by_exit_reason: Dict[str, int] = defaultdict(int)
-        
+
         # NEW: Market scan tracking (Requirement #3)
         self.scan_times: List[float] = []
         self.total_markets_scanned = 0
         self.total_scan_cycles = 0
-        
+
         # Load attribution data
         self._load_pnl_attribution()
 
@@ -544,20 +544,20 @@ class TradeAnalytics:
                 json.dump(data, f, indent=2)
         except Exception as e:
             logger.error(f"Failed to save trade history: {e}")
-    
+
     # ========================================================================
     # REQUIREMENT #1: PnL Attribution Logging
     # ========================================================================
-    
+
     def _load_pnl_attribution(self):
         """Load existing PnL attribution data"""
         if not self.pnl_attribution_file.exists():
             return
-        
+
         try:
             with open(self.pnl_attribution_file, 'r') as f:
                 data = json.load(f)
-            
+
             self.pnl_by_signal = defaultdict(float, data.get('by_signal', {}))
             self.pnl_by_strategy = defaultdict(float, data.get('by_strategy', {}))
             entry_reasons_raw = data.get('entry_reasons', {})
@@ -570,11 +570,11 @@ class TradeAnalytics:
                 int,
                 self._normalize_reason_counts(exit_reasons_raw),
             )
-            
+
             logger.info("📊 Loaded PnL attribution data")
         except Exception as e:
             logger.error(f"Failed to load PnL attribution: {e}")
-    
+
     def _save_pnl_attribution(self):
         """Save PnL attribution data"""
         with self._lock:
@@ -586,45 +586,45 @@ class TradeAnalytics:
                     'exit_reasons': dict(self.trades_by_exit_reason),
                     'last_updated': datetime.now().isoformat()
                 }
-                
+
                 # Atomic write
                 temp_file = self.pnl_attribution_file.with_suffix('.tmp')
                 with open(temp_file, 'w') as f:
                     json.dump(data, f, indent=2)
                 temp_file.replace(self.pnl_attribution_file)
-                
+
             except Exception as e:
                 logger.error(f"Failed to save PnL attribution: {e}")
-    
+
     def update_pnl_attribution(self, trade: TradeRecord):
         """Update PnL attribution when a trade completes"""
         if trade.exit_price is None:
             return  # Trade not completed
-        
+
         with self._lock:
             # Update signal-based attribution
             self.pnl_by_signal[trade.entry_signal_type] += trade.net_profit
-            
+
             # Update strategy-based attribution
             self.pnl_by_strategy[trade.strategy_name] += trade.net_profit
-            
+
             # Update reason codes
             entry_reason_code = self._normalize_reason_code(trade.entry_reason)
             exit_reason_code = self._normalize_reason_code(trade.exit_reason)
             self.trades_by_entry_reason[entry_reason_code] += 1
             self.trades_by_exit_reason[exit_reason_code] += 1
-            
+
             # Save updated attribution
             self._save_pnl_attribution()
-        
+
         logger.info(f"📊 Updated PnL attribution for {trade.symbol}")
         logger.info(f"   Signal: {trade.entry_signal_type} → ${trade.net_profit:.2f}")
         logger.info(f"   Strategy: {trade.strategy_name}")
-    
+
     def get_pnl_attribution(self) -> Dict[str, Any]:
         """
         Get PnL attribution summary.
-        
+
         Returns:
             Dict with PnL broken down by signal type and strategy
         """
@@ -636,15 +636,15 @@ class TradeAnalytics:
                 'exit_reasons': self._normalize_reason_counts(dict(self.trades_by_exit_reason)),
                 'timestamp': datetime.now().isoformat()
             }
-    
+
     # ========================================================================
     # REQUIREMENT #2: Trade Outcome Reason Codes
     # ========================================================================
-    
+
     def get_reason_code_summary(self) -> Dict[str, Any]:
         """
         Get summary of trade reason codes.
-        
+
         Returns:
             Dict with entry/exit reason statistics
         """
@@ -652,7 +652,7 @@ class TradeAnalytics:
             entry_counts = self._normalize_reason_counts(dict(self.trades_by_entry_reason))
             exit_counts = self._normalize_reason_counts(dict(self.trades_by_exit_reason))
             total_trades = sum(entry_counts.values())
-            
+
             # Calculate percentages
             entry_pct = {}
             for reason, count in entry_counts.items():
@@ -660,29 +660,29 @@ class TradeAnalytics:
                     'count': count,
                     'percentage': (count / total_trades * 100) if total_trades > 0 else 0.0
                 }
-            
+
             exit_pct = {}
             for reason, count in exit_counts.items():
                 exit_pct[reason] = {
                     'count': count,
                     'percentage': (count / total_trades * 100) if total_trades > 0 else 0.0
                 }
-            
+
             return {
                 'entry_reasons': entry_pct,
                 'exit_reasons': exit_pct,
                 'total_trades': total_trades,
                 'timestamp': datetime.now().isoformat()
             }
-    
+
     # ========================================================================
     # REQUIREMENT #3: Market Scan Timing Metrics
     # ========================================================================
-    
+
     def log_market_scan(self, metrics: MarketScanMetrics):
         """
         Log market scan timing metrics.
-        
+
         Tracks whether 732 markets are scanned in acceptable time.
         """
         with self._lock:
@@ -690,18 +690,18 @@ class TradeAnalytics:
             self.scan_times.append(metrics.duration_seconds)
             self.total_markets_scanned += metrics.markets_scanned
             self.total_scan_cycles += 1
-            
+
             # Keep only last 100 scans in memory
             if len(self.scan_times) > 100:
                 self.scan_times.pop(0)
-            
+
             # Write to JSONL file (append-only)
             try:
                 with open(self.scans_file, 'a') as f:
                     f.write(json.dumps(asdict(metrics)) + '\n')
             except Exception as e:
                 logger.error(f"Failed to write scan metrics: {e}")
-        
+
         # Log scan performance
         logger.info("=" * 70)
         logger.info("🔍 MARKET SCAN METRICS")
@@ -713,11 +713,11 @@ class TradeAnalytics:
         logger.info(f"   Signals Generated: {metrics.signals_generated}")
         logger.info(f"   Trades Executed: {metrics.trades_executed}")
         logger.info("=" * 70)
-    
+
     def get_scan_performance(self) -> Dict[str, Any]:
         """
         Get market scan performance summary.
-        
+
         Returns:
             Dict with scan timing statistics
         """
@@ -732,20 +732,20 @@ class TradeAnalytics:
                     'avg_markets_per_scan': 0.0,
                     'estimated_full_scan_time': 0.0
                 }
-            
+
             avg_markets_per_scan = (
                 self.total_markets_scanned / self.total_scan_cycles
                 if self.total_scan_cycles > 0 else 0.0
             )
-            
+
             avg_scan_time = sum(self.scan_times) / len(self.scan_times)
-            
+
             # Estimate time to scan all 732 markets
             if avg_markets_per_scan > 0:
                 estimated_full_scan_time = (732 / avg_markets_per_scan) * avg_scan_time
             else:
                 estimated_full_scan_time = 0.0
-            
+
             return {
                 'avg_scan_time_seconds': avg_scan_time,
                 'min_scan_time_seconds': min(self.scan_times),
@@ -756,15 +756,15 @@ class TradeAnalytics:
                 'estimated_full_scan_time': estimated_full_scan_time,
                 'timestamp': datetime.now().isoformat()
             }
-    
+
     # ========================================================================
     # REQUIREMENT #4: Capital Utilization Reports
     # ========================================================================
-    
+
     def log_capital_utilization(self, utilization: CapitalUtilization):
         """
         Log capital utilization snapshot.
-        
+
         Tracks idle vs active capital deployment.
         """
         with self._lock:
@@ -774,7 +774,7 @@ class TradeAnalytics:
                     f.write(json.dumps(asdict(utilization)) + '\n')
             except Exception as e:
                 logger.error(f"Failed to write capital utilization: {e}")
-        
+
         logger.info("=" * 70)
         logger.info("💰 CAPITAL UTILIZATION")
         logger.info("=" * 70)
@@ -786,23 +786,23 @@ class TradeAnalytics:
         logger.info(f"   Avg Position: ${utilization.avg_position_size_usd:.2f}")
         logger.info(f"   Unrealized P&L: ${utilization.unrealized_pnl_usd:.2f}")
         logger.info("=" * 70)
-    
+
     def get_recent_capital_utilization(self, hours: int = 24) -> List[Dict[str, Any]]:
         """
         Get recent capital utilization data.
-        
+
         Args:
             hours: Number of hours to look back
-        
+
         Returns:
             List of capital utilization snapshots
         """
         cutoff_time = datetime.now() - timedelta(hours=hours)
         recent_data = []
-        
+
         if not self.capital_file.exists():
             return recent_data
-        
+
         try:
             with open(self.capital_file, 'r') as f:
                 for line in f:
@@ -812,31 +812,31 @@ class TradeAnalytics:
                         recent_data.append(entry)
         except Exception as e:
             logger.error(f"Failed to read capital utilization data: {e}")
-        
+
         return recent_data
-    
+
     # ========================================================================
     # COMPREHENSIVE REPORTING
     # ========================================================================
-    
+
     def generate_analytics_report(self) -> str:
         """
         Generate comprehensive analytics report.
-        
+
         Returns:
             Formatted report string
         """
         pnl_attribution = self.get_pnl_attribution()
         reason_codes = self.get_reason_code_summary()
         scan_performance = self.get_scan_performance()
-        
+
         report = []
         report.append("=" * 70)
         report.append("NIJA TRADE ANALYTICS REPORT")
         report.append("=" * 70)
         report.append(f"Generated: {datetime.now().isoformat()}")
         report.append("")
-        
+
         # PnL Attribution
         report.append("1. PnL ATTRIBUTION BY SIGNAL TYPE")
         report.append("-" * 70)
@@ -846,13 +846,13 @@ class TradeAnalytics:
             report.append(f"   {signal}: ${pnl:.2f} ({pct:.1f}%)")
         report.append(f"   TOTAL: ${total_signal_pnl:.2f}")
         report.append("")
-        
+
         report.append("   PnL ATTRIBUTION BY STRATEGY")
         report.append("-" * 70)
         for strategy, pnl in sorted(pnl_attribution['by_strategy'].items(), key=lambda x: x[1], reverse=True):
             report.append(f"   {strategy}: ${pnl:.2f}")
         report.append("")
-        
+
         # Reason Codes
         report.append("2. TRADE OUTCOME REASON CODES")
         report.append("-" * 70)
@@ -874,7 +874,7 @@ class TradeAnalytics:
         for reason, data in exit_sorted:
             report.append(f"      {reason}: {data['count']} trades ({data['percentage']:.1f}%)")
         report.append("")
-        
+
         # Scan Performance
         report.append("3. MARKET SCAN PERFORMANCE")
         report.append("-" * 70)
@@ -887,7 +887,7 @@ class TradeAnalytics:
         if scan_performance['estimated_full_scan_time'] > 0:
             report.append(f"   Est. Time for 732 Markets: {scan_performance['estimated_full_scan_time']:.0f}s ({scan_performance['estimated_full_scan_time']/60:.1f}m)")
         report.append("")
-        
+
         # Capital Utilization (latest snapshot)
         recent_capital = self.get_recent_capital_utilization(hours=1)
         if recent_capital:
@@ -902,11 +902,11 @@ class TradeAnalytics:
                 report.append(f"   Avg Position Size: ${latest['avg_position_size_usd']:.2f}")
                 report.append(f"   Largest Position: {latest['largest_position_symbol']} (${latest['largest_position_usd']:.2f})")
             report.append(f"   Unrealized P&L: ${latest['unrealized_pnl_usd']:.2f}")
-        
+
         report.append("=" * 70)
-        
+
         return "\n".join(report)
-    
+
     def print_analytics_report(self):
         """Print the comprehensive analytics report"""
         report = self.generate_analytics_report()
@@ -924,18 +924,18 @@ _analytics_lock = threading.Lock()
 def get_analytics(data_dir: str = "./data") -> TradeAnalytics:
     """
     Get singleton analytics instance.
-    
+
     Args:
         data_dir: Data directory (only used on first call)
-    
+
     Returns:
         TradeAnalytics instance
     """
     global _analytics_instance
-    
+
     if _analytics_instance is None:
         with _analytics_lock:
             if _analytics_instance is None:
                 _analytics_instance = TradeAnalytics(data_dir)
-    
+
     return _analytics_instance

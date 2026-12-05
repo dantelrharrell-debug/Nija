@@ -28,15 +28,15 @@ DUST_THRESHOLD_USD = 1.00
 class DustBlacklist:
     """
     Manages permanent blacklist for dust positions (< $1 USD).
-    
+
     Thread-safe, persistent storage in JSON file.
     Once a symbol is blacklisted, it stays blacklisted until manually cleared.
     """
-    
+
     def __init__(self, data_dir: str = "./data"):
         """
         Initialize dust blacklist manager.
-        
+
         Args:
             data_dir: Directory for blacklist file storage
         """
@@ -46,13 +46,13 @@ class DustBlacklist:
         self._lock = Lock()
         self._blacklisted_symbols: Set[str] = set()
         self._load_blacklist()
-        
+
     def _load_blacklist(self) -> None:
         """Load blacklist from file."""
         if not self.blacklist_file.exists():
             logger.info("No existing dust blacklist found (first run)")
             return
-            
+
         try:
             with open(self.blacklist_file, 'r') as f:
                 data = json.load(f)
@@ -62,11 +62,11 @@ class DustBlacklist:
                     logger.info(f"  Blacklisted: {', '.join(sorted(self._blacklisted_symbols))}")
         except Exception as e:
             logger.error(f"Failed to load dust blacklist: {e}")
-            
+
     def _save_blacklist(self) -> bool:
         """
         Save blacklist to file.
-        
+
         Returns:
             bool: True if save successful
         """
@@ -77,31 +77,31 @@ class DustBlacklist:
                 'count': len(self._blacklisted_symbols),
                 'threshold_usd': DUST_THRESHOLD_USD
             }
-            
+
             # Atomic write using temp file
             temp_file = self.blacklist_file.with_suffix('.tmp')
             with open(temp_file, 'w') as f:
                 json.dump(data, f, indent=2)
-                
+
             # Rename to final file (atomic on POSIX)
             temp_file.replace(self.blacklist_file)
-            
+
             logger.debug(f"Saved {len(self._blacklisted_symbols)} blacklisted symbols")
             return True
-            
+
         except Exception as e:
             logger.error(f"Failed to save dust blacklist: {e}")
             return False
-            
+
     def add_to_blacklist(self, symbol: str, usd_value: float, reason: str = "dust position") -> bool:
         """
         Add a symbol to the permanent blacklist.
-        
+
         Args:
             symbol: Trading pair symbol (e.g., 'BTC-USD')
             usd_value: Current USD value of position
             reason: Reason for blacklisting (for logging)
-            
+
         Returns:
             bool: True if added (or already blacklisted)
         """
@@ -109,31 +109,31 @@ class DustBlacklist:
             if symbol in self._blacklisted_symbols:
                 logger.debug(f"Symbol {symbol} already blacklisted")
                 return True
-                
+
             self._blacklisted_symbols.add(symbol)
             logger.warning(f"🗑️  BLACKLISTED: {symbol} (${usd_value:.4f}) - {reason}")
             return self._save_blacklist()
-            
+
     def is_blacklisted(self, symbol: str) -> bool:
         """
         Check if a symbol is blacklisted.
-        
+
         Args:
             symbol: Trading pair symbol
-            
+
         Returns:
             bool: True if blacklisted
         """
         with self._lock:
             return symbol in self._blacklisted_symbols
-            
+
     def remove_from_blacklist(self, symbol: str) -> bool:
         """
         Remove a symbol from the blacklist (manual override).
-        
+
         Args:
             symbol: Trading pair symbol
-            
+
         Returns:
             bool: True if removed
         """
@@ -141,25 +141,25 @@ class DustBlacklist:
             if symbol not in self._blacklisted_symbols:
                 logger.warning(f"Symbol {symbol} not in blacklist")
                 return False
-                
+
             self._blacklisted_symbols.remove(symbol)
             logger.info(f"Removed {symbol} from dust blacklist")
             return self._save_blacklist()
-            
+
     def get_blacklisted_symbols(self) -> Set[str]:
         """
         Get all blacklisted symbols.
-        
+
         Returns:
             set: Blacklisted symbols
         """
         with self._lock:
             return self._blacklisted_symbols.copy()
-            
+
     def clear_blacklist(self) -> bool:
         """
         Clear entire blacklist (manual reset).
-        
+
         Returns:
             bool: True if cleared successfully
         """
@@ -168,11 +168,11 @@ class DustBlacklist:
             self._blacklisted_symbols.clear()
             logger.warning(f"Cleared {count} symbols from dust blacklist")
             return self._save_blacklist()
-            
+
     def get_stats(self) -> dict:
         """
         Get blacklist statistics.
-        
+
         Returns:
             dict: Statistics including count and threshold
         """
@@ -192,15 +192,15 @@ _blacklist_lock = Lock()
 def get_dust_blacklist(data_dir: str = "./data") -> DustBlacklist:
     """
     Get global dust blacklist instance (singleton).
-    
+
     Args:
         data_dir: Directory for blacklist storage
-        
+
     Returns:
         DustBlacklist: Global blacklist instance
     """
     global _dust_blacklist
-    
+
     with _blacklist_lock:
         if _dust_blacklist is None:
             _dust_blacklist = DustBlacklist(data_dir=data_dir)

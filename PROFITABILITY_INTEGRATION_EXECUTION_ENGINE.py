@@ -118,9 +118,9 @@ class ExecutionEngine:
         \"\"\"Initialize execution engine with profitability validation\"\"\"
         self.broker_client = broker_client
         self.config = config or {}
-        
+
         # ... existing initialization code ...
-        
+
         # Load stepped profit configuration
         self.stepped_profit_levels = self.config.get('stepped_profit_levels', {
             0.015: 0.15,  # 1.5% profit -> exit 15%
@@ -128,30 +128,30 @@ class ExecutionEngine:
             0.040: 0.35,  # 4.0% profit -> exit 35%
             0.060: 0.50,  # 6.0% profit -> exit 50%
         })
-        
+
         # PROFITABILITY ASSERTION: Validate profit-taking configuration
         # This ensures profit exits result in net gains after fees
         self._validate_profit_taking_configuration()
-        
+
         logger.info("✅ ExecutionEngine initialized with validated profit-taking")
-    
+
     def _validate_profit_taking_configuration(self):
         \"\"\"Validate profit-taking configuration is profitable after fees\"\"\"
         if not PROFITABILITY_ASSERTION_AVAILABLE:
             logger.warning("⚠️ Profitability assertion unavailable - skipping validation")
             return
-        
+
         # Determine exchange
         broker_name = 'coinbase'
         if self.broker_client and hasattr(self.broker_client, 'broker_type'):
             broker_type = self.broker_client.broker_type
             broker_name = broker_type.value.lower() if hasattr(broker_type, 'value') else str(broker_type).lower()
-        
+
         # Extract profit targets
         profit_targets = sorted([level * 100 for level in self.stepped_profit_levels.keys()])
         stop_loss_pct = 1.25
         primary_target_pct = profit_targets[-1] if profit_targets else 5.0
-        
+
         try:
             logger.info(f"🛡️ Validating ExecutionEngine for {broker_name.upper()}...")
             assert_strategy_is_profitable(
@@ -178,11 +178,11 @@ def test_execution_engine_profitability():
     \"\"\"Test that ExecutionEngine validates profitability\"\"\"
     from bot.execution_engine import ExecutionEngine
     from bot.profitability_assertion import ProfitabilityAssertionError
-    
+
     # Create mock broker client
     class MockBroker:
         broker_type = 'coinbase'
-    
+
     # Test 1: Valid configuration (should pass)
     config = {
         'stepped_profit_levels': {
@@ -191,10 +191,10 @@ def test_execution_engine_profitability():
             0.060: 0.50,  # 6.0% profit
         }
     }
-    
+
     engine = ExecutionEngine(broker_client=MockBroker(), config=config)
     print("✅ Valid configuration accepted")
-    
+
     # Test 2: Invalid configuration (should fail)
     bad_config = {
         'stepped_profit_levels': {
@@ -202,7 +202,7 @@ def test_execution_engine_profitability():
             0.010: 0.30,  # 1.0% profit - TOO LOW
         }
     }
-    
+
     try:
         engine = ExecutionEngine(broker_client=MockBroker(), config=bad_config)
         print("❌ Should have rejected unprofitable config")

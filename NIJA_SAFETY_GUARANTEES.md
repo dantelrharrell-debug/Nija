@@ -1,6 +1,6 @@
 # NIJA Safety Guarantees - One Page Summary
 
-**Last Updated:** February 4, 2026  
+**Last Updated:** February 4, 2026
 **For:** All NIJA Users
 
 ---
@@ -286,5 +286,5 @@ Before you start trading with real money:
 - *[Terms of Service](TERMS_OF_SERVICE.md)*
 - *[Privacy Policy](PRIVACY_POLICY.md)*
 
-**Last Updated:** February 4, 2026  
+**Last Updated:** February 4, 2026
 **Document Version:** 1.0

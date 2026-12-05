@@ -45,69 +45,69 @@ class TierConfiguration:
     tier_level: TierLevel
     min_capital: float
     max_capital: float
-    
+
     # Risk parameters
     risk_per_trade_pct: Tuple[float, float]  # (min, max) risk %
     max_positions: Tuple[int, int]            # (min, max) positions
-    
+
     # Behavior parameters
     aggression_level: float          # 0-1, higher = more aggressive
     diversification_required: bool   # Must spread across symbols
     min_symbols_for_full_allocation: int  # Min symbols before using max positions
-    
+
     # Profit targets
     min_profit_target_pct: float
     max_profit_target_pct: float
-    
+
     # Stop loss
     max_stop_loss_pct: float
-    
+
     # Trading frequency
     max_daily_trades: int
     cooldown_after_loss_minutes: int
-    
+
     # Capital preservation
     daily_loss_limit_pct: float
     weekly_loss_limit_pct: float
-    
+
     # Behavior flags
     allow_aggressive_entries: bool
     require_high_confidence: bool
     prioritize_stability: bool
-    
+
     def get_recommended_risk_pct(self, confidence: float) -> float:
         """
         Get recommended risk percentage based on confidence.
-        
+
         Args:
             confidence: Signal confidence (0-1)
-            
+
         Returns:
             Risk percentage (0-1)
         """
         min_risk, max_risk = self.risk_per_trade_pct
-        
+
         # Scale risk based on confidence
         risk_range = max_risk - min_risk
         risk_pct = min_risk + (risk_range * confidence)
-        
+
         return risk_pct
-    
+
     def get_recommended_positions(self, available_symbols: int) -> int:
         """
         Get recommended position count based on available symbols.
-        
+
         Args:
             available_symbols: Number of symbols meeting entry criteria
-            
+
         Returns:
             Recommended position count
         """
         min_pos, max_pos = self.max_positions
-        
+
         if not self.diversification_required:
             return max_pos
-        
+
         # Scale positions based on symbol availability
         if available_symbols < self.min_symbols_for_full_allocation:
             # Limit positions if not enough diverse symbols
@@ -139,7 +139,7 @@ TIER_CONFIGURATIONS = {
         require_high_confidence=False,      # was True — allow LOW confidence for micro-capital
         prioritize_stability=False,
     ),
-    
+
     TierLevel.GROWTH: TierConfiguration(
         tier_level=TierLevel.GROWTH,
         min_capital=500.0,
@@ -160,7 +160,7 @@ TIER_CONFIGURATIONS = {
         require_high_confidence=True,
         prioritize_stability=False,
     ),
-    
+
     TierLevel.PRO: TierConfiguration(
         tier_level=TierLevel.PRO,
         min_capital=5000.0,
@@ -181,7 +181,7 @@ TIER_CONFIGURATIONS = {
         require_high_confidence=True,
         prioritize_stability=True,
     ),
-    
+
     TierLevel.INSTITUTIONAL: TierConfiguration(
         tier_level=TierLevel.INSTITUTIONAL,
         min_capital=50000.0,
@@ -208,7 +208,7 @@ TIER_CONFIGURATIONS = {
 class CapitalTierSystem:
     """
     Manages capital tier detection, transition, and behavior modification.
-    
+
     Provides dynamic behavior scaling from $50 to $250k+:
     - Automatic tier detection and assignment
     - Tier-specific risk and position parameters
@@ -216,51 +216,51 @@ class CapitalTierSystem:
     - Smooth tier transitions
     - Behavior modification based on capital size
     """
-    
+
     def __init__(self, initial_balance: float, data_dir: str = "./data"):
         """
         Initialize capital tier system.
-        
+
         Args:
             initial_balance: Starting account balance
             data_dir: Data directory for persistence
         """
         self.current_balance = initial_balance
         self.current_tier = self._detect_tier(initial_balance)
-        
+
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(exist_ok=True)
-        
+
         self.milestone_file = self.data_dir / "capital_milestones.json"
         self.tier_history_file = self.data_dir / "tier_history.jsonl"
-        
+
         # Load milestone data
         self.milestones = self._load_milestones()
-        
+
         # Track tier transitions
         self.tier_transition_count = 0
-        
+
         logger.info(
             f"💰 Capital Tier System initialized - "
             f"Balance: ${initial_balance:.2f} | "
             f"Tier: {self.current_tier.value}"
         )
-        
+
         # Log initial tier assignment
         self._log_tier_assignment(initial_balance, self.current_tier, "INITIAL")
-    
+
     def _detect_tier(self, balance: float) -> TierLevel:
         """Detect appropriate tier for given balance"""
         for tier_level, config in TIER_CONFIGURATIONS.items():
             if config.min_capital <= balance <= config.max_capital:
                 return tier_level
-        
+
         # Handle edge cases
         if balance < TIER_CONFIGURATIONS[TierLevel.MICRO].min_capital:
             return TierLevel.MICRO
-        
+
         return TierLevel.INSTITUTIONAL
-    
+
     def _load_milestones(self) -> Dict:
         """Load milestone data from disk"""
         if self.milestone_file.exists():
@@ -269,7 +269,7 @@ class CapitalTierSystem:
                     return json.load(f)
             except Exception as e:
                 logger.warning(f"Could not load milestones: {e}")
-        
+
         # Initialize milestones
         milestones = {
             'achieved': [],
@@ -279,7 +279,7 @@ class CapitalTierSystem:
         }
         self._save_milestones(milestones)
         return milestones
-    
+
     def _save_milestones(self, milestones: Dict):
         """Save milestone data to disk"""
         try:
@@ -287,7 +287,7 @@ class CapitalTierSystem:
                 json.dump(milestones, f, indent=2)
         except Exception as e:
             logger.error(f"Could not save milestones: {e}")
-    
+
     def _log_tier_assignment(self, balance: float, tier: TierLevel, reason: str):
         """Log tier assignment to history file"""
         record = {
@@ -296,57 +296,57 @@ class CapitalTierSystem:
             'tier': tier.value,
             'reason': reason,
         }
-        
+
         try:
             with open(self.tier_history_file, 'a') as f:
                 f.write(json.dumps(record) + '\n')
         except Exception as e:
             logger.error(f"Could not log tier assignment: {e}")
-    
+
     def update_balance(self, new_balance: float):
         """
         Update current balance and check for tier transitions.
-        
+
         Args:
             new_balance: New account balance
         """
         old_balance = self.current_balance
         old_tier = self.current_tier
-        
+
         self.current_balance = new_balance
         new_tier = self._detect_tier(new_balance)
-        
+
         # Check for tier transition
         if new_tier != old_tier:
             self._handle_tier_transition(old_tier, new_tier, old_balance, new_balance)
-        
+
         # Check for milestone achievements
         self._check_milestones(new_balance)
-        
+
         # Update highest balance
         if new_balance > self.milestones['highest_balance']:
             self.milestones['highest_balance'] = new_balance
             self._save_milestones(self.milestones)
-    
+
     def _handle_tier_transition(self, old_tier: TierLevel, new_tier: TierLevel,
                                 old_balance: float, new_balance: float):
         """Handle tier transition"""
         self.current_tier = new_tier
         self.tier_transition_count += 1
-        
+
         # Determine if upgrade or downgrade
         tier_order = [TierLevel.MICRO, TierLevel.GROWTH, TierLevel.PRO, TierLevel.INSTITUTIONAL]
         old_idx = tier_order.index(old_tier)
         new_idx = tier_order.index(new_tier)
-        
+
         is_upgrade = new_idx > old_idx
-        
+
         # Log transition
         self._log_tier_assignment(
-            new_balance, new_tier, 
+            new_balance, new_tier,
             f"{'UPGRADE' if is_upgrade else 'DOWNGRADE'}_FROM_{old_tier.value}"
         )
-        
+
         # Record in milestones
         if is_upgrade:
             self.milestones['tier_upgrades'].append({
@@ -356,7 +356,7 @@ class CapitalTierSystem:
                 'balance': new_balance
             })
             self._save_milestones(self.milestones)
-        
+
         # Log celebration or warning
         if is_upgrade:
             logger.info(
@@ -383,14 +383,14 @@ class CapitalTierSystem:
                 f"  - Risk per Trade: {self.get_config().risk_per_trade_pct[0]:.2%}-{self.get_config().risk_per_trade_pct[1]:.2%}\n"
                 f"{'='*60}\n"
             )
-    
+
     def _check_milestones(self, balance: float):
         """Check and celebrate milestone achievements"""
         for target in self.milestones['targets']:
             if target not in self.milestones['achieved'] and balance >= target:
                 self.milestones['achieved'].append(target)
                 self._save_milestones(self.milestones)
-                
+
                 logger.info(
                     f"\n{'='*60}\n"
                     f"🏆 MILESTONE ACHIEVED! 🏆\n"
@@ -400,28 +400,28 @@ class CapitalTierSystem:
                     f"Progress: {len(self.milestones['achieved'])}/{len(self.milestones['targets'])} milestones\n"
                     f"{'='*60}\n"
                 )
-    
+
     def get_config(self) -> TierConfiguration:
         """Get configuration for current tier"""
         return TIER_CONFIGURATIONS[self.current_tier]
-    
+
     def get_tier_info(self) -> Dict:
         """Get current tier information"""
         config = self.get_config()
-        
+
         # Calculate position in tier
         tier_progress = 0.0
         if config.max_capital > config.min_capital:
             tier_progress = (self.current_balance - config.min_capital) / \
                           (config.max_capital - config.min_capital)
-        
+
         # Find next milestone
         next_milestone = None
         for target in self.milestones['targets']:
             if target > self.current_balance:
                 next_milestone = target
                 break
-        
+
         return {
             'tier': self.current_tier.value,
             'balance': self.current_balance,
@@ -442,62 +442,62 @@ class CapitalTierSystem:
                 'prioritize_stability': config.prioritize_stability,
             }
         }
-    
-    def calculate_position_size(self, signal_confidence: float, 
+
+    def calculate_position_size(self, signal_confidence: float,
                                available_capital: float) -> float:
         """
         Calculate position size based on tier and confidence.
-        
+
         Args:
             signal_confidence: Signal confidence (0-1)
             available_capital: Available capital for trading
-            
+
         Returns:
             Position size in USD
         """
         config = self.get_config()
-        
+
         # Get tier-recommended risk
         risk_pct = config.get_recommended_risk_pct(signal_confidence)
-        
+
         # Calculate position size
         position_size = available_capital * risk_pct
-        
+
         return position_size
-    
+
     def should_accept_signal(self, confidence: float, quality_score: float) -> Tuple[bool, str]:
         """
         Determine if signal should be accepted based on tier requirements.
-        
+
         Args:
             confidence: Signal confidence (0-1)
             quality_score: Signal quality (0-100)
-            
+
         Returns:
             (should_accept, reason)
         """
         config = self.get_config()
-        
+
         # High confidence requirement check — threshold lowered to 0.40 for micro-capital
         if config.require_high_confidence and confidence < 0.40:
             return False, f"Tier {self.current_tier.value} requires high confidence (≥40%)"
-        
+
         # Stability priority check (stricter quality requirements)
         if config.prioritize_stability and quality_score < 75:
             return False, f"Tier {self.current_tier.value} prioritizes stability (quality ≥75)"
-        
+
         # Aggression level check (lower aggression = stricter requirements)
         min_confidence = 0.5 + (0.2 * (1.0 - config.aggression_level))
         if confidence < min_confidence:
             return False, f"Confidence {confidence:.0%} below tier threshold {min_confidence:.0%}"
-        
+
         return True, "OK"
-    
+
     def print_status(self):
         """Print tier status"""
         info = self.get_tier_info()
         config = self.get_config()
-        
+
         logger.info(f"\n{'='*60}")
         logger.info(f"💰 CAPITAL TIER STATUS")
         logger.info(f"{'='*60}")
@@ -505,14 +505,14 @@ class CapitalTierSystem:
         logger.info(f"Balance: ${info['balance']:.2f}")
         logger.info(f"Tier Range: {info['tier_range']}")
         logger.info(f"Tier Progress: {info['tier_progress_pct']:.0%}")
-        
+
         if info['next_milestone']:
             progress_to_milestone = (info['balance'] / info['next_milestone']) * 100
             logger.info(f"Next Milestone: ${info['next_milestone']:,.0f} ({progress_to_milestone:.1f}%)")
-        
+
         logger.info(f"Milestones: {info['milestones_achieved']}/{info['total_milestones']}")
         logger.info(f"Highest Balance: ${info['highest_balance']:.2f}")
-        
+
         logger.info(f"\nTier Configuration:")
         logger.info(f"  Max Positions: {config.max_positions[0]}-{config.max_positions[1]}")
         logger.info(f"  Risk per Trade: {config.risk_per_trade_pct[0]:.2%}-{config.risk_per_trade_pct[1]:.2%}")
@@ -521,7 +521,7 @@ class CapitalTierSystem:
         logger.info(f"  Daily Loss Limit: {config.daily_loss_limit_pct:.1%}")
         logger.info(f"  High Confidence Required: {config.require_high_confidence}")
         logger.info(f"  Stability Priority: {config.prioritize_stability}")
-        
+
         logger.info(f"{'='*60}\n")
 
 

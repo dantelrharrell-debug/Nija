@@ -152,28 +152,28 @@ Stress Test: {'✅' if status['stress_test']['passed'] else '❌'}
 
 ## Benefits
 
-✅ **Prevents Overtrading** - Locks position sizes to safe levels  
-✅ **Enforces Discipline** - Can't bypass requirements  
-✅ **Catches Deterioration** - Auto-throttles on poor performance  
-✅ **Simulates Adversity** - Stress tests before major scaling  
-✅ **Quantifies Risk** - Continuous ruin probability monitoring  
-✅ **Preserves Capital** - Reduces risk during drawdowns  
+✅ **Prevents Overtrading** - Locks position sizes to safe levels
+✅ **Enforces Discipline** - Can't bypass requirements
+✅ **Catches Deterioration** - Auto-throttles on poor performance
+✅ **Simulates Adversity** - Stress tests before major scaling
+✅ **Quantifies Risk** - Continuous ruin probability monitoring
+✅ **Preserves Capital** - Reduces risk during drawdowns
 
 ## Common Questions
 
-**Q: Can I override the throttle?**  
+**Q: Can I override the throttle?**
 A: No. The throttle enforces discipline. If throttled, improve performance to required levels.
 
-**Q: What if stress test keeps failing?**  
+**Q: What if stress test keeps failing?**
 A: Improve win rate to 55%+, profit factor to 1.5+, and build 50+ trade history.
 
-**Q: Does this replace risk_manager.py?**  
+**Q: Does this replace risk_manager.py?**
 A: No. Use both. Throttle provides capital-level limits, risk_manager provides trade-level sizing.
 
-**Q: Will this slow down my bot?**  
+**Q: Will this slow down my bot?**
 A: No. Position checks take <1ms. Risk analysis runs in background every 10 trades.
 
-**Q: What if I restart the bot?**  
+**Q: What if I restart the bot?**
 A: State persists to `data/capital_throttle_state.json`. All history preserved.
 
 ## Support
@@ -185,9 +185,9 @@ A: State persists to `data/capital_throttle_state.json`. All history preserved.
 
 ## Status
 
-✅ **Production Ready**  
-✅ **Fully Tested**  
-✅ **Comprehensively Documented**  
+✅ **Production Ready**
+✅ **Fully Tested**
+✅ **Comprehensively Documented**
 ✅ **Ready for Integration**
 
 ---

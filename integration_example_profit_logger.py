@@ -31,10 +31,10 @@ def example_position_management():
     """
     Example: Using profit confirmation logger for position management
     """
-    
+
     # Initialize the logger
     profit_logger = ProfitConfirmationLogger(data_dir="./data")
-    
+
     # Simulate an open position
     symbol = 'BTC-USD'
     entry_price = 42000.0
@@ -43,7 +43,7 @@ def example_position_management():
     current_price = 42800.0
     broker_fee_pct = 0.014  # 1.4% for Coinbase
     side = 'long'
-    
+
     logger.info("\n" + "="*60)
     logger.info("EXAMPLE: Position Management with Profit Confirmation")
     logger.info("="*60)
@@ -52,7 +52,7 @@ def example_position_management():
     logger.info(f"Current: ${current_price:.2f}")
     logger.info(f"Position opened: {entry_time.strftime('%Y-%m-%d %H:%M:%S')}")
     logger.info(f"Hold time: {(datetime.now() - entry_time).total_seconds()/60:.1f} minutes")
-    
+
     # Check if profit is "proven"
     result = profit_logger.check_profit_proven(
         symbol=symbol,
@@ -63,7 +63,7 @@ def example_position_management():
         broker_fee_pct=broker_fee_pct,
         side=side
     )
-    
+
     logger.info("\n" + "-"*60)
     logger.info("PROFIT PROVEN CHECK:")
     logger.info("-"*60)
@@ -79,13 +79,13 @@ def example_position_management():
     logger.info("")
     logger.info(f"PROFIT PROVEN: {'✅ YES' if result['proven'] else '❌ NO'}")
     logger.info(f"Recommended action: {result['action']}")
-    
+
     # If profit is proven, take it!
     if result['proven']:
         logger.info("\n" + "="*60)
         logger.info("✅ TAKING PROFIT - All criteria met!")
         logger.info("="*60)
-        
+
         profit_logger.log_profit_confirmation(
             symbol=symbol,
             entry_price=entry_price,
@@ -108,19 +108,19 @@ def example_profit_report():
     """
     Example: Generate simple profit reports
     """
-    
+
     # Initialize the logger
     profit_logger = ProfitConfirmationLogger(data_dir="./data")
-    
+
     logger.info("\n\n" + "="*60)
     logger.info("EXAMPLE: Simple Profit Reports")
     logger.info("="*60 + "\n")
-    
+
     # Simulate account equity
     starting_equity_24h = 1000.00
     starting_equity_48h = 995.00
     current_equity = 1001.06
-    
+
     # Generate 24-hour report
     logger.info("24-HOUR REPORT:")
     logger.info("-"*60)
@@ -129,7 +129,7 @@ def example_profit_report():
         ending_equity=current_equity,
         hours=24
     )
-    
+
     # Generate 48-hour report
     logger.info("\n48-HOUR REPORT:")
     logger.info("-"*60)
@@ -144,14 +144,14 @@ def example_daily_summary():
     """
     Example: Daily profit confirmation summary
     """
-    
+
     # Initialize the logger
     profit_logger = ProfitConfirmationLogger(data_dir="./data")
-    
+
     logger.info("\n\n" + "="*60)
     logger.info("EXAMPLE: Daily Summary")
     logger.info("="*60 + "\n")
-    
+
     profit_logger.log_daily_summary()
 
 
@@ -159,20 +159,20 @@ def example_position_cleanup():
     """
     Example: Clean up stale position tracking
     """
-    
+
     # Initialize the logger
     profit_logger = ProfitConfirmationLogger(data_dir="./data")
-    
+
     logger.info("\n\n" + "="*60)
     logger.info("EXAMPLE: Position Cleanup")
     logger.info("="*60 + "\n")
-    
+
     # Simulate active positions
     active_positions = ['BTC-USD', 'ETH-USD']
-    
+
     # Clean up stale tracking
     cleaned = profit_logger.cleanup_stale_tracking(active_positions)
-    
+
     if cleaned > 0:
         logger.info(f"✅ Cleaned up {cleaned} stale tracking entries")
     else:
@@ -183,13 +183,13 @@ if __name__ == '__main__':
     logger.info("\n" + "#"*60)
     logger.info("# Profit Confirmation Logger - Integration Examples")
     logger.info("#"*60)
-    
+
     # Run examples
     example_position_management()
     example_profit_report()
     example_daily_summary()
     example_position_cleanup()
-    
+
     logger.info("\n" + "#"*60)
     logger.info("# Examples Complete!")
     logger.info("#"*60 + "\n")

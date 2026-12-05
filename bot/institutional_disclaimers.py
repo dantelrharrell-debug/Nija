@@ -113,47 +113,47 @@ def _should_emit_disclosure() -> bool:
 class InstitutionalLogger:
     """
     Institutional-grade logger wrapper that adds disclaimers to output.
-    
+
     Wraps standard Python logger to automatically include validation disclaimers
     in appropriate contexts. Disclosure emission is gated globally per process
     with time-based throttling configurable via NIJA_DISCLOSURE_INTERVAL_HOURS,
     so multiple logger instances share the same timing rules.
     """
-    
+
     def __init__(self, name: str, base_logger: Optional[logging.Logger] = None):
         """
         Initialize institutional logger.
-        
+
         Args:
             name: Logger name (used to create the underlying logger if base_logger is None)
             base_logger: Optional base logger to wrap
         """
         self.name = name
         self.logger = base_logger or logging.getLogger(name)
-    
+
     def show_validation_disclaimer(self):
         """Display the primary validation disclaimer"""
         if _should_emit_disclosure():
             self.logger.info(VALIDATION_DISCLAIMER)
-    
+
     def info(self, msg: str, *args, show_disclaimer: bool = False, **kwargs):
         """Log info message with optional disclaimer"""
         if show_disclaimer:
             self.show_validation_disclaimer()
         self.logger.info(msg, *args, **kwargs)
-    
+
     def warning(self, msg: str, *args, **kwargs):
         """Log warning message"""
         self.logger.warning(msg, *args, **kwargs)
-    
+
     def error(self, msg: str, *args, **kwargs):
         """Log error message"""
         self.logger.error(msg, *args, **kwargs)
-    
+
     def debug(self, msg: str, *args, **kwargs):
         """Log debug message"""
         self.logger.debug(msg, *args, **kwargs)
-    
+
     def critical(self, msg: str, *args, **kwargs):
         """Log critical message"""
         self.logger.critical(msg, *args, **kwargs)
@@ -162,10 +162,10 @@ class InstitutionalLogger:
 def get_institutional_logger(name: str) -> InstitutionalLogger:
     """
     Get an institutional-grade logger.
-    
+
     Args:
         name: Logger name
-        
+
     Returns:
         InstitutionalLogger instance
     """

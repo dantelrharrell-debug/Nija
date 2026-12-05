@@ -8,11 +8,11 @@ The **Capital Evolution Engine** is NIJA's intelligent auto-scaling system that 
 
 ### 🔥 STARTER — SURVIVAL MODE ($15 → $249)
 
-**Capital Range:** $15 - $249  
-**Max Positions:** 3  
-**Risk Per Trade:** 4%  
-**Copy Trading:** DISABLED  
-**Leverage:** DISABLED  
+**Capital Range:** $15 - $249
+**Max Positions:** 3
+**Risk Per Trade:** 4%
+**Copy Trading:** DISABLED
+**Leverage:** DISABLED
 **Goal:** **ACCELERATE COMPOUNDING**
 
 This is the foundation stage. Focus is on rapid capital growth through aggressive compounding while maintaining strict position limits to protect your small account.
@@ -34,11 +34,11 @@ This is the foundation stage. Focus is on rapid capital growth through aggressiv
 
 ### ⚡ ADVANCED — MULTIPLIER MODE ($500 → $999)
 
-**Capital Range:** $500 - $999  
-**Max Positions:** 4  
-**Risk Per Trade:** 4%  
-**Copy Trading:** **ENABLED ✅**  
-**Leverage:** DISABLED  
+**Capital Range:** $500 - $999
+**Max Positions:** 4
+**Risk Per Trade:** 4%
+**Copy Trading:** **ENABLED ✅**
+**Leverage:** DISABLED
 **Goal:** **MULTI-ACCOUNT SCALE**
 
 The scaling stage. Your capital is now sufficient to support multiple positions AND copy trading to other accounts.
@@ -66,11 +66,11 @@ The scaling stage. Your capital is now sufficient to support multiple positions 
 
 ### 👑 ELITE — DOMINATION MODE ($1000+)
 
-**Capital Range:** $1,000+  
-**Max Positions:** 6  
-**Risk Per Trade:** 5%  
-**Copy Trading:** **ENABLED ✅**  
-**Leverage:** **ENABLED ✅**  
+**Capital Range:** $1,000+
+**Max Positions:** 6
+**Risk Per Trade:** 5%
+**Copy Trading:** **ENABLED ✅**
+**Leverage:** **ENABLED ✅**
 **Goal:** **CAPITAL ACCELERATION + SaaS SCALE**
 
 The domination stage. Full system capabilities unlocked. Maximum positions, increased risk tolerance, leverage enabled, and SaaS-scale copy trading.
@@ -210,28 +210,28 @@ evolution_engine = get_singleton_evolution_engine(
 def execute_trade_logic():
     # Get current balance
     current_balance = get_account_balance()
-    
+
     # Update evolution engine
     evolution_engine.update_capital(current_balance)
-    
+
     # Get current configuration
     max_positions = evolution_engine.get_max_positions()
     risk_pct = evolution_engine.get_risk_per_trade_pct()
-    
+
     # Count open positions
     open_positions = get_open_position_count()
-    
+
     # Check if we can open new position
     if open_positions >= max_positions:
         logger.info(f"Position limit reached ({max_positions} at {evolution_engine.current_mode.value})")
         return
-    
+
     # Calculate position size with evolution risk %
     position_size = calculate_position_size(
         balance=current_balance,
         risk_pct=risk_pct
     )
-    
+
     # Execute trade...
 ```
 
@@ -253,7 +253,7 @@ After growth to $500 (ADVANCED MODE)
   - 4% risk per trade (same)
   - Copy trading ENABLED ✅
   - No leverage
-  
+
 After growth to $1000 (ELITE MODE)
   - 6 positions max (+2)
   - 5% risk per trade (+1%)
@@ -476,6 +476,6 @@ From Survival to Domination. 🚀
 
 ---
 
-**Version:** 1.0  
-**Last Updated:** January 30, 2026  
+**Version:** 1.0
+**Last Updated:** January 30, 2026
 **Author:** NIJA Trading Systems

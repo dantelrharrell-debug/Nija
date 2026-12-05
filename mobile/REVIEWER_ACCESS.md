@@ -1,6 +1,6 @@
 # NIJA Reviewer Access Package
 
-**Status date:** 2026-08-27  
+**Status date:** 2026-08-27
 **Use for:** Apple App Review and Google Play review/testing instructions.
 
 ## Reviewer environment

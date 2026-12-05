@@ -40,14 +40,14 @@ try:
     from sklearn.preprocessing import StandardScaler
     from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
     import joblib
-    
+
     try:
         import xgboost as xgb
         HAS_XGBOOST = True
     except ImportError:
         HAS_XGBOOST = False
         logger.warning("XGBoost not available, falling back to GradientBoosting")
-    
+
     HAS_ML = True
 except ImportError as e:
     HAS_ML = False
@@ -64,29 +64,29 @@ class TradeFeatures:
     adx: float
     atr_pct: float
     price_volatility: float
-    
+
     # Trend features
     ema_alignment: float  # 1.0 = perfect alignment, 0.0 = no alignment
     trend_strength: float  # 0.0 to 1.0
-    
+
     # Regime features
     regime_confidence: float
     regime_duration: int
-    
+
     # Entry quality features
     entry_score: int  # 0-5
     distance_from_ma: float  # Normalized distance
     volume_ratio: float  # Current volume / average volume
-    
+
     # Market condition features
     hour_of_day: int
     day_of_week: int
     market_volatility: float
-    
+
     # Signal features
     signal_confidence: float  # From ensemble
     signal_vote_count: int
-    
+
     def to_array(self) -> np.ndarray:
         """Convert features to numpy array"""
         return np.array([
@@ -108,7 +108,7 @@ class TradeFeatures:
             self.signal_confidence,
             self.signal_vote_count
         ])
-    
+
     def to_dict(self) -> Dict:
         """Convert to dictionary"""
         return {
@@ -130,7 +130,7 @@ class TradeFeatures:
             'signal_confidence': self.signal_confidence,
             'signal_vote_count': self.signal_vote_count
         }
-    
+
     @classmethod
     def feature_names(cls) -> List[str]:
         """Get feature names in order"""
@@ -151,7 +151,7 @@ class TradePrediction:
     confidence: float  # Model confidence in prediction
     features: TradeFeatures
     timestamp: datetime
-    
+
     def to_dict(self) -> Dict:
         """Convert to dictionary"""
         return {
@@ -166,67 +166,67 @@ class TradePrediction:
 class AITradeQualityFilter:
     """
     ML-powered trade quality filter that predicts win probability
-    
+
     Training Process:
     1. Collect historical trades with features and outcomes
     2. Train XGBoost classifier on wins vs losses
     3. Use cross-validation to prevent overfitting
     4. Save model for production use
-    
+
     Prediction Process:
     1. Extract features from current trade setup
     2. Predict win probability using trained model
     3. Only execute if probability >= threshold (default 60%)
-    
+
     Continuous Learning:
     - Periodically retrain on new trade outcomes
     - Track model accuracy over time
     - Automatically adjust threshold if needed
     """
-    
+
     def __init__(self, config: Dict = None, model_path: str = None):
         """
         Initialize AI trade quality filter
-        
+
         Args:
             config: Optional configuration dictionary
             model_path: Optional path to saved model
         """
         self.config = config or {}
-        
+
         # Execution threshold — env AI_MIN_WIN_PROB overrides config key
         _default_win_prob = self.config.get('min_win_probability', 0.34)
         self.min_win_probability = float(os.getenv('AI_MIN_WIN_PROB', str(_default_win_prob)))  # flow-mode default 34%
         _default_model_conf = self.config.get('min_model_confidence', 0.40)
         self.min_model_confidence = float(os.getenv('AI_MIN_MODEL_CONF', str(_default_model_conf)))  # flow-mode default 40%
-        
+
         # Model parameters
         self.model = None
         self.scaler = None
         self.is_trained = False
-        
+
         # Training data storage
         self.training_data: List[Tuple[TradeFeatures, bool]] = []  # (features, won)
         self.min_training_samples = self.config.get('min_training_samples', 100)
-        
+
         # Performance tracking
         self.predictions_made = 0
         self.predictions_correct = 0
         self.model_accuracy = 0.0
-        
+
         # Model path
         if model_path is None:
             model_path = self.config.get('model_path', 'bot/models/trade_quality_filter.pkl')
         self.model_path = Path(model_path)
-        
+
         # Load existing model if available
         if self.model_path.exists():
             self.load_model()
         else:
             logger.info("No existing model found, will train when sufficient data available")
-        
+
         logger.info(f"AITradeQualityFilter initialized (ML available: {HAS_ML})")
-    
+
     def set_thresholds(self, win_prob: float, model_conf: float) -> None:
         """
         Update the minimum win-probability and model-confidence thresholds.
@@ -255,44 +255,44 @@ class AITradeQualityFilter:
     ) -> TradePrediction:
         """
         Predict win probability for a trade setup
-        
+
         Args:
             features: TradeFeatures instance
             current_time: Optional timestamp
-        
+
         Returns:
             TradePrediction
         """
         if current_time is None:
             current_time = datetime.now()
-        
+
         # If model not trained, use fallback logic
         if not self.is_trained or not HAS_ML:
             return self._fallback_prediction(features, current_time)
-        
+
         # Extract features as array
         X = features.to_array().reshape(1, -1)
-        
+
         # Scale features
         if self.scaler:
             X = self.scaler.transform(X)
-        
+
         # Predict
         try:
             # Get probability of win (class 1)
             probabilities = self.model.predict_proba(X)[0]
             win_probability = float(probabilities[1])
-            
+
             # Model confidence is the difference between top two probabilities
             sorted_probs = sorted(probabilities, reverse=True)
             confidence = float(sorted_probs[0] - sorted_probs[1])
-            
+
             # Determine if should execute
             should_execute = (
                 win_probability >= self.min_win_probability and
                 confidence >= self.min_model_confidence
             )
-            
+
             prediction = TradePrediction(
                 win_probability=win_probability,
                 should_execute=should_execute,
@@ -300,20 +300,20 @@ class AITradeQualityFilter:
                 features=features,
                 timestamp=current_time
             )
-            
+
             self.predictions_made += 1
-            
+
             logger.info(
                 f"AI Prediction: Win probability: {win_probability:.2%} | "
                 f"Confidence: {confidence:.2%} | Execute: {should_execute}"
             )
-            
+
             return prediction
-            
+
         except Exception as e:
             logger.error(f"Prediction error: {e}")
             return self._fallback_prediction(features, current_time)
-    
+
     def _fallback_prediction(
         self,
         features: TradeFeatures,
@@ -321,11 +321,11 @@ class AITradeQualityFilter:
     ) -> TradePrediction:
         """
         Fallback prediction using heuristics when ML not available
-        
+
         Args:
             features: TradeFeatures instance
             current_time: Timestamp
-        
+
         Returns:
             TradePrediction
         """
@@ -333,28 +333,28 @@ class AITradeQualityFilter:
         score_weight = 0.5
         signal_weight = 0.3
         regime_weight = 0.2
-        
+
         score_prob = features.entry_score / 5.0  # Normalize to 0-1
         signal_prob = features.signal_confidence
         regime_prob = features.regime_confidence
-        
+
         win_probability = (
             score_weight * score_prob +
             signal_weight * signal_prob +
             regime_weight * regime_prob
         )
-        
+
         # Boost for strong trends
         if features.adx > 30:
             win_probability = min(0.95, win_probability + 0.10)
-        
+
         # Penalize for high volatility
         if features.price_volatility > 0.05:  # >5%
             win_probability = max(0.30, win_probability - 0.10)
-        
+
         confidence = 0.60  # Lower confidence for fallback
         should_execute = win_probability >= self.min_win_probability
-        
+
         return TradePrediction(
             win_probability=win_probability,
             should_execute=should_execute,
@@ -362,7 +362,7 @@ class AITradeQualityFilter:
             features=features,
             timestamp=current_time
         )
-    
+
     def add_trade_outcome(
         self,
         features: TradeFeatures,
@@ -371,26 +371,26 @@ class AITradeQualityFilter:
     ):
         """
         Add trade outcome to training data
-        
+
         Args:
             features: Trade features
             won: Whether trade was profitable
             pnl: Optional profit/loss amount
         """
         self.training_data.append((features, won))
-        
+
         logger.debug(f"Trade outcome added: {'WIN' if won else 'LOSS'} (total samples: {len(self.training_data)})")
-        
+
         # Auto-retrain if we have enough new samples
         if len(self.training_data) >= self.min_training_samples:
             if len(self.training_data) % 50 == 0:  # Retrain every 50 samples
                 logger.info(f"Auto-retraining with {len(self.training_data)} samples")
                 self.train()
-    
+
     def train(self, test_size: float = 0.2, cv_folds: int = 5):
         """
         Train ML model on historical trade outcomes
-        
+
         Args:
             test_size: Fraction of data to use for testing
             cv_folds: Number of cross-validation folds
@@ -398,34 +398,34 @@ class AITradeQualityFilter:
         if not HAS_ML:
             logger.warning("ML libraries not available, cannot train model")
             return
-        
+
         if len(self.training_data) < self.min_training_samples:
             logger.warning(
                 f"Insufficient training samples: {len(self.training_data)} < {self.min_training_samples}"
             )
             return
-        
+
         logger.info(f"Training AI Trade Quality Filter with {len(self.training_data)} samples")
-        
+
         # Prepare data
         X = np.array([f.to_array() for f, _ in self.training_data])
         y = np.array([1 if won else 0 for _, won in self.training_data])
-        
+
         # Check class balance
         win_count = np.sum(y)
         loss_count = len(y) - win_count
         logger.info(f"Class distribution: {win_count} wins, {loss_count} losses")
-        
+
         # Split data
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=test_size, random_state=42, stratify=y
         )
-        
+
         # Scale features
         self.scaler = StandardScaler()
         X_train_scaled = self.scaler.fit_transform(X_train)
         X_test_scaled = self.scaler.transform(X_test)
-        
+
         # Train model
         if HAS_XGBOOST:
             logger.info("Training XGBoost classifier")
@@ -445,60 +445,60 @@ class AITradeQualityFilter:
                 learning_rate=0.1,
                 random_state=42
             )
-        
+
         self.model.fit(X_train_scaled, y_train)
-        
+
         # Evaluate
         y_pred = self.model.predict(X_test_scaled)
         y_pred_proba = self.model.predict_proba(X_test_scaled)[:, 1]
-        
+
         accuracy = accuracy_score(y_test, y_pred)
         precision = precision_score(y_test, y_pred, zero_division=0)
         recall = recall_score(y_test, y_pred, zero_division=0)
         f1 = f1_score(y_test, y_pred, zero_division=0)
-        
+
         try:
             auc = roc_auc_score(y_test, y_pred_proba)
         except Exception:
             auc = 0.0
-        
+
         self.model_accuracy = accuracy
         self.is_trained = True
-        
+
         logger.info(
             f"Model trained successfully: Accuracy={accuracy:.2%}, "
             f"Precision={precision:.2%}, Recall={recall:.2%}, F1={f1:.2%}, AUC={auc:.2%}"
         )
-        
+
         # Cross-validation
         cv_scores = cross_val_score(self.model, X_train_scaled, y_train, cv=cv_folds, scoring='accuracy')
         logger.info(f"Cross-validation accuracy: {cv_scores.mean():.2%} (+/- {cv_scores.std():.2%})")
-        
+
         # Feature importance (if available)
         if hasattr(self.model, 'feature_importances_'):
             feature_names = TradeFeatures.feature_names()
             importances = self.model.feature_importances_
-            
+
             # Sort by importance
             indices = np.argsort(importances)[::-1]
-            
+
             logger.info("Top 10 most important features:")
             for i in range(min(10, len(indices))):
                 idx = indices[i]
                 logger.info(f"  {i+1}. {feature_names[idx]}: {importances[idx]:.4f}")
-        
+
         # Save model
         self.save_model()
-    
+
     def save_model(self):
         """Save trained model to disk"""
         if not self.is_trained or not HAS_ML:
             logger.warning("No trained model to save")
             return
-        
+
         # Create directory if needed
         self.model_path.parent.mkdir(parents=True, exist_ok=True)
-        
+
         # Save model and scaler
         model_data = {
             'model': self.model,
@@ -507,37 +507,37 @@ class AITradeQualityFilter:
             'training_samples': len(self.training_data),
             'timestamp': datetime.now()
         }
-        
+
         joblib.dump(model_data, self.model_path)
         logger.info(f"Model saved to {self.model_path}")
-    
+
     def load_model(self):
         """Load trained model from disk"""
         if not HAS_ML:
             logger.warning("ML libraries not available, cannot load model")
             return
-        
+
         if not self.model_path.exists():
             logger.warning(f"Model file not found: {self.model_path}")
             return
-        
+
         try:
             model_data = joblib.load(self.model_path)
-            
+
             self.model = model_data['model']
             self.scaler = model_data['scaler']
             self.model_accuracy = model_data.get('accuracy', 0.0)
             self.is_trained = True
-            
+
             logger.info(
                 f"Model loaded from {self.model_path} "
                 f"(accuracy: {self.model_accuracy:.2%}, "
                 f"samples: {model_data.get('training_samples', 'unknown')})"
             )
-            
+
         except Exception as e:
             logger.error(f"Failed to load model: {e}")
-    
+
     def get_stats(self) -> Dict:
         """Get filter statistics"""
         return {

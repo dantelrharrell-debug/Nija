@@ -11,14 +11,14 @@ This is an IMMEDIATE, HARD STOP that:
     - Kills all background loops
     - Kills all webhook processing
     - Kills all timers
-    
+
 Must work:
     - Mid-trade
     - From UI
     - From CLI
     - From ENV variable
     - From file system
-    
+
 All activations are logged with timestamp and reason.
 
 Author: NIJA Trading Systems
@@ -41,14 +41,14 @@ logger = logging.getLogger("nija.kill_switch")
 class KillSwitch:
     """
     Global Kill-Switch - Immediate halt of all trading operations.
-    
+
     This is the NUCLEAR OPTION for stopping trading.
     When activated, NOTHING continues.
     """
-    
+
     # File-based kill switch (checked on every critical operation)
     KILL_SWITCH_FILE = "EMERGENCY_STOP"
-    
+
     # State file to persist kill switch activations
     KILL_SWITCH_STATE_FILE = ".nija_kill_switch_state.json"
 
@@ -59,33 +59,33 @@ class KillSwitch:
         "NIJA_GLOBAL_KILL_SWITCH_REDIS_KEY",
         "nija:global:kill_switch:v1",
     )
-    
+
     def __init__(self, base_path: Optional[str] = None):
         """
         Initialize kill switch.
-        
+
         Args:
             base_path: Base directory for kill switch files (default: project root)
         """
         self._lock = threading.Lock()
-        
+
         # Determine base path
         if base_path is None:
             # Default to project root (parent of bot directory)
             base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self._base_path = base_path
-        
+
         # File paths
         self._kill_file = os.path.join(self._base_path, self.KILL_SWITCH_FILE)
         self._state_file = os.path.join(self._base_path, self.KILL_SWITCH_STATE_FILE)
-        
+
         # In-memory state
         self._is_active = False
         self._activation_history = []
-        
+
         # Load persisted state
         self._load_state()
-        
+
         # Check for file-based activation
         self._check_file_activation()
 
@@ -98,9 +98,9 @@ class KillSwitch:
         # documented environment stop as an authoritative, fail-closed input
         # and materialize the normal kill file/state in the new instance.
         self._check_env_activation()
-        
+
         logger.info(f"🔴 Kill Switch initialized (Active: {self._is_active})")
-        
+
     def _load_state(self):
         """Load persisted kill switch state"""
         try:
@@ -126,7 +126,7 @@ class KillSwitch:
                         self._is_active = False
         except Exception as e:
             logger.error(f"❌ Error loading kill switch state: {e}")
-            
+
     def _persist_state(self):
         """Persist kill switch state to disk"""
         try:
@@ -135,12 +135,12 @@ class KillSwitch:
                 'history': self._activation_history,
                 'last_updated': datetime.now(timezone.utc).isoformat()
             }
-            
+
             temp_file = f"{self._state_file}.tmp"
             with open(temp_file, 'w') as f:
                 json.dump(data, f, indent=2)
             os.replace(temp_file, self._state_file)
-            
+
         except Exception as e:
             logger.error(f"❌ Error persisting kill switch state: {e}")
 
@@ -363,7 +363,7 @@ return ARGV[1]
             )
             return False
 
-            
+
     def _check_file_activation(self):
         """Check if kill switch file exists"""
         if os.path.exists(self._kill_file):
@@ -382,7 +382,7 @@ return ARGV[1]
                     "Deployment-level NIJA_KILL_SWITCH asserted",
                 ).strip() or "Deployment-level NIJA_KILL_SWITCH asserted"
                 self._activate_internal(reason, "ENV")
-                
+
     def _create_kill_file(self, reason: str):
         """Create kill switch file on disk"""
         try:
@@ -409,7 +409,7 @@ To resume trading:
             logger.info(f"📝 Created kill switch file: {self._kill_file}")
         except Exception as e:
             logger.error(f"❌ Error creating kill switch file: {e}")
-            
+
     def _remove_kill_file(self):
         """Remove kill switch file from disk"""
         try:
@@ -418,7 +418,7 @@ To resume trading:
                 logger.info(f"🗑️  Removed kill switch file: {self._kill_file}")
         except Exception as e:
             logger.error(f"❌ Error removing kill switch file: {e}")
-            
+
     def _activate_internal(self, reason: str, source: str):
         """Internal activation logic"""
         activation_record = {
@@ -426,10 +426,10 @@ To resume trading:
             'source': source,
             'timestamp': datetime.now(timezone.utc).isoformat()
         }
-        
+
         self._is_active = True
         self._activation_history.append(activation_record)
-        
+
         # Persist state
         self._persist_state()
 
@@ -437,10 +437,10 @@ To resume trading:
         # instances inherit it. Local activation remains immediate even if the
         # shared write is temporarily unavailable.
         self._persist_durable_stop(activation_record)
-        
+
         # Create file marker
         self._create_kill_file(reason)
-        
+
         # Log prominently
         logger.critical("=" * 80)
         logger.critical("🚨 KILL SWITCH ACTIVATED 🚨")
@@ -451,11 +451,11 @@ To resume trading:
         logger.critical("=" * 80)
         logger.critical("ALL TRADING OPERATIONS HALTED")
         logger.critical("=" * 80)
-        
+
     def activate(self, reason: str, source: str = "MANUAL"):
         """
         Activate the kill switch - IMMEDIATE HALT.
-        
+
         Args:
             reason: Human-readable reason for activation
             source: Source of activation (MANUAL, UI, CLI, ENV, FILE_SYSTEM, AUTO)
@@ -464,9 +464,9 @@ To resume trading:
             if self._is_active:
                 logger.warning(f"⚠️  Kill switch already active, reason: {reason}")
                 return
-                
+
             self._activate_internal(reason, source)
-            
+
             # Also transition state machine to EMERGENCY_STOP
             try:
                 try:
@@ -481,16 +481,16 @@ To resume trading:
             except Exception as e:
                 logger.error(f"❌ Error transitioning state machine: {e}")
                 # Continue anyway - kill switch is still active
-                
+
     def deactivate(self, reason: str = "Manual deactivation"):
         """
         Deactivate the kill switch.
-        
+
         CAUTION: This should only be done after:
         1. Understanding why it was activated
         2. Resolving the underlying issue
         3. Verifying system integrity
-        
+
         Args:
             reason: Reason for deactivation
         """
@@ -508,21 +508,21 @@ To resume trading:
                     reason,
                 )
                 return False
-                
+
             deactivation_record = {
                 'reason': reason,
                 'timestamp': datetime.now(timezone.utc).isoformat()
             }
             self._activation_history.append(deactivation_record)
-            
+
             self._is_active = False
-            
+
             # Remove file marker
             self._remove_kill_file()
-            
+
             # Persist state
             self._persist_state()
-            
+
             logger.warning("=" * 80)
             logger.warning("🟢 KILL SWITCH DEACTIVATED 🟢")
             logger.warning("=" * 80)
@@ -531,7 +531,7 @@ To resume trading:
             logger.warning("=" * 80)
             logger.warning("⚠️  System can resume trading, but manual verification recommended")
             logger.warning("=" * 80)
-            
+
             # Also transition state machine back to OFF to prevent inconsistent state
             try:
                 try:
@@ -540,7 +540,7 @@ To resume trading:
                     from trading_state_machine import get_state_machine, TradingState  # type: ignore[import]
                 state_machine = get_state_machine()
                 current_state = state_machine.get_current_state()
-                
+
                 # Only transition if currently in EMERGENCY_STOP
                 if current_state == TradingState.EMERGENCY_STOP:
                     state_machine.transition_to(
@@ -557,21 +557,21 @@ To resume trading:
     def is_active(self) -> bool:
         """
         Check if kill switch is active.
-        
+
         CRITICAL: This should be checked before EVERY trading operation.
         """
         with self._lock:
             # Always check file system as well (might be manually created)
             self._check_file_activation()
             return self._is_active
-            
+
     def assert_not_active(self, operation: str = "operation"):
         """
         Assert that kill switch is not active.
-        
+
         Raises RuntimeError if active.
         Use this to guard critical operations.
-        
+
         Args:
             operation: Description of operation being guarded
         """
@@ -579,7 +579,7 @@ To resume trading:
             error_msg = f"Cannot perform {operation}: KILL SWITCH IS ACTIVE"
             logger.error(f"🚨 {error_msg}")
             raise RuntimeError(error_msg)
-            
+
     def get_status(self) -> Dict[str, Any]:
         """Get current kill switch status"""
         with self._lock:
@@ -589,7 +589,7 @@ To resume trading:
                 'kill_file_path': self._kill_file,
                 'recent_history': self._activation_history[-5:] if self._activation_history else []
             }
-            
+
     def get_activation_count(self) -> int:
         """Get total number of times kill switch has been activated"""
         with self._lock:
@@ -603,14 +603,14 @@ To resume trading:
 class KillSwitchAutoTrigger:
     """
     Automatic kill switch triggers based on risk thresholds.
-    
+
     Monitors:
     - Max daily loss %
     - Consecutive losing trades
     - API instability (consecutive errors)
     - Unexpected balance delta
     """
-    
+
     # Hard limits — these are the authoritative values for the system
     HARD_DAILY_LOSS_PCT: float = 3.0        # 3% daily loss → kill switch
     HARD_WEEKLY_HALF_PCT: float = 8.0       # 8% weekly loss → cut risk in half
@@ -626,7 +626,7 @@ class KillSwitchAutoTrigger:
     ):
         """
         Initialize auto-trigger system.
-        
+
         Args:
             max_daily_loss_pct: Max % loss before kill switch (default 3%)
             max_consecutive_losses: Max consecutive losses (default 5)
@@ -641,7 +641,7 @@ class KillSwitchAutoTrigger:
         self.max_consecutive_api_errors = max_consecutive_api_errors
         self.max_balance_delta_pct = max_balance_delta_pct
         self.enable_auto_trigger = enable_auto_trigger
-        
+
         # Track metrics
         self._daily_starting_balance: Optional[float] = None
         self._daily_start_time: Optional[datetime] = None
@@ -651,9 +651,9 @@ class KillSwitchAutoTrigger:
         self._consecutive_losses = 0
         self._consecutive_api_errors = 0
         self._last_known_balance: Optional[float] = None
-        
+
         self._lock = threading.Lock()
-        
+
         logger.info("=" * 70)
         logger.info("🛡️  HARD RISK LIMITS — KILL SWITCH AUTO-TRIGGER")
         logger.info("=" * 70)
@@ -663,12 +663,12 @@ class KillSwitchAutoTrigger:
         logger.info(f"   📉 Consecutive Losses : {self.max_consecutive_losses} in a row → STOP TRADING")
         logger.info(f"   ✅ Auto-trigger       : {'ENABLED' if self.enable_auto_trigger else 'DISABLED'}")
         logger.info("=" * 70)
-    
+
     def _should_reset_daily_metrics(self) -> bool:
         """Check if daily metrics should reset"""
         if self._daily_start_time is None:
             return True
-        
+
         # Reset if new day
         now = datetime.now(timezone.utc)
         return now.date() > self._daily_start_time.date()
@@ -760,10 +760,10 @@ class KillSwitchAutoTrigger:
     def check_daily_loss(self, current_balance: float) -> Optional[str]:
         """
         Check if daily loss exceeds threshold.
-        
+
         Args:
             current_balance: Current account balance
-        
+
         Returns:
             Optional[str]: Trigger reason if threshold exceeded
         """
@@ -774,14 +774,14 @@ class KillSwitchAutoTrigger:
                 self._daily_start_time = datetime.now(timezone.utc)
                 logger.debug(f"📊 Daily metrics reset: starting balance ${current_balance:.2f}")
                 return None
-            
+
             # Calculate daily P&L
             if self._daily_starting_balance is None:
                 return None
-            
+
             daily_pnl = current_balance - self._daily_starting_balance
             daily_pnl_pct = (daily_pnl / self._daily_starting_balance) * 100
-            
+
             # Check if loss exceeds threshold
             if daily_pnl_pct <= -self.max_daily_loss_pct:
                 reason = (
@@ -798,14 +798,14 @@ class KillSwitchAutoTrigger:
                 f"lost ${abs(daily_pnl):.2f} of ${self._daily_starting_balance:.2f})"
             )
             return None
-    
+
     def record_trade_result(self, is_winner: bool) -> Optional[str]:
         """
         Record trade result and check consecutive losses.
-        
+
         Args:
             is_winner: True if trade was profitable, False if loss
-        
+
         Returns:
             Optional[str]: Trigger reason if threshold exceeded
         """
@@ -813,15 +813,15 @@ class KillSwitchAutoTrigger:
             if is_winner:
                 self._consecutive_losses = 0
                 return None
-            
+
             # Increment consecutive losses
             self._consecutive_losses += 1
-            
+
             logger.warning(
                 f"📉 Consecutive losses: {self._consecutive_losses} "
                 f"(max: {self.max_consecutive_losses})"
             )
-            
+
             # Check threshold
             if self._consecutive_losses >= self.max_consecutive_losses:
                 reason = (
@@ -831,24 +831,24 @@ class KillSwitchAutoTrigger:
                 )
                 logger.critical(f"🚨 {reason}")
                 return reason
-            
+
             return None
-    
+
     def record_api_error(self) -> Optional[str]:
         """
         Record API error and check threshold.
-        
+
         Returns:
             Optional[str]: Trigger reason if threshold exceeded
         """
         with self._lock:
             self._consecutive_api_errors += 1
-            
+
             logger.warning(
                 f"⚠️ Consecutive API errors: {self._consecutive_api_errors} "
                 f"(max: {self.max_consecutive_api_errors})"
             )
-            
+
             # Check threshold
             if self._consecutive_api_errors >= self.max_consecutive_api_errors:
                 reason = (
@@ -858,23 +858,23 @@ class KillSwitchAutoTrigger:
                 )
                 logger.critical(f"🚨 {reason}")
                 return reason
-            
+
             return None
-    
+
     def record_api_success(self):
         """Record successful API call (resets error counter)"""
         with self._lock:
             if self._consecutive_api_errors > 0:
                 logger.debug(f"✅ API success - resetting error counter from {self._consecutive_api_errors}")
                 self._consecutive_api_errors = 0
-    
+
     def check_balance_delta(self, current_balance: float) -> Optional[str]:
         """
         Check for unexpected balance changes.
-        
+
         Args:
             current_balance: Current account balance
-        
+
         Returns:
             Optional[str]: Trigger reason if unexpected delta detected
         """
@@ -883,11 +883,11 @@ class KillSwitchAutoTrigger:
             if self._last_known_balance is None:
                 self._last_known_balance = current_balance
                 return None
-            
+
             # Calculate change
             delta = current_balance - self._last_known_balance
             delta_pct = (delta / self._last_known_balance) * 100 if self._last_known_balance > 0 else 0
-            
+
             # Check for large unexpected change (both directions)
             if abs(delta_pct) > self.max_balance_delta_pct:
                 reason = (
@@ -897,11 +897,11 @@ class KillSwitchAutoTrigger:
                 )
                 logger.critical(f"🚨 {reason}")
                 return reason
-            
+
             # Update last known balance
             self._last_known_balance = current_balance
             return None
-    
+
     def check_all_triggers(
         self,
         current_balance: float,
@@ -909,17 +909,17 @@ class KillSwitchAutoTrigger:
     ) -> Optional[str]:
         """
         Check all auto-trigger conditions.
-        
+
         Args:
             current_balance: Current account balance
             last_trade_result: True if last trade won, False if lost, None to skip
-        
+
         Returns:
             Optional[str]: First trigger reason found, or None
         """
         if not self.enable_auto_trigger:
             return None
-        
+
         # Check daily loss (3% kill switch)
         reason = self.check_daily_loss(current_balance)
         if reason:
@@ -929,20 +929,20 @@ class KillSwitchAutoTrigger:
         reason = self.check_weekly_drawdown(current_balance)
         if reason:
             return reason
-        
+
         # Check balance delta
         reason = self.check_balance_delta(current_balance)
         if reason:
             return reason
-        
+
         # Check consecutive losses
         if last_trade_result is not None:
             reason = self.record_trade_result(last_trade_result)
             if reason:
                 return reason
-        
+
         return None
-    
+
     def auto_trigger_if_needed(
         self,
         current_balance: float,
@@ -950,23 +950,23 @@ class KillSwitchAutoTrigger:
     ) -> bool:
         """
         Check conditions and auto-trigger kill switch if needed.
-        
+
         Args:
             current_balance: Current account balance
             last_trade_result: True if last trade won, False if lost, None to skip
-        
+
         Returns:
             bool: True if kill switch was triggered
         """
         reason = self.check_all_triggers(current_balance, last_trade_result)
-        
+
         if reason:
             kill_switch = get_kill_switch()
             kill_switch.activate(reason, "AUTO_TRIGGER")
             return True
-        
+
         return False
-    
+
     def reset_metrics(self):
         """Reset all tracking metrics"""
         with self._lock:
@@ -992,7 +992,7 @@ def get_auto_trigger(
 ) -> KillSwitchAutoTrigger:
     """Get or create the global auto-trigger instance"""
     global _auto_trigger
-    
+
     with _instance_lock:
         if _auto_trigger is None:
             _auto_trigger = KillSwitchAutoTrigger(
@@ -1001,7 +1001,7 @@ def get_auto_trigger(
                 enable_auto_trigger=enable_auto_trigger
             )
         return _auto_trigger
-            
+
 
 # Global singleton instance
 _kill_switch: Optional[KillSwitch] = None
@@ -1011,12 +1011,12 @@ _instance_lock = threading.Lock()
 def get_kill_switch() -> KillSwitch:
     """Get the global kill switch instance (singleton)"""
     global _kill_switch
-    
+
     if _kill_switch is None:
         with _instance_lock:
             if _kill_switch is None:
                 _kill_switch = KillSwitch()
-                
+
     return _kill_switch
 
 
@@ -1024,7 +1024,7 @@ def check_kill_switch():
     """
     Convenience function to check kill switch.
     Raises RuntimeError if active.
-    
+
     Usage:
         check_kill_switch()  # Raises if active
         execute_trade()
@@ -1035,7 +1035,7 @@ def check_kill_switch():
 def require_kill_switch_inactive(func):
     """
     Decorator to ensure kill switch is not active.
-    
+
     Usage:
         @require_kill_switch_inactive
         def place_order():
@@ -1050,36 +1050,36 @@ def require_kill_switch_inactive(func):
 # Example usage and testing
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    
+
     # Test kill switch
     ks = get_kill_switch()
-    
+
     print("\n=== Kill Switch Test ===")
     print(f"Initial state - Active: {ks.is_active()}")
-    
+
     # Test activation
     print("\n--- Testing activation ---")
     ks.activate("Test activation", "TEST")
     print(f"After activation - Active: {ks.is_active()}")
-    
+
     # Test assertion
     print("\n--- Testing assertion ---")
     try:
         ks.assert_not_active("test operation")
     except RuntimeError as e:
         print(f"Caught expected error: {e}")
-        
+
     # Test status
     print("\n--- Kill switch status ---")
     status = ks.get_status()
     for key, value in status.items():
         print(f"  {key}: {value}")
-        
+
     # Test deactivation
     print("\n--- Testing deactivation ---")
     ks.deactivate("Test complete")
     print(f"After deactivation - Active: {ks.is_active()}")
-    
+
     # Now operation should work
     print("\n--- Testing operation after deactivation ---")
     try:

@@ -1,17 +1,17 @@
 # Tier Floor Enforcement Implementation Summary
 
-**Date**: January 30, 2026  
-**Issue**: Respect the tier floor of 22% for INVESTOR tier  
+**Date**: January 30, 2026
+**Issue**: Respect the tier floor of 22% for INVESTOR tier
 **Status**: ✅ COMPLETE
 
-> **CRITICAL SAFETY GUARANTEE**  
+> **CRITICAL SAFETY GUARANTEE**
 > **Tier-based capital protection is enforced in all environments and cannot be bypassed.**
 
 ## Problem Statement
 
 LOW_CAPITAL mode and fee-aware adjustments could reduce position sizes below the tier-defined MAX_POSITION_PCT. For the INVESTOR tier ($250-999), the maximum position size should be 22%, and this should act as a FLOOR that adjustments cannot reduce below.
 
-**Core Issue**: 
+**Core Issue**:
 ```python
 # INCORRECT BEHAVIOR:
 # INVESTOR tier has 22% max, but LOW_CAPITAL or quality multipliers
@@ -123,7 +123,7 @@ This implementation ensures:
    - INVESTOR ($400): 22% floor enforced
    - INCOME ($2000): 15% floor enforced
 
-**Code Review**: ✅ No issues found  
+**Code Review**: ✅ No issues found
 **Security Scan (CodeQL)**: ✅ No vulnerabilities detected
 
 ## Files Changed
@@ -260,8 +260,8 @@ Returns JSON with complete tier floor data:
 
 ---
 
-**Implemented by**: GitHub Copilot  
-**Dates**: 
+**Implemented by**: GitHub Copilot
+**Dates**:
 - January 30, 2026: Tier floor enforcement
 - January 31, 2026: Startup logging, metrics emission, assertions, dashboard API
 **PR**: copilot/respect-tier-floor-22-percent

@@ -22,12 +22,12 @@ async def verify_iap_purchase(request: Request, authorization: Optional[str] = H
         transaction_id = data.get('transactionId')
         receipt = data.get('receipt')
         platform = data.get('platform')
-        
+
         if not all([product_id, transaction_id, receipt, platform]):
             raise HTTPException(status_code=400, detail="Missing required fields")
-        
+
         logger.info(f"Verifying {platform} purchase: {product_id}")
-        
+
         # TODO: Implement actual receipt verification
         # For now, return success for testing
         return {
@@ -57,7 +57,7 @@ async def schedule_downgrade(request: Request, authorization: Optional[str] = He
     """Schedule a subscription downgrade"""
     data = await request.json()
     new_tier = data.get('tier')
-    
+
     return {
         "success": True,
         "message": f"Downgrade to {new_tier} scheduled"

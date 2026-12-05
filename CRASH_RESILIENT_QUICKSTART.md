@@ -1,7 +1,7 @@
 # Crash-Resilient Infrastructure - Quick Start Guide
 
-**Status:** ✅ READY FOR USE  
-**Version:** 1.0  
+**Status:** ✅ READY FOR USE
+**Version:** 1.0
 **Date:** February 16, 2026
 
 ---
@@ -98,18 +98,18 @@ config = {
 config = {
     # Master switch
     'enabled': True,
-    
+
     # Crash validation
     'crash_validation_interval_hours': 24,
-    
+
     # Market regime
     'trending_adx_min': 25,
     'ranging_adx_max': 20,
-    
+
     # Sector caps
     'sector_soft_limit_pct': 15,
     'sector_hard_limit_pct': 20,
-    
+
     # Liquidity
     'min_liquidity_score': 0.3,
     'liquidity_throttle_threshold': 0.6,
@@ -228,7 +228,7 @@ if trader.should_run_crash_validation():
         portfolio_state=current_portfolio,
         stress_level='moderate'  # mild, moderate, severe
     )
-    
+
     if not passed:
         print(f"⚠️ Failed crash simulation")
         print(f"Max drawdown: {results['max_drawdown']}%")
@@ -244,7 +244,7 @@ if trader.should_run_crash_validation():
 - Entry score: **3/5** minimum
 - RSI ranges: Wider for momentum
 
-### RANGING  
+### RANGING
 - ADX < 20
 - Position size: **0.8x** (conservative)
 - Entry score: **4/5** minimum
@@ -427,8 +427,8 @@ See `bot/apex_crash_resilient_integration.py` for complete example.
 
 ---
 
-**Status:** ✅ READY FOR PRODUCTION  
-**Support:** See documentation for details  
+**Status:** ✅ READY FOR PRODUCTION
+**Support:** See documentation for details
 **Version:** 1.0 - February 16, 2026
 
 *"Crash-resilient infrastructure for institutional-grade trading."* 🏛️

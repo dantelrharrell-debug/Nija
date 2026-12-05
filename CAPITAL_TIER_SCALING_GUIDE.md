@@ -445,7 +445,7 @@ logging.getLogger('nija.entry_validator').setLevel(logging.DEBUG)
 The NIJA Capital Tier Scaling System provides:
 
 ✅ **Clear Capital Hierarchy** - Defined tiers from $50 to $250k+
-✅ **Exposure Compression** - Concentrated → Diversified as capital grows  
+✅ **Exposure Compression** - Concentrated → Diversified as capital grows
 ✅ **Deterministic Validation** - Explicit rejection codes (no more "unknown")
 ✅ **Position Limits** - Hard caps prevent over-diversification
 ✅ **Profitability Focus** - Minimum sizes ensure fee viability

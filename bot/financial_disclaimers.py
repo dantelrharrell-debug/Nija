@@ -134,7 +134,7 @@ def display_risk_warning():
 def get_user_acknowledgment_text() -> str:
     """
     Get text for user to acknowledge before enabling live trading.
-    
+
     Returns:
         str: Acknowledgment text that user must confirm
     """

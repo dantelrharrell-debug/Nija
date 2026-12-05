@@ -78,7 +78,7 @@ function updateSafetyUI(status) {
     const emergencyBtn = document.getElementById('emergency-stop-btn');
     if (emergencyBtn) {
         emergencyBtn.disabled = status.emergency_stop_active;
-        emergencyBtn.textContent = status.emergency_stop_active ? 
+        emergencyBtn.textContent = status.emergency_stop_active ?
             '🚨 EMERGENCY STOP ACTIVE' : '🚨 EMERGENCY STOP';
     }
 
@@ -172,7 +172,7 @@ function disableAllTradeButtons() {
         button.disabled = true;
         button.setAttribute('data-app-store-disabled', 'true');
         button.title = 'Trade execution disabled in App Store review mode';
-        
+
         // Add visual indicator
         if (!button.classList.contains('app-store-disabled')) {
             button.classList.add('app-store-disabled');
@@ -188,7 +188,7 @@ function disableAllTradeButtons() {
  */
 function enableTradeButtonsIfAllowed(tradingAllowed) {
     const tradeButtons = document.querySelectorAll('[data-app-store-disabled="true"]');
-    
+
     tradeButtons.forEach(button => {
         if (tradingAllowed) {
             button.disabled = false;
@@ -208,7 +208,7 @@ function enableTradeButtonsIfAllowed(tradingAllowed) {
  */
 function showAppStoreModeBanner() {
     let banner = document.getElementById('app-store-mode-banner');
-    
+
     if (!banner) {
         // Create banner if it doesn't exist
         banner = document.createElement('div');
@@ -224,12 +224,12 @@ function showAppStoreModeBanner() {
                 </div>
             </div>
         `;
-        
+
         // Insert at top of body or main content area
         const mainContent = document.querySelector('main') || document.body;
         mainContent.insertBefore(banner, mainContent.firstChild);
     }
-    
+
     banner.classList.remove('hidden');
 }
 
@@ -251,7 +251,7 @@ function updateSafetyUIError() {
     if (statusText) {
         statusText.textContent = 'Status Error - Check Connection';
     }
-    
+
     const statusDot = document.getElementById('status-indicator-dot');
     if (statusDot) {
         statusDot.className = 'status-indicator-dot red';
@@ -316,13 +316,13 @@ async function confirmEmergencyStop() {
 
         if (response.ok && data.success) {
             console.log('✅ Emergency stop activated');
-            
+
             // Close modal
             closeEmergencyModal();
-            
+
             // Show success message
             alert('Emergency Stop Activated!\n\nAll trading has been halted. The system will need to be restarted to resume trading.');
-            
+
             // Refresh safety status
             await loadSafetyStatus();
         } else {
@@ -364,7 +364,7 @@ function showRiskAcknowledgment() {
     // Enable/disable acknowledge button based on checkbox
     const checkbox = document.getElementById('risk-acknowledgment-checkbox');
     const acknowledgeBtn = document.getElementById('acknowledge-risk-btn');
-    
+
     if (checkbox && acknowledgeBtn) {
         checkbox.checked = false;
         acknowledgeBtn.disabled = true;
@@ -390,7 +390,7 @@ function closeRiskModal() {
  */
 async function acknowledgeRisk() {
     const checkbox = document.getElementById('risk-acknowledgment-checkbox');
-    
+
     if (!checkbox || !checkbox.checked) {
         alert('Please check the acknowledgment checkbox to proceed.');
         return;
@@ -412,20 +412,20 @@ async function acknowledgeRisk() {
 
         if (response.ok && data.success) {
             console.log('✅ Risk acknowledged');
-            
+
             // Store timestamp
             riskAcknowledgmentTimestamp = new Date().toISOString();
             localStorage.setItem('nija_risk_acknowledged', riskAcknowledgmentTimestamp);
-            
+
             // Update UI
             const timestampEl = document.getElementById('acknowledgment-timestamp');
             if (timestampEl) {
                 timestampEl.textContent = `Acknowledged on ${new Date().toLocaleString()}`;
             }
-            
+
             // Show next steps
             alert(`Risk Acknowledgment Recorded!\n\n${data.next_steps || 'You can now proceed with configuration.'}`);
-            
+
             // Close modal
             closeRiskModal();
         } else {

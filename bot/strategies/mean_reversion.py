@@ -127,4 +127,3 @@ class MeanReversionStrategy(BaseStrategy):
             "take_profit_multiplier": self.take_profit_multiplier,
             "trailing_stop_distance": self.trailing_stop_distance,
         }
-

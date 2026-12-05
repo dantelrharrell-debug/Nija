@@ -38,32 +38,32 @@ class ValidationCategory(Enum):
 @dataclass
 class ValidationResult:
     """Result of a validation check"""
-    
+
     # Core fields
     level: ValidationLevel
     category: ValidationCategory
     validator_name: str
     message: str
     timestamp: datetime = field(default_factory=datetime.utcnow)
-    
+
     # Optional context
     symbol: Optional[str] = None
     account_id: Optional[str] = None
     broker: Optional[str] = None
     order_id: Optional[str] = None
-    
+
     # Detailed info
     details: Dict[str, Any] = field(default_factory=dict)
     metrics: Dict[str, float] = field(default_factory=dict)
-    
+
     # Recommendations
     recommended_action: Optional[str] = None
     can_proceed: bool = True
-    
+
     def is_blocking(self) -> bool:
         """Check if this validation result should block trading"""
         return self.level in [ValidationLevel.ERROR, ValidationLevel.CRITICAL]
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for logging/API"""
         return {
@@ -82,7 +82,7 @@ class ValidationResult:
             'can_proceed': self.can_proceed,
             'is_blocking': self.is_blocking()
         }
-    
+
     def __str__(self) -> str:
         """String representation for logging"""
         parts = [
@@ -91,45 +91,45 @@ class ValidationResult:
             f"{self.validator_name}:",
             self.message
         ]
-        
+
         if self.symbol:
             parts.insert(3, f"[{self.symbol}]")
-        
+
         if self.broker:
             parts.insert(3, f"[{self.broker}]")
-            
+
         return " ".join(parts)
 
 
 @dataclass
 class ValidationContext:
     """Context information for validation"""
-    
+
     # Trade information
     symbol: str
     side: str
     size: float
     price: Optional[float] = None
-    
+
     # Account information
     account_id: str = "default"
     broker: str = "unknown"
-    
+
     # Risk information
     account_balance: Optional[float] = None
     open_positions: Optional[int] = None
     daily_pnl: Optional[float] = None
-    
+
     # Order information
     order_id: Optional[str] = None
     order_type: str = "market"
-    
+
     # Timing
     timestamp: datetime = field(default_factory=datetime.utcnow)
-    
+
     # Additional context
     metadata: Dict[str, Any] = field(default_factory=dict)
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary"""
         return {
@@ -152,32 +152,32 @@ class ValidationContext:
 @dataclass
 class ValidationMetrics:
     """Aggregated validation metrics"""
-    
+
     # Counters
     total_validations: int = 0
     passed: int = 0
     warnings: int = 0
     errors: int = 0
     critical: int = 0
-    
+
     # By category
     by_category: Dict[str, int] = field(default_factory=dict)
-    
+
     # Timing
     avg_validation_time_ms: float = 0.0
     max_validation_time_ms: float = 0.0
-    
+
     # Recent failures
     recent_failures: List[str] = field(default_factory=list)
-    
+
     # Uptime
     start_time: datetime = field(default_factory=datetime.utcnow)
     last_validation_time: Optional[datetime] = None
-    
+
     def record_validation(self, result: ValidationResult, duration_ms: float):
         """Record a validation result"""
         self.total_validations += 1
-        
+
         if result.level == ValidationLevel.PASS:
             self.passed += 1
         elif result.level == ValidationLevel.WARNING:
@@ -188,35 +188,35 @@ class ValidationMetrics:
         elif result.level == ValidationLevel.CRITICAL:
             self.critical += 1
             self.recent_failures.append(str(result))
-        
+
         # Update category counter
         category_key = result.category.value
         self.by_category[category_key] = self.by_category.get(category_key, 0) + 1
-        
+
         # Update timing
         self.avg_validation_time_ms = (
-            (self.avg_validation_time_ms * (self.total_validations - 1) + duration_ms) 
+            (self.avg_validation_time_ms * (self.total_validations - 1) + duration_ms)
             / self.total_validations
         )
         self.max_validation_time_ms = max(self.max_validation_time_ms, duration_ms)
         self.last_validation_time = datetime.utcnow()
-        
+
         # Keep only last 10 failures
         if len(self.recent_failures) > 10:
             self.recent_failures = self.recent_failures[-10:]
-    
+
     def get_pass_rate(self) -> float:
         """Calculate validation pass rate"""
         if self.total_validations == 0:
             return 0.0
         return (self.passed / self.total_validations) * 100
-    
+
     def get_error_rate(self) -> float:
         """Calculate error rate"""
         if self.total_validations == 0:
             return 0.0
         return ((self.errors + self.critical) / self.total_validations) * 100
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary"""
         return {

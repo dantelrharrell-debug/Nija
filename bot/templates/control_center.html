@@ -327,11 +327,11 @@
             .grid {
                 grid-template-columns: 1fr;
             }
-            
+
             .actions {
                 flex-direction: column;
             }
-            
+
             .btn {
                 width: 100%;
                 justify-content: center;
@@ -425,8 +425,8 @@
         // Format currency
         function formatCurrency(value) {
             const num = parseFloat(value);
-            const formatted = num.toLocaleString('en-US', { 
-                style: 'currency', 
+            const formatted = num.toLocaleString('en-US', {
+                style: 'currency',
                 currency: 'USD',
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2
@@ -477,8 +477,8 @@
             }
 
             const platform = data.platform;
-            const tradingStatus = platform.trading_enabled ? 
-                '<span class="status-badge enabled">🟢 ENABLED</span>' : 
+            const tradingStatus = platform.trading_enabled ?
+                '<span class="status-badge enabled">🟢 ENABLED</span>' :
                 '<span class="status-badge disabled">🔴 DISABLED</span>';
 
             const html = `
@@ -558,7 +558,7 @@
                 const activeClass = user.is_active ? '' : 'inactive';
                 const tradeStatus = user.can_trade ? '🟢' : '🔴';
                 const positionIcon = user.positions > 0 ? '📈' : '';
-                
+
                 return `
                     <div class="user-card ${activeClass}">
                         <div class="user-header">
@@ -587,9 +587,9 @@
             }
 
             const html = data.map(alert => {
-                const severityClass = alert.severity === 'error' ? 'error' : 
+                const severityClass = alert.severity === 'error' ? 'error' :
                                      alert.severity === 'info' ? 'info' : '';
-                
+
                 return `
                     <div class="alert-item ${severityClass}">
                         <div class="alert-header">
@@ -649,7 +649,7 @@
         // Refresh all data
         async function refreshData() {
             document.getElementById('lastUpdate').textContent = 'Updating...';
-            
+
             await Promise.all([
                 updatePlatformOverview(),
                 updateSystemHealth(),
@@ -658,7 +658,7 @@
                 updatePositionsList()
             ]);
 
-            document.getElementById('lastUpdate').textContent = 
+            document.getElementById('lastUpdate').textContent =
                 `Last updated: ${new Date().toLocaleTimeString()}`;
         }
 
@@ -673,7 +673,7 @@
                     method: 'POST'
                 });
                 const data = await response.json();
-                
+
                 if (data.success) {
                     alert('✅ ' + data.message);
                     refreshData();
@@ -696,7 +696,7 @@
                     method: 'POST'
                 });
                 const data = await response.json();
-                
+
                 if (data.success) {
                     alert('✅ ' + data.message);
                     refreshData();
@@ -719,7 +719,7 @@
                     method: 'POST'
                 });
                 const data = await response.json();
-                
+
                 if (data.success) {
                     alert('✅ ' + data.message);
                     refreshData();

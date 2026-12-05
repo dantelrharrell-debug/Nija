@@ -669,25 +669,25 @@ def get_user_stats():
 def get_onboarding_status():
     """
     Get user's onboarding status and education mode progress.
-    
+
     Returns onboarding state, progress metrics, and next steps.
     """
     try:
         from bot.education_mode import get_education_manager
-        
+
         user_id = request.user_id
         education_manager = get_education_manager()
-        
+
         # Get onboarding status
         status = education_manager.get_onboarding_status(user_id)
-        
+
         logger.info(f"Onboarding status requested for user {user_id}")
-        
+
         return jsonify({
             'success': True,
             'onboarding': status
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Error getting onboarding status: {e}")
         return jsonify({'error': str(e)}), 500
@@ -747,25 +747,25 @@ def get_user_mode():
 def update_education_progress():
     """
     Update education mode progress from current trading stats.
-    
+
     This syncs the user's education progress with their paper trading account.
     """
     try:
         from bot.education_mode import get_education_manager
-        
+
         user_id = request.user_id
         education_manager = get_education_manager()
-        
+
         # Update progress from paper account
         progress = education_manager.update_from_paper_account(user_id)
-        
+
         logger.info(f"Education progress updated for user {user_id}")
-        
+
         return jsonify({
             'success': True,
             'progress': progress.to_dict()
         }), 200
-        
+
     except Exception as e:
         logger.error(f"Error updating education progress: {e}")
         return jsonify({'error': str(e)}), 500
@@ -776,18 +776,18 @@ def update_education_progress():
 def consent_to_live_trading():
     """
     Record user's explicit consent to switch to live trading.
-    
+
     Required before user can connect broker and trade with real money.
     This implements the explicit opt-in requirement.
     """
     try:
         user_id = request.user_id
         data = request.get_json() or {}
-        
+
         # Require explicit consent confirmation
         if not data.get('consent_confirmed'):
             return jsonify({'error': 'Explicit consent required'}), 400
-        
+
         # Require acknowledgment of risks
         if not data.get('risks_acknowledged'):
             return jsonify({'error': 'Risk acknowledgment required'}), 400
@@ -816,13 +816,13 @@ def consent_to_live_trading():
             return jsonify({'error': 'Persistent customer state unavailable'}), 503
 
         logger.info(f"User {user_id} consented to live trading")
-        
+
         return jsonify({
             'success': True,
             'message': 'Consent recorded. You can now connect your broker account.',
             'consented_to_live_trading': True
         }), 200
-            
+
     except Exception as e:
         logger.error(f"Error recording consent: {e}")
         return jsonify({'error': str(e)}), 500
@@ -905,7 +905,7 @@ def activate_live_trading():
 def revert_to_education():
     """
     Revert user back to education mode from live trading.
-    
+
     Allows users to switch back to safe simulation mode anytime.
     """
     try:
@@ -922,14 +922,14 @@ def revert_to_education():
             return jsonify({'error': 'Persistent customer state unavailable'}), 503
 
         logger.info(f"User {user_id} reverted to education mode")
-        
+
         return jsonify({
             'success': True,
             'message': 'Switched back to education mode',
             'mode': 'education',
             'education_mode': True
         }), 200
-            
+
     except Exception as e:
         logger.error(f"Error reverting to education mode: {e}")
         return jsonify({'error': str(e)}), 500

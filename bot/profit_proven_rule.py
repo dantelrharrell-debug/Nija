@@ -40,7 +40,7 @@ class ProfitProvenStatus(Enum):
 class ProfitProvenCriteria:
     """
     Criteria for determining if a strategy is "profit proven".
-    
+
     Attributes:
         min_time_hours: Minimum time window in hours (default: 24)
         min_trades: Minimum number of trades (default: 50)
@@ -53,11 +53,11 @@ class ProfitProvenCriteria:
     min_net_profit_pct: float = 5.0  # 5% net profit
     max_drawdown_pct: float = 15.0  # Max 15% drawdown
     min_win_rate_pct: float = 45.0  # Min 45% win rate
-    
+
     def to_dict(self) -> Dict:
         """Convert to dictionary"""
         return asdict(self)
-    
+
     def __str__(self) -> str:
         """Human-readable criteria"""
         return (f"Profit Proven Criteria: "
@@ -82,7 +82,7 @@ class TradeRecord:
     fees_usd: float
     net_pnl_usd: float
     is_win: bool
-    
+
     def to_dict(self) -> Dict:
         """Convert to dictionary with ISO timestamp"""
         data = asdict(self)
@@ -93,15 +93,15 @@ class TradeRecord:
 class ProfitProvenTracker:
     """
     Tracks trading performance against profit proven criteria.
-    
+
     Maintains a rolling window of trades and validates against criteria
     to determine if a strategy has "proven" itself profitable.
     """
-    
+
     def __init__(self, criteria: Optional[ProfitProvenCriteria] = None):
         """
         Initialize profit proven tracker.
-        
+
         Args:
             criteria: Custom criteria (uses defaults if None)
         """
@@ -112,67 +112,67 @@ class ProfitProvenTracker:
         self.current_capital = 0.0
         self.peak_capital = 0.0
         self.status = ProfitProvenStatus.NOT_STARTED
-        
+
         logger.info("✅ Profit Proven Tracker initialized")
         logger.info(f"   {self.criteria}")
-    
+
     def set_initial_capital(self, capital: float) -> None:
         """Set initial capital for profit calculations"""
         self.initial_capital = capital
         self.current_capital = capital
         self.peak_capital = capital
         logger.info(f"Initial capital set: ${capital:.2f}")
-    
+
     def record_trade(self, trade: TradeRecord) -> None:
         """
         Record a completed trade.
-        
+
         Args:
             trade: Trade record to add
         """
         self.trades.append(trade)
-        
+
         # Update capital tracking
         self.current_capital += trade.net_pnl_usd
         if self.current_capital > self.peak_capital:
             self.peak_capital = self.current_capital
-        
+
         # Update status
         if self.status == ProfitProvenStatus.NOT_STARTED:
             self.status = ProfitProvenStatus.IN_PROGRESS
-        
+
         logger.info(f"Trade recorded: {trade.symbol} {trade.side} "
                    f"NET P&L: ${trade.net_pnl_usd:.2f} "
                    f"(Total: {len(self.trades)} trades)")
-    
+
     def get_window_trades(self, hours: Optional[float] = None) -> List[TradeRecord]:
         """
         Get trades within time window.
-        
+
         Args:
             hours: Time window in hours (uses criteria default if None)
-        
+
         Returns:
             List of trades within window
         """
         if hours is None:
             hours = self.criteria.min_time_hours
-        
+
         cutoff_time = datetime.now() - timedelta(hours=hours)
         return [t for t in self.trades if t.timestamp >= cutoff_time]
-    
+
     def calculate_metrics(self, window_hours: Optional[float] = None) -> Dict:
         """
         Calculate performance metrics.
-        
+
         Args:
             window_hours: Time window (uses criteria default if None)
-        
+
         Returns:
             Dict with metrics: trades, win_rate, net_profit_pct, drawdown_pct, etc.
         """
         window_trades = self.get_window_trades(window_hours)
-        
+
         if not window_trades:
             return {
                 'trade_count': 0,
@@ -186,34 +186,34 @@ class ProfitProvenTracker:
                 'drawdown_pct': 0.0,
                 'time_elapsed_hours': 0.0,
             }
-        
+
         # Count wins/losses
         wins = [t for t in window_trades if t.is_win]
         losses = [t for t in window_trades if not t.is_win]
-        
+
         # Calculate totals
         gross_profit = sum(t.gross_pnl_usd for t in window_trades)
         total_fees = sum(t.fees_usd for t in window_trades)
         net_profit = sum(t.net_pnl_usd for t in window_trades)
-        
+
         # Calculate percentages
         win_rate_pct = (len(wins) / len(window_trades)) * 100 if window_trades else 0
-        
+
         # Net profit percentage (relative to initial capital)
         net_profit_pct = 0.0
         if self.initial_capital > 0:
             net_profit_pct = (net_profit / self.initial_capital) * 100
-        
+
         # Drawdown calculation
         drawdown_pct = 0.0
         if self.peak_capital > 0:
             drawdown = self.peak_capital - self.current_capital
             drawdown_pct = (drawdown / self.peak_capital) * 100
-        
+
         # Time elapsed
         time_elapsed = datetime.now() - self.start_time
         time_elapsed_hours = time_elapsed.total_seconds() / 3600
-        
+
         return {
             'trade_count': len(window_trades),
             'win_count': len(wins),
@@ -229,16 +229,16 @@ class ProfitProvenTracker:
             'current_capital': self.current_capital,
             'peak_capital': self.peak_capital,
         }
-    
+
     def check_profit_proven(self) -> Tuple[bool, ProfitProvenStatus, Dict]:
         """
         Check if strategy meets profit proven criteria.
-        
+
         Returns:
             Tuple of (is_proven, status, metrics)
         """
         metrics = self.calculate_metrics()
-        
+
         # Check each criterion
         checks = {
             'time_requirement': metrics['time_elapsed_hours'] >= self.criteria.min_time_hours,
@@ -247,10 +247,10 @@ class ProfitProvenTracker:
             'drawdown_requirement': metrics['drawdown_pct'] <= self.criteria.max_drawdown_pct,
             'win_rate_requirement': metrics['win_rate_pct'] >= self.criteria.min_win_rate_pct,
         }
-        
+
         # All criteria must pass
         all_passed = all(checks.values())
-        
+
         # Determine status
         if not self.trades:
             status = ProfitProvenStatus.NOT_STARTED
@@ -262,25 +262,25 @@ class ProfitProvenTracker:
         else:
             # Still accumulating data
             status = ProfitProvenStatus.IN_PROGRESS
-        
+
         self.status = status
-        
+
         # Add check results to metrics
         metrics['checks'] = checks
         metrics['status'] = status.value
         metrics['is_proven'] = all_passed
-        
+
         return (all_passed, status, metrics)
-    
+
     def get_progress_report(self) -> str:
         """
         Get human-readable progress report.
-        
+
         Returns:
             Multi-line status report
         """
         is_proven, status, metrics = self.check_profit_proven()
-        
+
         report = [
             "=" * 80,
             "PROFIT PROVEN STATUS REPORT",
@@ -308,22 +308,22 @@ class ProfitProvenTracker:
             f"  Capital:     ${self.initial_capital:.2f} → ${self.current_capital:.2f}",
             "=" * 80,
         ]
-        
+
         if is_proven:
             report.append("✅ PROFIT PROVEN: Strategy has met all criteria!")
         elif status == ProfitProvenStatus.FAILED:
             report.append("❌ PROFIT PROVEN FAILED: Did not meet criteria within time window")
         elif status == ProfitProvenStatus.IN_PROGRESS:
             report.append("⏳ IN PROGRESS: Continue trading to validate profitability")
-        
+
         report.append("=" * 80)
-        
+
         return "\n".join(report)
-    
+
     def export_to_json(self) -> str:
         """Export full state to JSON for audit trail"""
         is_proven, status, metrics = self.check_profit_proven()
-        
+
         export_data = {
             'criteria': self.criteria.to_dict(),
             'status': status.value,
@@ -332,7 +332,7 @@ class ProfitProvenTracker:
             'timestamp': datetime.now().isoformat(),
             'trades': [t.to_dict() for t in self.trades],
         }
-        
+
         return json.dumps(export_data, indent=2)
 
 
@@ -345,18 +345,18 @@ def get_profit_proven_tracker(
 ) -> ProfitProvenTracker:
     """
     Get or create global profit proven tracker.
-    
+
     Args:
         criteria: Custom criteria (only used on first creation)
-    
+
     Returns:
         Global tracker instance
     """
     global _global_tracker
-    
+
     if _global_tracker is None:
         _global_tracker = ProfitProvenTracker(criteria)
-    
+
     return _global_tracker
 
 

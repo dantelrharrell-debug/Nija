@@ -18,7 +18,7 @@ logger = logging.getLogger("nija.validators.risk")
 
 class RiskValidator:
     """Validates risk limits and portfolio metrics"""
-    
+
     def __init__(
         self,
         max_daily_loss_pct: float = 5.0,
@@ -28,7 +28,7 @@ class RiskValidator:
     ):
         """
         Initialize risk validator
-        
+
         Args:
             max_daily_loss_pct: Maximum daily loss as % of starting balance
             max_drawdown_pct: Maximum drawdown as % from peak
@@ -39,7 +39,7 @@ class RiskValidator:
         self.max_drawdown_pct = max_drawdown_pct
         self.max_open_positions = max_open_positions
         self.max_leverage = max_leverage
-    
+
     def validate_daily_loss_limit(
         self,
         starting_balance: float,
@@ -50,14 +50,14 @@ class RiskValidator:
     ) -> ValidationResult:
         """
         Validate daily loss limit
-        
+
         Args:
             starting_balance: Starting balance for the day
             current_balance: Current balance
             daily_pnl: Daily P&L
             broker: Broker name
             account_id: Account identifier
-            
+
         Returns:
             ValidationResult
         """
@@ -71,9 +71,9 @@ class RiskValidator:
                 account_id=account_id,
                 can_proceed=False
             )
-        
+
         loss_pct = (daily_pnl / starting_balance) * 100
-        
+
         if loss_pct < -self.max_daily_loss_pct:
             return ValidationResult(
                 level=ValidationLevel.CRITICAL,
@@ -91,7 +91,7 @@ class RiskValidator:
                 },
                 recommended_action="STOP TRADING - Daily loss limit reached. Review trades and reset tomorrow."
             )
-        
+
         # Warning at 80% of limit
         warning_threshold = self.max_daily_loss_pct * 0.8
         if loss_pct < -warning_threshold:
@@ -105,7 +105,7 @@ class RiskValidator:
                 metrics={'loss_pct': loss_pct},
                 recommended_action="Reduce position sizes or stop trading"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.RISK,
@@ -115,7 +115,7 @@ class RiskValidator:
             account_id=account_id,
             metrics={'loss_pct': loss_pct}
         )
-    
+
     def validate_drawdown_limit(
         self,
         peak_balance: float,
@@ -125,13 +125,13 @@ class RiskValidator:
     ) -> ValidationResult:
         """
         Validate maximum drawdown limit
-        
+
         Args:
             peak_balance: Peak balance (all-time high)
             current_balance: Current balance
             broker: Broker name
             account_id: Account identifier
-            
+
         Returns:
             ValidationResult
         """
@@ -145,9 +145,9 @@ class RiskValidator:
                 account_id=account_id,
                 can_proceed=False
             )
-        
+
         drawdown_pct = ((peak_balance - current_balance) / peak_balance) * 100
-        
+
         if drawdown_pct > self.max_drawdown_pct:
             return ValidationResult(
                 level=ValidationLevel.CRITICAL,
@@ -164,7 +164,7 @@ class RiskValidator:
                 },
                 recommended_action="STOP TRADING - Maximum drawdown reached. Review strategy."
             )
-        
+
         # Warning at 80% of limit
         warning_threshold = self.max_drawdown_pct * 0.8
         if drawdown_pct > warning_threshold:
@@ -178,7 +178,7 @@ class RiskValidator:
                 metrics={'drawdown_pct': drawdown_pct},
                 recommended_action="Reduce trading activity and review strategy"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.RISK,
@@ -188,7 +188,7 @@ class RiskValidator:
             account_id=account_id,
             metrics={'drawdown_pct': drawdown_pct}
         )
-    
+
     def validate_position_count(
         self,
         open_positions: int,
@@ -197,12 +197,12 @@ class RiskValidator:
     ) -> ValidationResult:
         """
         Validate number of open positions
-        
+
         Args:
             open_positions: Current number of open positions
             broker: Broker name
             account_id: Account identifier
-            
+
         Returns:
             ValidationResult
         """
@@ -218,7 +218,7 @@ class RiskValidator:
                 metrics={'open_positions': open_positions},
                 recommended_action="Close some positions before opening new ones"
             )
-        
+
         # Warning at 80% of limit
         warning_threshold = int(self.max_open_positions * 0.8)
         if open_positions > warning_threshold:
@@ -232,7 +232,7 @@ class RiskValidator:
                 metrics={'open_positions': open_positions},
                 recommended_action="Consider consolidating positions"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.RISK,
@@ -242,7 +242,7 @@ class RiskValidator:
             account_id=account_id,
             metrics={'open_positions': open_positions}
         )
-    
+
     def validate_leverage(
         self,
         total_position_value: float,
@@ -252,13 +252,13 @@ class RiskValidator:
     ) -> ValidationResult:
         """
         Validate portfolio leverage
-        
+
         Args:
             total_position_value: Total value of all positions
             account_balance: Account balance
             broker: Broker name
             account_id: Account identifier
-            
+
         Returns:
             ValidationResult
         """
@@ -272,9 +272,9 @@ class RiskValidator:
                 account_id=account_id,
                 can_proceed=False
             )
-        
+
         leverage = total_position_value / account_balance
-        
+
         if leverage > self.max_leverage:
             return ValidationResult(
                 level=ValidationLevel.ERROR,
@@ -291,7 +291,7 @@ class RiskValidator:
                 },
                 recommended_action="Reduce position sizes to lower leverage"
             )
-        
+
         # Warning at 80% of limit
         warning_threshold = self.max_leverage * 0.8
         if leverage > warning_threshold:
@@ -305,7 +305,7 @@ class RiskValidator:
                 metrics={'leverage': leverage},
                 recommended_action="Monitor leverage closely"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.RISK,
@@ -315,7 +315,7 @@ class RiskValidator:
             account_id=account_id,
             metrics={'leverage': leverage}
         )
-    
+
     def validate_margin_requirements(
         self,
         required_margin: float,
@@ -325,13 +325,13 @@ class RiskValidator:
     ) -> ValidationResult:
         """
         Validate margin requirements
-        
+
         Args:
             required_margin: Required margin for position
             available_margin: Available margin in account
             broker: Broker name
             account_id: Account identifier
-            
+
         Returns:
             ValidationResult
         """
@@ -351,7 +351,7 @@ class RiskValidator:
                 },
                 recommended_action="Reduce position size or add funds"
             )
-        
+
         # Warning if margin utilization > 80%
         margin_utilization_pct = (required_margin / available_margin) * 100
         if margin_utilization_pct > 80:
@@ -365,7 +365,7 @@ class RiskValidator:
                 metrics={'margin_utilization_pct': margin_utilization_pct},
                 recommended_action="Monitor margin closely to avoid liquidation risk"
             )
-        
+
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.RISK,

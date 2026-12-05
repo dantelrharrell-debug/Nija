@@ -375,7 +375,7 @@ This system is **ready to scale** 🔥 and will adapt as your capital grows.
 
 ---
 
-**Author**: NIJA Trading Systems  
-**Version**: 1.0  
-**Date**: January 30, 2026  
+**Author**: NIJA Trading Systems
+**Version**: 1.0
+**Date**: January 30, 2026
 **Status**: Production Ready ✅

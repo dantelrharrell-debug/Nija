@@ -692,23 +692,23 @@ MICRO_CAPITAL_CONFIG = {
     'mode': MODE,
     'primary_broker': PRIMARY_BROKER,
     'secondary_broker': SECONDARY_BROKER,
-    
+
     # Trading settings
     'live_trading': LIVE_TRADING,
     'pro_mode': PRO_MODE,
     'trading_mode': TRADING_MODE,
-    
+
     # Balance requirements
     'min_balance_to_trade': MIN_BALANCE_TO_TRADE,
     'min_trade_size': MIN_TRADE_SIZE,
-    
+
     # Position management
     'max_positions': MAX_POSITIONS,
     'max_position_pct': MAX_POSITION_PCT,
     'risk_per_trade': RISK_PER_TRADE,
     'enable_dca': ENABLE_DCA,  # ADDED: Feb 17, 2026
     'allow_multiple_entries_same_symbol': ALLOW_MULTIPLE_ENTRIES_SAME_SYMBOL,  # ADDED: Feb 17, 2026
-    
+
     # Risk management
     'daily_max_loss': DAILY_MAX_LOSS,
     'max_drawdown': MAX_DRAWDOWN,
@@ -716,45 +716,45 @@ MICRO_CAPITAL_CONFIG = {
     'kelly_weight': KELLY_WEIGHT,
     'volatility_weight': VOLATILITY_WEIGHT,
     'equity_weight': EQUITY_WEIGHT,
-    
+
     # Signal filtering
     'min_signal_score': MIN_SIGNAL_SCORE,
     'min_ai_confidence': MIN_AI_CONFIDENCE,
     'min_risk_reward': MIN_RISK_REWARD,
-    
+
     # Trading pairs
     'trade_only': TRADE_ONLY,
-    
+
     # Advanced features
     'market_regime_engine': MARKET_REGIME_ENGINE,
     'signal_ensemble': SIGNAL_ENSEMBLE,
     'ai_trade_filter': AI_TRADE_FILTER,
-    
+
     # Leverage and arbitrage
     'leverage_enabled': LEVERAGE_ENABLED,
     'arbitrage': ARBITRAGE,
-    
+
     # Safety
     'auto_shutoff_on_errors': AUTO_SHUTOFF_ON_ERRORS,
     'max_consecutive_losses': MAX_CONSECUTIVE_LOSSES,
-    
+
     # Capital allocation
     'force_cash_buffer': FORCE_CASH_BUFFER,
-    
+
     # Exchange settings
     'exchange_priority': EXCHANGE_PRIORITY,
     'min_balance_kraken': MIN_BALANCE_KRAKEN,
     'min_balance_coinbase': MIN_BALANCE_COINBASE,
-    
+
     # Logging
     'log_signal_rejections': LOG_SIGNAL_REJECTIONS,
     'log_entry_block_reasons': LOG_ENTRY_BLOCK_REASONS,
-    
+
     # State management
     'reset_strategy_state': RESET_STRATEGY_STATE,
     'clear_entry_blocks': CLEAR_ENTRY_BLOCKS,
     'flush_cached_balances': FLUSH_CACHED_BALANCES,
-    
+
     # Advanced Optimization System (Jan 30, 2026)
     'enable_advanced_optimizer': ENABLE_ADVANCED_OPTIMIZER,
     'enable_signal_scoring': ENABLE_SIGNAL_SCORING,
@@ -798,30 +798,30 @@ MICRO_CAPITAL_CONFIG = {
 def get_environment_variables(equity: Optional[float] = None) -> Dict[str, str]:
     """
     Get environment variables for micro capital mode.
-    
+
     Args:
         equity: Current account equity for dynamic scaling (optional)
-        
+
     Returns:
         Dict of environment variable names and values
     """
     # Get dynamic config if equity provided
     dynamic_config = get_dynamic_config(equity) if equity else {}
-    
+
     # Base environment variables
     env_vars = {
         'MICRO_CAPITAL_MODE': str(MICRO_CAPITAL_MODE).lower(),
         'MODE': MODE,
         'PRIMARY_BROKER': PRIMARY_BROKER,
         'SECONDARY_BROKER': SECONDARY_BROKER,
-        
+
         'LIVE_TRADING': '1' if LIVE_TRADING else '0',
         'PRO_MODE': str(PRO_MODE).lower(),
         'TRADING_MODE': TRADING_MODE,
-        
+
         'MINIMUM_TRADING_BALANCE': str(MIN_BALANCE_TO_TRADE),
         'MIN_CASH_TO_BUY': str(MIN_TRADE_SIZE),
-        
+
         'MAX_CONCURRENT_POSITIONS': str(dynamic_config.get('max_positions', MAX_POSITIONS)),
         'MIN_SECONDS_BETWEEN_TRADES': str(dynamic_config.get('min_seconds_between_trades', 60)),
         'MAX_TRADES_PER_HOUR': str(dynamic_config.get('max_trades_per_hour', 8)),
@@ -831,67 +831,67 @@ def get_environment_variables(equity: Optional[float] = None) -> Dict[str, str]:
         'RISK_PER_TRADE': str(dynamic_config.get('risk_per_trade', RISK_PER_TRADE)),
         'ENABLE_DCA': str(ENABLE_DCA).lower(),  # ADDED: Feb 17, 2026
         'ALLOW_MULTIPLE_ENTRIES_SAME_SYMBOL': str(ALLOW_MULTIPLE_ENTRIES_SAME_SYMBOL).lower(),  # ADDED: Feb 17, 2026
-        
+
         'DAILY_MAX_LOSS': str(DAILY_MAX_LOSS),
         'MAX_DRAWDOWN': str(MAX_DRAWDOWN),
         'POSITION_SIZER': POSITION_SIZER,
-        
+
         'MIN_SIGNAL_SCORE': str(MIN_SIGNAL_SCORE),
         'MIN_AI_CONFIDENCE': str(MIN_AI_CONFIDENCE),
         'MIN_RISK_REWARD': str(MIN_RISK_REWARD),
-        
+
         'TRADE_ONLY': ','.join(TRADE_ONLY),
-        
+
         'MARKET_REGIME_ENGINE': str(MARKET_REGIME_ENGINE).lower(),
         'SIGNAL_ENSEMBLE': str(SIGNAL_ENSEMBLE).lower(),
         'AI_TRADE_FILTER': str(AI_TRADE_FILTER).lower(),
-        
+
         'LEVERAGE_ENABLED': str(dynamic_config.get('leverage_enabled', LEVERAGE_ENABLED)).lower(),
         'ARBITRAGE': str(ARBITRAGE).lower(),
-        
+
         'AUTO_SHUTOFF_ON_ERRORS': str(AUTO_SHUTOFF_ON_ERRORS).lower(),
         'MAX_CONSECUTIVE_LOSSES': str(MAX_CONSECUTIVE_LOSSES),
-        
+
         'FORCE_CASH_BUFFER': str(FORCE_CASH_BUFFER),
-        
+
         'EXCHANGE_PRIORITY': ','.join(EXCHANGE_PRIORITY),
         'MIN_BALANCE_KRAKEN': str(MIN_BALANCE_KRAKEN),
         'MIN_BALANCE_COINBASE': str(MIN_BALANCE_COINBASE),
-        
+
         'LOG_SIGNAL_REJECTIONS': str(LOG_SIGNAL_REJECTIONS).lower(),
         'LOG_ENTRY_BLOCK_REASONS': str(LOG_ENTRY_BLOCK_REASONS).lower(),
-        
+
         'RESET_STRATEGY_STATE': str(RESET_STRATEGY_STATE).lower(),
         'CLEAR_ENTRY_BLOCKS': str(CLEAR_ENTRY_BLOCKS).lower(),
         'FLUSH_CACHED_BALANCES': str(FLUSH_CACHED_BALANCES).lower(),
     }
-    
+
     return env_vars
 
 
 def apply_micro_capital_config(equity: Optional[float] = None, set_env_vars: bool = True) -> Dict:
     """
     Apply micro capital configuration.
-    
+
     Args:
         equity: Current account equity for dynamic scaling (optional)
         set_env_vars: If True, sets environment variables. If False, only returns config.
-        
+
     Returns:
         Dict with all configuration values and dynamic adjustments
     """
     # Get environment variables
     env_vars = get_environment_variables(equity)
-    
+
     # Optionally set environment variables
     if set_env_vars:
         for key, value in env_vars.items():
             os.environ[key] = value
             logger.debug(f"Set {key} = {value}")
-    
+
     # Get dynamic config if equity provided
     dynamic_config = get_dynamic_config(equity) if equity else {}
-    
+
     # Return complete configuration
     return {
         'base_config': MICRO_CAPITAL_CONFIG,
@@ -904,10 +904,10 @@ def apply_micro_capital_config(equity: Optional[float] = None, set_env_vars: boo
 def get_config_summary(equity: Optional[float] = None) -> str:
     """
     Get human-readable summary of micro capital configuration.
-    
+
     Args:
         equity: Current account equity for dynamic scaling display
-        
+
     Returns:
         Formatted configuration summary
     """
@@ -1028,27 +1028,27 @@ if __name__ == "__main__":
     print("="*80)
     print("MICRO CAPITAL MODE CONFIGURATION - DEMO")
     print("="*80)
-    
+
     print("\n" + "="*80)
     print("STARTING ACCOUNT ($15)")
     print("="*80)
     print(get_config_summary(equity=15.0))
-    
+
     print("\n" + "="*80)
     print("SCALED ACCOUNT ($250)")
     print("="*80)
     print(get_config_summary(equity=250.0))
-    
+
     print("\n" + "="*80)
     print("COPY TRADING ENABLED ($500)")
     print("="*80)
     print(get_config_summary(equity=500.0))
-    
+
     print("\n" + "="*80)
     print("FULL FEATURES ($1000)")
     print("="*80)
     print(get_config_summary(equity=1000.0))
-    
+
     print("\n" + "="*80)
     print("APPLYING CONFIGURATION")
     print("="*80)

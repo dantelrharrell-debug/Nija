@@ -244,7 +244,7 @@ if [ "${_LIVE_MODE}" = "true" ] && [ "${_REDIS_CONFIGURED}" = "true" ] && [ "${_
     else
         export NIJA_FAIL_CLOSED_MAX_RETRY_ATTEMPTS="${_MAX_RETRIES_RAW}"
     fi
-    
+
     # Fail-fast defaults for trading safety (override via env if needed).
     # Always set defaults first to handle empty/unset values
     if [ -z "${NIJA_REDIS_LEASE_TTL_MS}" ] || [ "${NIJA_REDIS_LEASE_TTL_MS}" = "0" ]; then
@@ -784,11 +784,11 @@ echo "🧭 STARTUP_HANDOFF_REDIS_VALIDATION_COMPLETE"
 _validate_redis_not_http_endpoint() {
     local _redis_url
     _redis_url="$(_resolve_redis_url 2>/dev/null || true)"
-    
+
     if [ -z "${_redis_url}" ]; then
         return 0
     fi
-    
+
     # Check if URL starts with http:// or https:// (invalid for Redis)
     if printf "%s" "${_redis_url}" | grep -qE '^https?://'; then
         echo ""

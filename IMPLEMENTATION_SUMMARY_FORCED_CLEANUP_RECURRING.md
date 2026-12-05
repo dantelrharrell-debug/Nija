@@ -11,7 +11,7 @@ This implementation addresses the original problem statement and the new require
 2. Add a recurring call
 3. Verify live logs show cleanup messages
 
-### New Requirement  
+### New Requirement
 - Confirm users drop to ≤ 8 positions
 - Confirm no new entries once capped
 - **Bottom line:** NIJA must enforce its safety guarantees
@@ -20,8 +20,8 @@ This implementation addresses the original problem statement and the new require
 
 ### 1. Located Forced Cleanup ✅
 
-**File:** `bot/trading_strategy.py`  
-**Lines:** 3151-3179  
+**File:** `bot/trading_strategy.py`
+**Lines:** 3151-3179
 **Function:** `run_cycle()` method
 
 The forced cleanup was already implemented but needed enhanced logging and verification.
@@ -217,7 +217,7 @@ grep "SAFETY VIOLATION" logs.txt
 
 ## Bottom Line
 
-✅ **Before:** Cleanup ran but safety guarantees were not verified  
+✅ **Before:** Cleanup ran but safety guarantees were not verified
 ✅ **After:** Cleanup runs with verification + multi-layer defense
 
 **NIJA now enforces its safety guarantees:**

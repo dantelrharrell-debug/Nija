@@ -35,28 +35,28 @@ logger = logging.getLogger(__name__)
 
 class InstitutionalDemo:
     """Demo of institutional capital management in action"""
-    
+
     def __init__(self, base_capital=10_000.0, tier="INCOME"):
         self.base_capital = base_capital
         self.tier = tier
-        
+
         # Initialize all systems
         self.manager = create_institutional_manager(base_capital, tier)
         self.gate = create_liquidity_gate(tier)
         self.scaler = create_performance_scaling()
         self.preservation = create_preservation_override(base_capital)
-        
+
         # Trading state
         self.current_capital = base_capital
         self.trades = []
         self.positions = []
-    
+
     def scenario_1_normal_trading(self):
         """Scenario 1: Normal trading conditions"""
         print("\n" + "=" * 80)
         print("SCENARIO 1: Normal Trading Conditions")
         print("=" * 80)
-        
+
         # Good market conditions
         market_data = {
             'volume_24h': 25_000_000,
@@ -68,7 +68,7 @@ class InstitutionalDemo:
             'market_depth_bid': 300_000,
             'market_depth_ask': 320_000
         }
-        
+
         # Good performance
         self.manager.update_metrics(
             current_capital=10_500.0,
@@ -76,13 +76,13 @@ class InstitutionalDemo:
             monthly_return=0.05,
             active_positions=2
         )
-        
+
         # Calculate position
         base_size = 1000.0
         adjusted_size, reasoning = self.manager.calculate_position_size(
             base_size, "BTC-USD", market_data
         )
-        
+
         print(f"\n📊 Trading Conditions: EXCELLENT")
         print(f"   Market Volume: ${market_data['volume_24h']:,.0f}")
         print(f"   Portfolio Correlation: {0.45:.2f}")
@@ -92,20 +92,20 @@ class InstitutionalDemo:
         print(f"   Adjusted Size: ${adjusted_size:,.2f}")
         print(f"   Adjustment: {adjusted_size/base_size:.1%}")
         print(f"\n📝 Reasoning: {reasoning}")
-        
+
         # Check gates
         can_trade, reason = self.manager.can_trade()
         print(f"\n✅ Trading Status: {'ALLOWED' if can_trade else 'BLOCKED'}")
-        
+
         # Risk report
         print("\n" + self.manager.get_risk_report())
-    
+
     def scenario_2_high_volatility(self):
         """Scenario 2: High volatility market"""
         print("\n" + "=" * 80)
         print("SCENARIO 2: High Volatility Market")
         print("=" * 80)
-        
+
         # High volatility conditions
         market_data = {
             'volume_24h': 30_000_000,
@@ -117,19 +117,19 @@ class InstitutionalDemo:
             'market_depth_bid': 200_000,
             'market_depth_ask': 180_000
         }
-        
+
         self.manager.update_metrics(
             current_capital=10_300.0,
             portfolio_correlation=0.55,
             monthly_return=0.03,
             active_positions=3
         )
-        
+
         base_size = 1000.0
         adjusted_size, reasoning = self.manager.calculate_position_size(
             base_size, "ETH-USD", market_data
         )
-        
+
         print(f"\n📊 Trading Conditions: HIGH VOLATILITY")
         print(f"   ATR: {market_data['atr_pct']:.1f}%")
         print(f"   Spread: {(market_data['ask']-market_data['bid'])/market_data['price']*10000:.1f} bps")
@@ -139,17 +139,17 @@ class InstitutionalDemo:
         print(f"   Adjustment: {adjusted_size/base_size:.1%}")
         print(f"\n📝 Reasoning: {reasoning}")
         print(f"\n⚠️  Note: Position significantly reduced due to high volatility")
-    
+
     def scenario_3_drawdown(self):
         """Scenario 3: Drawdown protection"""
         print("\n" + "=" * 80)
         print("SCENARIO 3: Drawdown Protection")
         print("=" * 80)
-        
+
         # Simulate losses
         print("\n📉 Simulating losing streak...")
         losses = [200, 150, 180, 220, 250]  # Total: $1000 loss
-        
+
         current = 10_500.0
         for i, loss in enumerate(losses, 1):
             current -= loss
@@ -160,7 +160,7 @@ class InstitutionalDemo:
                 active_positions=2
             )
             print(f"   Trade {i}: -${loss} | Capital: ${current:,.2f} | DD: {self.manager.metrics.drawdown_pct:.2f}%")
-        
+
         # Try to trade during drawdown
         market_data = {
             'volume_24h': 20_000_000,
@@ -170,12 +170,12 @@ class InstitutionalDemo:
             'price': 49_005,
             'atr_pct': 2.0
         }
-        
+
         base_size = 1000.0
         adjusted_size, reasoning = self.manager.calculate_position_size(
             base_size, "BTC-USD", market_data
         )
-        
+
         print(f"\n💰 Position Sizing After Drawdown:")
         print(f"   Base Size: ${base_size:,.2f}")
         print(f"   Adjusted Size: ${adjusted_size:,.2f}")
@@ -183,13 +183,13 @@ class InstitutionalDemo:
         print(f"   Adjustment: {adjusted_size/base_size:.1%}")
         print(f"\n📝 Reasoning: {reasoning}")
         print(f"\n🛡️  Drawdown Protection Active - Positions Significantly Reduced")
-    
+
     def scenario_4_illiquid_market(self):
         """Scenario 4: Illiquid market rejection"""
         print("\n" + "=" * 80)
         print("SCENARIO 4: Illiquid Market Rejection")
         print("=" * 80)
-        
+
         # Low liquidity market
         market_data = {
             'volume_24h': 1_000_000,  # Too low for INCOME tier
@@ -201,7 +201,7 @@ class InstitutionalDemo:
             'market_depth_bid': 20_000,
             'market_depth_ask': 18_000
         }
-        
+
         # Reset to normal capital
         self.manager.update_metrics(
             current_capital=10_500.0,
@@ -209,74 +209,74 @@ class InstitutionalDemo:
             monthly_return=0.05,
             active_positions=2
         )
-        
+
         # Check liquidity
         liquidity_result = self.gate.check_liquidity("LOWCAP-USD", market_data, 500.0)
-        
+
         print(f"\n📊 Market: LOWCAP-USD")
         print(f"   Volume: ${market_data['volume_24h']:,.0f}")
         print(f"   Required: ${self.gate.requirements.min_volume_24h:,.0f}")
         print(f"   Liquidity Score: {liquidity_result.liquidity_score:.2f}")
         print(f"   Required Score: {self.gate.requirements.min_liquidity_score:.2f}")
-        
+
         print(f"\n❌ Liquidity Gate: {'PASSED' if liquidity_result.passed else 'FAILED'}")
         if not liquidity_result.passed:
             print(f"\n🚫 Violations:")
             for violation in liquidity_result.violations:
                 print(f"   • {violation}")
-        
+
         # Try to calculate position
         base_size = 500.0
         adjusted_size, reasoning = self.manager.calculate_position_size(
             base_size, "LOWCAP-USD", market_data
         )
-        
+
         print(f"\n💰 Position Sizing:")
         print(f"   Base Size: ${base_size:,.2f}")
         print(f"   Adjusted Size: ${adjusted_size:,.2f}")
         print(f"\n📝 Result: {reasoning}")
-    
+
     def scenario_5_capital_preservation(self):
         """Scenario 5: Capital preservation trigger"""
         print("\n" + "=" * 80)
         print("SCENARIO 5: Capital Preservation Trigger")
         print("=" * 80)
-        
+
         # Simulate catastrophic loss
         print("\n💥 Simulating catastrophic loss...")
         initial = 10_000.0
         final = 7_000.0  # 30% loss
-        
+
         self.manager.update_metrics(
             current_capital=final,
             portfolio_correlation=0.70,
             monthly_return=-0.30,
             active_positions=0
         )
-        
+
         print(f"   Initial Capital: ${initial:,.2f}")
         print(f"   Final Capital: ${final:,.2f}")
         print(f"   Drawdown: {(initial-final)/initial*100:.1f}%")
-        
+
         # Check preservation
         can_trade, reason = self.manager.can_trade()
-        
+
         print(f"\n🚨 Capital Preservation Status:")
         print(f"   Trading Allowed: {'YES' if can_trade else 'NO'}")
         print(f"   Reason: {reason}")
-        
+
         if not can_trade:
             print(f"\n🛑 TRADING HALTED")
             print(f"   All trading operations suspended")
             print(f"   Manual review required")
             print(f"   Capital preservation mode active")
-    
+
     def scenario_6_performance_scaling(self):
         """Scenario 6: Performance-based scaling"""
         print("\n" + "=" * 80)
         print("SCENARIO 6: Performance-Based Scaling")
         print("=" * 80)
-        
+
         # Test excellent performance
         print("\n✅ EXCELLENT Performance:")
         metrics_excellent = PerformanceMetrics(
@@ -289,13 +289,13 @@ class InstitutionalDemo:
         )
         self.scaler.update_metrics(metrics_excellent)
         result = self.scaler.calculate_scale_factor(1000.0)
-        
+
         print(f"   Monthly Return: {metrics_excellent.monthly_return:.1%}")
         print(f"   Sharpe Ratio: {metrics_excellent.sharpe_ratio:.2f}")
         print(f"   Win Rate: {metrics_excellent.win_rate:.1%}")
         print(f"   Scale Factor: {result.scale_factor:.1%}")
         print(f"   $1,000 → ${result.scaled_size:,.2f}")
-        
+
         # Test poor performance
         print("\n❌ POOR Performance:")
         metrics_poor = PerformanceMetrics(
@@ -309,16 +309,16 @@ class InstitutionalDemo:
         )
         self.scaler.update_metrics(metrics_poor)
         result = self.scaler.calculate_scale_factor(1000.0)
-        
+
         print(f"   Monthly Return: {metrics_poor.monthly_return:.1%}")
         print(f"   Sharpe Ratio: {metrics_poor.sharpe_ratio:.2f}")
         print(f"   Win Rate: {metrics_poor.win_rate:.1%}")
         print(f"   Scale Factor: {result.scale_factor:.1%}")
         print(f"   $1,000 → ${result.scaled_size:,.2f}")
-        
+
         print(f"\n📊 Performance scaling dynamically adjusts position sizes")
         print(f"   from 0.5x (poor) to 1.5x (excellent)")
-    
+
     def run_all_scenarios(self):
         """Run all demo scenarios"""
         print("\n" + "=" * 90)
@@ -327,25 +327,25 @@ class InstitutionalDemo:
         print(f"\nStarting Capital: ${self.base_capital:,.2f}")
         print(f"Trading Tier: {self.tier}")
         print(f"Demo Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-        
+
         # Run scenarios
         self.scenario_1_normal_trading()
         input("\nPress Enter to continue to Scenario 2...")
-        
+
         self.scenario_2_high_volatility()
         input("\nPress Enter to continue to Scenario 3...")
-        
+
         self.scenario_3_drawdown()
         input("\nPress Enter to continue to Scenario 4...")
-        
+
         self.scenario_4_illiquid_market()
         input("\nPress Enter to continue to Scenario 5...")
-        
+
         self.scenario_5_capital_preservation()
         input("\nPress Enter to continue to Scenario 6...")
-        
+
         self.scenario_6_performance_scaling()
-        
+
         # Final summary
         print("\n" + "=" * 90)
         print("DEMO COMPLETE")

@@ -178,7 +178,7 @@ Ranging market with RSI 45:
 - Captures both momentum continuations and pullback entries
 - Higher profit targets, wider stops
 
-**RANGING Markets** → Mean Reversion Strategy  
+**RANGING Markets** → Mean Reversion Strategy
 - Narrow RSI ranges (20-35 long, 65-80 short)
 - Only extreme oversold/overbought entries
 - Quick profit targets, tight stops

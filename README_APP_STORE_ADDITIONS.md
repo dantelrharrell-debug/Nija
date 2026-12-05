@@ -45,7 +45,7 @@ When `APP_STORE_MODE=true`:
 APP_STORE_MODE provides **multi-layer protection**:
 
 1. **Layer 0**: Broker `place_market_order()` - Hard block at execution layer
-2. **Layer 1**: Hard controls `can_trade()` - Safety controller check  
+2. **Layer 1**: Hard controls `can_trade()` - Safety controller check
 3. **Layer 2**: LIVE_CAPITAL_VERIFIED - Master safety switch
 4. **Layer 3**: Kill switches - Emergency stop
 
@@ -196,7 +196,7 @@ def place_order(symbol, side, quantity):
             side=side,
             size=quantity
         )
-    
+
     # Normal execution (only reached if mode disabled)
     return broker.place_order(symbol, side, quantity)
 ```
@@ -251,5 +251,5 @@ See [RISK_DISCLOSURE.md](RISK_DISCLOSURE.md) for complete risk information.
 
 ---
 
-_Last Updated: February 9, 2026_  
+_Last Updated: February 9, 2026_
 _Version: 1.0 with APP_STORE_MODE_

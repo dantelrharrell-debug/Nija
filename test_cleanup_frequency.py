@@ -22,12 +22,12 @@ def test_default_interval():
     logger.info("=" * 70)
     logger.info("TEST 1: Default Cleanup Interval")
     logger.info("=" * 70)
-    
+
     # Parse the trading_strategy.py file to verify default
     try:
         with open('bot/trading_strategy.py', 'r') as f:
             content = f.read()
-            
+
         # Find the default interval line
         if "FORCED_CLEANUP_INTERVAL = 6" in content:
             logger.info("✅ Default interval is 6 cycles (~15 minutes)")
@@ -39,7 +39,7 @@ def test_default_interval():
         else:
             logger.error("❌ Could not find FORCED_CLEANUP_INTERVAL default")
             return False
-            
+
     except Exception as e:
         logger.error(f"❌ Error reading file: {e}")
         return False
@@ -51,11 +51,11 @@ def test_trade_based_trigger_exists():
     logger.info("=" * 70)
     logger.info("TEST 2: Trade-Based Trigger Feature")
     logger.info("=" * 70)
-    
+
     try:
         with open('bot/trading_strategy.py', 'r') as f:
             content = f.read()
-        
+
         # Check for trade-based cleanup code
         checks = [
             ("FORCED_CLEANUP_AFTER_N_TRADES", "Environment variable defined"),
@@ -63,7 +63,7 @@ def test_trade_based_trigger_exists():
             ("run_trade_based_cleanup", "Trade-based trigger logic"),
             ("TRADE-BASED", "Trade-based cleanup reason logging"),
         ]
-        
+
         all_passed = True
         for check_str, description in checks:
             if check_str in content:
@@ -71,7 +71,7 @@ def test_trade_based_trigger_exists():
             else:
                 logger.error(f"   ❌ {description} missing")
                 all_passed = False
-        
+
         if all_passed:
             logger.info("")
             logger.info("✅ TEST PASSED: Trade-based trigger fully implemented")
@@ -80,7 +80,7 @@ def test_trade_based_trigger_exists():
             logger.error("")
             logger.error("❌ TEST FAILED: Trade-based trigger incomplete")
             return False
-            
+
     except Exception as e:
         logger.error(f"❌ Error reading file: {e}")
         return False
@@ -92,17 +92,17 @@ def test_cleanup_trigger_logic():
     logger.info("=" * 70)
     logger.info("TEST 3: Cleanup Trigger Logic")
     logger.info("=" * 70)
-    
+
     try:
         with open('bot/trading_strategy.py', 'r') as f:
             content = f.read()
-        
+
         # Find the trigger logic section
         trigger_section_found = False
         startup_found = False
         periodic_found = False
         trade_based_found = False
-        
+
         lines = content.split('\n')
         for i, line in enumerate(lines):
             if 'run_startup_cleanup' in line and 'cycle_count == 0' in line:
@@ -111,11 +111,11 @@ def test_cleanup_trigger_logic():
                 periodic_found = True
             if 'run_trade_based_cleanup' in line and 'FORCED_CLEANUP_AFTER_N_TRADES' in line:
                 trade_based_found = True
-        
+
         logger.info(f"   Startup trigger: {'✅' if startup_found else '❌'}")
         logger.info(f"   Periodic trigger: {'✅' if periodic_found else '❌'}")
         logger.info(f"   Trade-based trigger: {'✅' if trade_based_found else '❌'}")
-        
+
         if startup_found and periodic_found and trade_based_found:
             logger.info("")
             logger.info("✅ TEST PASSED: All trigger conditions present")
@@ -124,7 +124,7 @@ def test_cleanup_trigger_logic():
             logger.error("")
             logger.error("❌ TEST FAILED: Missing trigger conditions")
             return False
-            
+
     except Exception as e:
         logger.error(f"❌ Error reading file: {e}")
         return False
@@ -136,16 +136,16 @@ def test_trade_counter_increments():
     logger.info("=" * 70)
     logger.info("TEST 4: Trade Counter Increments")
     logger.info("=" * 70)
-    
+
     try:
         with open('bot/trading_strategy.py', 'r') as f:
             content = f.read()
-        
+
         # Count occurrences of trade counter increment
         increment_count = content.count('self.trades_since_last_cleanup += 1')
-        
+
         logger.info(f"   Found {increment_count} trade counter increment(s)")
-        
+
         if increment_count >= 3:  # Should be in multiple successful trade locations
             logger.info("   ✅ Trade counter incremented in multiple locations")
             logger.info("")
@@ -156,7 +156,7 @@ def test_trade_counter_increments():
             logger.error("")
             logger.error("❌ TEST FAILED: Trade counter not properly incremented")
             return False
-            
+
     except Exception as e:
         logger.error(f"❌ Error reading file: {e}")
         return False
@@ -168,15 +168,15 @@ def test_counter_reset():
     logger.info("=" * 70)
     logger.info("TEST 5: Trade Counter Reset After Cleanup")
     logger.info("=" * 70)
-    
+
     try:
         with open('bot/trading_strategy.py', 'r') as f:
             content = f.read()
-        
+
         # Check for counter reset
         if 'self.trades_since_last_cleanup = 0' in content:
             logger.info("   ✅ Counter reset logic found")
-            
+
             # Verify it's in the cleanup section
             lines = content.split('\n')
             reset_in_cleanup = False
@@ -187,7 +187,7 @@ def test_counter_reset():
                     if 'cleanup' in context.lower():
                         reset_in_cleanup = True
                         break
-            
+
             if reset_in_cleanup:
                 logger.info("   ✅ Counter reset after cleanup execution")
                 logger.info("")
@@ -203,7 +203,7 @@ def test_counter_reset():
             logger.error("")
             logger.error("❌ TEST FAILED: No counter reset")
             return False
-            
+
     except Exception as e:
         logger.error(f"❌ Error reading file: {e}")
         return False
@@ -215,29 +215,29 @@ def test_logging_enhanced():
     logger.info("=" * 70)
     logger.info("TEST 6: Enhanced Logging")
     logger.info("=" * 70)
-    
+
     try:
         with open('bot/trading_strategy.py', 'r') as f:
             content = f.read()
-        
+
         # Check for enhanced logging
         checks = [
             ("TRADE-BASED", "Trade-based cleanup reason"),
             ("Trade trigger:", "Trade trigger logging"),
             ("trades executed", "Trade count logging"),
         ]
-        
+
         all_passed = True
         for check_str, description in checks:
             if check_str in content:
                 logger.info(f"   ✅ {description} logging found")
             else:
                 logger.warning(f"   ⚠️  {description} logging missing (optional)")
-        
+
         logger.info("")
         logger.info("✅ TEST PASSED: Enhanced logging present")
         return True
-            
+
     except Exception as e:
         logger.error(f"❌ Error reading file: {e}")
         return False
@@ -255,9 +255,9 @@ def main():
     logger.info("2. Trade-based cleanup trigger added")
     logger.info("3. Trade counter properly implemented")
     logger.info("")
-    
+
     results = []
-    
+
     # Run tests
     results.append(("Default Interval (15 min)", test_default_interval()))
     results.append(("Trade-Based Trigger Feature", test_trade_based_trigger_exists()))
@@ -265,16 +265,16 @@ def main():
     results.append(("Trade Counter Increments", test_trade_counter_increments()))
     results.append(("Counter Reset After Cleanup", test_counter_reset()))
     results.append(("Enhanced Logging", test_logging_enhanced()))
-    
+
     # Summary
     logger.info("")
     logger.info("=" * 70)
     logger.info("TEST SUMMARY")
     logger.info("=" * 70)
-    
+
     passed = 0
     failed = 0
-    
+
     for test_name, result in results:
         if result:
             logger.info(f"✅ {test_name}: PASSED")
@@ -282,13 +282,13 @@ def main():
         else:
             logger.error(f"❌ {test_name}: FAILED")
             failed += 1
-    
+
     logger.info("")
     logger.info(f"Total: {len(results)} tests")
     logger.info(f"Passed: {passed}")
     logger.info(f"Failed: {failed}")
     logger.info("=" * 70)
-    
+
     if failed == 0:
         logger.info("")
         logger.info("🎉 ALL TESTS PASSED - Cleanup frequency improvements working!")

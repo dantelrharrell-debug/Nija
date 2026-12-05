@@ -37,21 +37,21 @@ except ImportError:
 class ExecutionPositionCapEnforcer:
     """
     Enforces position caps at the execution layer.
-    
+
     This enforcer runs BEFORE any order is placed at the broker,
     ensuring that no system can bypass position limits.
-    
+
     Features:
     - Tier-aware position limits (SAVER: 1, INVESTOR: 3, INCOME: 5, etc.)
     - Real-time position count validation
     - Clear error messages for blocked orders
     - Logging for audit trail
     """
-    
+
     def __init__(self, default_max_positions: int = 5):
         """
         Initialize the position cap enforcer.
-        
+
         Args:
             default_max_positions: Default max positions if tier config unavailable
         """
@@ -59,20 +59,20 @@ class ExecutionPositionCapEnforcer:
         logger.info(f"✅ Execution Position Cap Enforcer initialized")
         logger.info(f"   Tier-aware limits: {TIER_CONFIG_AVAILABLE}")
         logger.info(f"   Default max positions: {default_max_positions}")
-    
+
     def get_max_positions_for_balance(self, balance: float) -> int:
         """
         Get maximum allowed positions for a given balance.
-        
+
         Args:
             balance: Current account balance in USD
-            
+
         Returns:
             int: Maximum allowed positions
         """
         if not TIER_CONFIG_AVAILABLE or balance <= 0:
             return self.default_max_positions
-        
+
         try:
             tier = get_tier_from_balance(balance)
             tier_config = get_tier_config(tier)
@@ -80,7 +80,7 @@ class ExecutionPositionCapEnforcer:
         except Exception as e:
             logger.warning(f"Failed to get tier-based max positions: {e}")
             return self.default_max_positions
-    
+
     def can_open_new_position(
         self,
         current_position_count: int,
@@ -89,15 +89,15 @@ class ExecutionPositionCapEnforcer:
     ) -> Tuple[bool, str, Dict]:
         """
         Check if a new position can be opened.
-        
+
         This is the PRIMARY enforcement point called by broker_manager.py
         before every order placement.
-        
+
         Args:
             current_position_count: Number of currently open positions
             balance: Current account balance in USD
             user_id: Optional user identifier for logging
-            
+
         Returns:
             Tuple[bool, str, Dict]: (can_open, reason, details)
                 - can_open: True if new position allowed
@@ -105,7 +105,7 @@ class ExecutionPositionCapEnforcer:
                 - details: Additional context for logging
         """
         max_positions = self.get_max_positions_for_balance(balance)
-        
+
         details = {
             'current_positions': current_position_count,
             'max_positions': max_positions,
@@ -114,7 +114,7 @@ class ExecutionPositionCapEnforcer:
             'timestamp': datetime.now().isoformat(),
             'tier': self._get_tier_name(balance)
         }
-        
+
         if current_position_count >= max_positions:
             reason = (
                 f"Position cap reached: {current_position_count}/{max_positions} positions "
@@ -122,22 +122,22 @@ class ExecutionPositionCapEnforcer:
             )
             logger.warning(f"❌ EXECUTION LAYER: Position cap enforced - {reason}")
             return False, reason, details
-        
+
         reason = f"Position cap OK: {current_position_count}/{max_positions} positions"
         logger.debug(f"✅ EXECUTION LAYER: {reason}")
         return True, reason, details
-    
+
     def _get_tier_name(self, balance: float) -> str:
         """Get tier name for a given balance."""
         if not TIER_CONFIG_AVAILABLE or balance <= 0:
             return "UNKNOWN"
-        
+
         try:
             tier = get_tier_from_balance(balance)
             return tier.value
         except Exception:
             return "UNKNOWN"
-    
+
     def validate_position_cap(
         self,
         current_positions: int,
@@ -147,16 +147,16 @@ class ExecutionPositionCapEnforcer:
     ) -> Tuple[bool, str]:
         """
         Validate position cap before order execution.
-        
+
         This is a convenience method that wraps can_open_new_position()
         and is optimized for use in order validation pipelines.
-        
+
         Args:
             current_positions: Current number of open positions
             balance: Account balance
             order_side: 'BUY' or 'SELL' (only BUY orders create new positions)
             user_id: Optional user identifier
-            
+
         Returns:
             Tuple[bool, str]: (is_valid, error_message)
         """
@@ -164,33 +164,33 @@ class ExecutionPositionCapEnforcer:
         # SELL orders close existing positions
         if order_side.upper() in ['SELL', 'EXIT', 'CLOSE']:
             return True, "Exit orders bypass position cap"
-        
+
         can_open, reason, details = self.can_open_new_position(
             current_position_count=current_positions,
             balance=balance,
             user_id=user_id
         )
-        
+
         if not can_open:
             error_msg = f"POSITION_CAP_EXCEEDED: {reason}"
             return False, error_msg
-        
+
         return True, reason
-    
+
     def get_position_cap_status(self, balance: float, current_positions: int) -> Dict:
         """
         Get current position cap status for monitoring/reporting.
-        
+
         Args:
             balance: Current account balance
             current_positions: Current number of positions
-            
+
         Returns:
             Dict with status information
         """
         max_positions = self.get_max_positions_for_balance(balance)
         utilization_pct = (current_positions / max_positions * 100) if max_positions > 0 else 0
-        
+
         return {
             'current_positions': current_positions,
             'max_positions': max_positions,
@@ -212,31 +212,31 @@ def get_execution_position_cap_enforcer(
 ) -> ExecutionPositionCapEnforcer:
     """
     Get singleton instance of ExecutionPositionCapEnforcer.
-    
+
     Args:
         default_max_positions: Default max positions if tier config unavailable
-        
+
     Returns:
         ExecutionPositionCapEnforcer instance
     """
     global _enforcer_instance
-    
+
     if _enforcer_instance is None:
         with _enforcer_lock:
             if _enforcer_instance is None:
                 _enforcer_instance = ExecutionPositionCapEnforcer(
                     default_max_positions=default_max_positions
                 )
-    
+
     return _enforcer_instance
 
 
 # Example usage and testing
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    
+
     enforcer = get_execution_position_cap_enforcer()
-    
+
     # Test scenarios
     test_cases = [
         # (balance, current_positions, expected_result)
@@ -248,7 +248,7 @@ if __name__ == "__main__":
         (1000.0, 4, True),  # INCOME tier - 5 max, 4 current = OK
         (5000.0, 6, False), # LIVABLE tier - 6 max, 6 current = BLOCKED
     ]
-    
+
     print("\n🧪 Testing Position Cap Enforcement:\n")
     for balance, positions, expected_ok in test_cases:
         can_open, reason, details = enforcer.can_open_new_position(positions, balance)

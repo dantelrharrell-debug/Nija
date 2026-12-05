@@ -1,8 +1,8 @@
 # NIJA Trading Platform: Operational Safety & Compliance Narrative
 ## Comprehensive Control Framework for Production Trading Systems
 
-**Document Version**: 1.0  
-**Last Updated**: February 4, 2026  
+**Document Version**: 1.0
+**Last Updated**: February 4, 2026
 **Classification**: Internal - Operational Standards
 
 ---
@@ -53,7 +53,7 @@ The NIJA Trading Platform implements a **comprehensive operational safety framew
 
 ### 1.1 Health Check System
 
-**Control ID**: INF-001  
+**Control ID**: INF-001
 **Purpose**: Ensure service availability and prevent configuration-related outages
 
 **Implementation**:
@@ -103,7 +103,7 @@ nija_readiness_state_changes_total          # State transition count
 
 ### 1.2 Kubernetes Orchestration Controls
 
-**Control ID**: INF-002  
+**Control ID**: INF-002
 **Purpose**: Ensure reliable container orchestration and prevent service disruption
 
 **Liveness Probe Configuration**:
@@ -157,7 +157,7 @@ resources:
 
 ### 1.3 Configuration Error Duration SLO
 
-**Control ID**: INF-003  
+**Control ID**: INF-003
 **Purpose**: Minimize service disruption from configuration issues
 
 **SLO Definition**:
@@ -195,7 +195,7 @@ avg_over_time(nija_configuration_error_duration_seconds[30d])
 
 ### 2.1 Emergency Kill Switch
 
-**Control ID**: APP-001  
+**Control ID**: APP-001
 **Purpose**: Immediate halt of all trading activity in emergency situations
 
 **Implementation**:
@@ -242,7 +242,7 @@ States:
 
 ### 2.2 Trading Locks & State Management
 
-**Control ID**: APP-002  
+**Control ID**: APP-002
 **Purpose**: Prevent unauthorized or unintended trading operations
 
 **State File Controls**:
@@ -283,7 +283,7 @@ Lock Hierarchy:
 
 ### 2.3 Capital Allocation Guards
 
-**Control ID**: APP-003  
+**Control ID**: APP-003
 **Purpose**: Prevent over-allocation and ensure capital preservation
 
 **Maximum Position Limits**:
@@ -331,7 +331,7 @@ Discrepancy Handling:
 
 ### 2.4 API Failsafes & Rate Limiting
 
-**Control ID**: APP-004  
+**Control ID**: APP-004
 **Purpose**: Prevent API abuse and handle exchange failures gracefully
 
 **Rate Limiting**:
@@ -343,7 +343,7 @@ Exchange-Specific Limits:
   Kraken:
     - API tier-based limits
     - Penalty counter tracking
-  
+
 Implementation:
   - Token bucket algorithm
   - Per-endpoint rate tracking
@@ -382,7 +382,7 @@ Error Handling:
 
 ### 2.5 Multi-Exchange Resilience
 
-**Control ID**: APP-005  
+**Control ID**: APP-005
 **Purpose**: Prevent single point of failure, maintain trading continuity
 
 **Exchange Connectivity**:
@@ -431,7 +431,7 @@ Benefits:
 
 ### 3.1 Position Size Limits
 
-**Control ID**: TRD-001  
+**Control ID**: TRD-001
 **Purpose**: Prevent excessive position sizes and limit loss exposure
 
 **Calculation Method**:
@@ -445,7 +445,7 @@ Position Size = min(
 
 ATR-Based Sizing:
   Position Size = (Account Balance * Risk %) / (ATR * Stop Loss Multiplier)
-  
+
 Constraints:
   - Minimum: $5 (Coinbase minimum)
   - Maximum: Account tier-specific
@@ -472,7 +472,7 @@ Tiers:
 
 ### 3.2 Stop Loss Management
 
-**Control ID**: TRD-002  
+**Control ID**: TRD-002
 **Purpose**: Limit losses on individual positions
 
 **Stop Loss Requirements**:
@@ -510,14 +510,14 @@ Dynamic Adjustments:
 
 ### 3.3 Risk Parity & Portfolio Balance
 
-**Control ID**: TRD-003  
+**Control ID**: TRD-003
 **Purpose**: Ensure diversified risk allocation across positions
 
 **Risk Parity Calculation**:
 ```python
 Equal Risk Contribution:
   Each position contributes equal risk to portfolio
-  
+
 Risk Contribution = Position Size * Position Volatility
 
 Portfolio Risk = sqrt(sum(Correlation Matrix * Risk Contributions))
@@ -551,7 +551,7 @@ Enforcement:
 
 ### 3.4 Balance Verification & Reconciliation
 
-**Control ID**: TRD-004  
+**Control ID**: TRD-004
 **Purpose**: Ensure accurate accounting and detect discrepancies
 
 **Balance Checks**:
@@ -585,12 +585,12 @@ Daily Audit:
 Small (<1%):
   - Log for review
   - Continue trading
-  
+
 Medium (1-5%):
   - Alert operator
   - Reduce trading activity
   - Initiate investigation
-  
+
 Large (>5%):
   - Halt trading immediately
   - Activate kill switch
@@ -610,7 +610,7 @@ Large (>5%):
 
 ### 4.1 Metrics & Monitoring
 
-**Control ID**: OBS-001  
+**Control ID**: OBS-001
 **Purpose**: Provide real-time visibility into system health and performance
 
 **Health Metrics**:
@@ -649,7 +649,7 @@ nija_error_count_total                    # Total errors
 
 ### 4.2 Alerting Rules
 
-**Control ID**: OBS-002  
+**Control ID**: OBS-002
 **Purpose**: Timely notification of issues requiring intervention
 
 **Alert Severity Levels**:
@@ -695,7 +695,7 @@ INFO → Slack → Team channel (no SLA)
 
 ### 4.3 Service Level Objectives (SLOs)
 
-**Control ID**: OBS-003  
+**Control ID**: OBS-003
 **Purpose**: Define and track service reliability targets
 
 **Availability SLO**:
@@ -707,7 +707,7 @@ Error Budget: 43 minutes/month
 Measurement:
   Success: Service ready (nija_ready == 1)
   Failure: Service not ready or configuration error
-  
+
 Formula:
   Availability = (ready_time / uptime) * 100
 
@@ -724,7 +724,7 @@ Window: Per incident
 Measurement:
   Start: Configuration error detected
   End: Configuration marked valid
-  
+
 Formula:
   Recovery Time = configuration_error_duration_seconds
 
@@ -741,7 +741,7 @@ Window: Continuous
 Measurement:
   Connected = nija_exchanges_connected
   Expected = nija_exchanges_expected
-  
+
 Formula:
   Connectivity = (Connected / Expected) * 100
 
@@ -760,7 +760,7 @@ Alerts:
 
 ### 4.4 Audit Logging
 
-**Control ID**: OBS-004  
+**Control ID**: OBS-004
 **Purpose**: Comprehensive audit trail for compliance and forensics
 
 **Log Categories**:
@@ -818,7 +818,7 @@ Audit: 7 years (regulatory compliance)
 
 ### 5.1 Incident Classification
 
-**Control ID**: INC-001  
+**Control ID**: INC-001
 **Purpose**: Standardized incident severity and response framework
 
 **Severity Levels**:
@@ -831,7 +831,7 @@ SEV-1 (Critical):
     - Capital loss >10%
   Response Time: Immediate
   Notification: Page on-call, notify management
-  
+
 SEV-2 (High):
   Definition: Significant degradation, SLO at risk
   Examples:
@@ -840,7 +840,7 @@ SEV-2 (High):
     - Availability SLO <99.9%
   Response Time: 15 minutes
   Notification: Alert on-call
-  
+
 SEV-3 (Medium):
   Definition: Minor degradation, SLO not at risk
   Examples:
@@ -849,7 +849,7 @@ SEV-3 (Medium):
     - High error rate
   Response Time: 1 hour
   Notification: Email/Slack
-  
+
 SEV-4 (Low):
   Definition: Informational, no service impact
   Examples:
@@ -863,7 +863,7 @@ SEV-4 (Low):
 
 ### 5.2 Runbook Library
 
-**Control ID**: INC-002  
+**Control ID**: INC-002
 **Purpose**: Documented procedures for common incidents
 
 **Critical Runbooks**:
@@ -907,7 +907,7 @@ SEV-4 (Low):
 
 ### 5.3 Post-Incident Review
 
-**Control ID**: INC-003  
+**Control ID**: INC-003
 **Purpose**: Learn from incidents, prevent recurrence
 
 **PIR Process**:
@@ -916,13 +916,13 @@ Timeline:
   - Within 24 hours: Initial review meeting
   - Within 1 week: Full PIR document
   - Within 2 weeks: Remediation items prioritized
-  
+
 Required Attendees:
   - Incident commander
   - On-call engineer
   - Engineering manager
   - Product owner (if user-facing)
-  
+
 Document Sections:
   1. Incident Summary
   2. Timeline of Events
@@ -931,7 +931,7 @@ Document Sections:
   5. What Went Well
   6. What Went Wrong
   7. Action Items
-  
+
 Follow-up:
   - Action items tracked in Jira
   - Monthly review of open items
@@ -1009,7 +1009,7 @@ MiFID II (Market Abuse):
 **Framework Certification**:
 
 ```
-I hereby certify that the NIJA Trading Platform Operational Safety & 
+I hereby certify that the NIJA Trading Platform Operational Safety &
 Compliance Framework, as documented herein, has been:
 
 1. Fully implemented across all platform components
@@ -1018,12 +1018,12 @@ Compliance Framework, as documented herein, has been:
 4. Documented with runbooks and procedures
 5. Reviewed and approved by engineering leadership
 
-The framework provides comprehensive controls across infrastructure 
-health, application safety, trading safeguards, and observability, 
-ensuring production-grade reliability, regulatory compliance, and 
+The framework provides comprehensive controls across infrastructure
+health, application safety, trading safeguards, and observability,
+ensuring production-grade reliability, regulatory compliance, and
 operational excellence.
 
-All controls are operational, monitored, and maintained in accordance 
+All controls are operational, monitored, and maintained in accordance
 with industry best practices and regulatory requirements.
 
 Status: PRODUCTION-READY

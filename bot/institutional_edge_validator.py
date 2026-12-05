@@ -49,61 +49,61 @@ class EdgeStatus(Enum):
 class SlippageModel:
     """
     Realistic slippage model for backtesting
-    
+
     Slippage = base_slippage + (volume_impact * position_size_pct)
     """
     # Base slippage (market impact regardless of size)
     base_slippage_bps: float = 5.0  # 5 basis points (0.05%)
-    
+
     # Volume-based slippage (scales with position size)
     volume_impact_bps_per_pct: float = 2.0  # 2 bps per 1% of daily volume
-    
+
     # Transaction costs
     maker_fee_bps: float = 10.0  # 10 bps (0.10%) maker fee
     taker_fee_bps: float = 20.0  # 20 bps (0.20%) taker fee
-    
+
     # Additional costs
     spread_bps: float = 5.0  # 5 bps average bid-ask spread
-    
+
     def calculate_entry_cost(self, position_size_pct_of_volume: float = 0.1, is_taker: bool = True) -> float:
         """
         Calculate total entry cost as percentage
-        
+
         Args:
             position_size_pct_of_volume: Position size as % of daily volume (default 0.1% = 10 bps)
             is_taker: Whether order is taker (market order) vs maker (limit order)
-            
+
         Returns:
             Total cost as decimal (e.g., 0.0035 = 0.35%)
         """
         # Base slippage
         cost = self.base_slippage_bps / 10000
-        
+
         # Volume impact
         volume_impact = (self.volume_impact_bps_per_pct * position_size_pct_of_volume) / 10000
         cost += volume_impact
-        
+
         # Transaction fee
         fee = (self.taker_fee_bps if is_taker else self.maker_fee_bps) / 10000
         cost += fee
-        
+
         # Spread (half spread for entry)
         cost += (self.spread_bps / 2) / 10000
-        
+
         return cost
-    
+
     def calculate_exit_cost(self, position_size_pct_of_volume: float = 0.1, is_taker: bool = True) -> float:
         """
         Calculate total exit cost as percentage
-        
+
         Similar to entry cost
         """
         return self.calculate_entry_cost(position_size_pct_of_volume, is_taker)
-    
+
     def calculate_round_trip_cost(self, position_size_pct_of_volume: float = 0.1, is_taker: bool = True) -> float:
         """
         Calculate total round-trip cost (entry + exit)
-        
+
         Returns:
             Total round-trip cost as decimal (e.g., 0.007 = 0.7%)
         """
@@ -121,11 +121,11 @@ class RegimePerformance:
     sharpe_ratio: float
     max_drawdown: float
     total_return: float
-    
+
     def is_profitable(self) -> bool:
         """Check if regime performance is positive"""
         return self.avg_return > 0 and self.win_rate > 0.45
-    
+
     def has_sufficient_data(self, min_trades: int = 30) -> bool:
         """Check if regime has sufficient trades for validation"""
         return self.num_trades >= min_trades
@@ -135,37 +135,37 @@ class RegimePerformance:
 class EdgeValidationResult:
     """
     Result of institutional edge validation
-    
+
     Validates that strategy has proven edge before deploying capital
     """
     status: EdgeStatus
     overall_sharpe: float
     sharpe_after_costs: float
-    
+
     # Regime performance
     bull_performance: Optional[RegimePerformance]
     bear_performance: Optional[RegimePerformance]
     sideways_performance: Optional[RegimePerformance]
-    
+
     # Out-of-sample validation
     in_sample_sharpe: float
     out_sample_sharpe: float
     oos_efficiency: float  # out_sample / in_sample (should be > 0.7)
-    
+
     # Walk-forward results
     walk_forward_passed: bool
     parameter_stability: float  # 0-1, higher is more stable
-    
+
     # Monte Carlo stress test
     monte_carlo_passed: bool
     probability_of_ruin: float  # Should be < 0.05
-    
+
     # Summary
     validation_timestamp: datetime
     total_trades: int
     validation_message: str
     ready_to_scale: bool
-    
+
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization"""
         data = {
@@ -184,7 +184,7 @@ class EdgeValidationResult:
             'validation_message': self.validation_message,
             'ready_to_scale': self.ready_to_scale
         }
-        
+
         # Add regime performance if available
         if self.bull_performance:
             data['bull_performance'] = asdict(self.bull_performance)
@@ -192,26 +192,26 @@ class EdgeValidationResult:
             data['bear_performance'] = asdict(self.bear_performance)
         if self.sideways_performance:
             data['sideways_performance'] = asdict(self.sideways_performance)
-            
+
         return data
 
 
 class InstitutionalEdgeValidator:
     """
     Institutional Edge Validator
-    
+
     Validates strategy edge before deploying capital at scale.
-    
+
     Requirements for PROVEN edge:
     1. Sharpe ≥ 1.0 after realistic costs
     2. Positive in all regimes (bull, bear, sideways)
     3. Out-of-sample efficiency ≥ 0.7
     4. Walk-forward optimization stable
     5. Monte Carlo probability of ruin < 5%
-    
+
     If edge is unproven, don't scale capital.
     """
-    
+
     # Edge validation thresholds
     MIN_SHARPE_AFTER_COSTS = 1.0  # Institutional minimum
     MIN_REGIME_WIN_RATE = 0.45    # Minimum 45% win rate per regime
@@ -220,11 +220,11 @@ class InstitutionalEdgeValidator:
     MIN_PARAMETER_STABILITY = 0.60  # Parameters should be stable across windows
     MIN_TRADES_FOR_VALIDATION = 100  # Minimum trades needed
     MIN_TRADES_PER_REGIME = 30       # Minimum trades per regime
-    
+
     def __init__(self, slippage_model: Optional[SlippageModel] = None, results_dir: str = "./data/edge_validation"):
         """
         Initialize Institutional Edge Validator
-        
+
         Args:
             slippage_model: Slippage model for realistic cost calculation
             results_dir: Directory to store validation results
@@ -232,11 +232,11 @@ class InstitutionalEdgeValidator:
         self.slippage_model = slippage_model or SlippageModel()
         self.results_dir = Path(results_dir)
         self.results_dir.mkdir(exist_ok=True, parents=True)
-        
+
         logger.info("✅ Institutional Edge Validator initialized")
         logger.info(f"   Minimum Sharpe (after costs): {self.MIN_SHARPE_AFTER_COSTS}")
         logger.info(f"   Round-trip cost: {self.slippage_model.calculate_round_trip_cost() * 100:.2f}%")
-    
+
     def validate_edge(
         self,
         returns: List[float],
@@ -249,7 +249,7 @@ class InstitutionalEdgeValidator:
     ) -> EdgeValidationResult:
         """
         Validate strategy edge comprehensively
-        
+
         Args:
             returns: List of trade returns (as decimals, e.g., 0.02 = 2%)
             regime_labels: Optional regime labels for each return
@@ -258,7 +258,7 @@ class InstitutionalEdgeValidator:
             walk_forward_stable: Whether walk-forward test passed
             parameter_stability: Parameter stability score (0-1)
             monte_carlo_prob_ruin: Probability of ruin from Monte Carlo
-            
+
         Returns:
             EdgeValidationResult with validation status
         """
@@ -282,32 +282,32 @@ class InstitutionalEdgeValidator:
                 validation_message=f"Insufficient data: {len(returns)} trades (need {self.MIN_TRADES_FOR_VALIDATION})",
                 ready_to_scale=False
             )
-        
+
         # Calculate overall Sharpe ratio
         returns_array = np.array(returns)
         overall_sharpe = self._calculate_sharpe(returns_array)
-        
+
         # Apply realistic costs
         round_trip_cost = self.slippage_model.calculate_round_trip_cost()
         returns_after_costs = returns_array - round_trip_cost
         sharpe_after_costs = self._calculate_sharpe(returns_after_costs)
-        
+
         # Validate regime performance
         bull_perf, bear_perf, sideways_perf = self._validate_regime_performance(
             returns_array, regime_labels
         )
-        
+
         # Calculate out-of-sample efficiency
         oos_efficiency = 0.0
         if in_sample_sharpe and out_sample_sharpe and in_sample_sharpe > 0:
             oos_efficiency = out_sample_sharpe / in_sample_sharpe
-        
+
         # Check Monte Carlo stress test
         monte_carlo_passed = True
         prob_ruin = monte_carlo_prob_ruin or 0.0
         if monte_carlo_prob_ruin is not None:
             monte_carlo_passed = monte_carlo_prob_ruin < self.MAX_PROBABILITY_OF_RUIN
-        
+
         # Determine edge status
         status = self._determine_edge_status(
             sharpe_after_costs=sharpe_after_costs,
@@ -319,7 +319,7 @@ class InstitutionalEdgeValidator:
             parameter_stability=parameter_stability,
             monte_carlo_passed=monte_carlo_passed
         )
-        
+
         # Generate validation message
         validation_message = self._generate_validation_message(
             status=status,
@@ -328,10 +328,10 @@ class InstitutionalEdgeValidator:
             parameter_stability=parameter_stability,
             prob_ruin=prob_ruin
         )
-        
+
         # Determine if ready to scale
         ready_to_scale = (status == EdgeStatus.PROVEN)
-        
+
         result = EdgeValidationResult(
             status=status,
             overall_sharpe=overall_sharpe,
@@ -351,41 +351,41 @@ class InstitutionalEdgeValidator:
             validation_message=validation_message,
             ready_to_scale=ready_to_scale
         )
-        
+
         # Save result
         self._save_result(result)
-        
+
         # Log result
         self._log_result(result)
-        
+
         return result
-    
+
     def _calculate_sharpe(self, returns: np.ndarray, risk_free_rate: float = 0.0) -> float:
         """
         Calculate annualized Sharpe ratio
-        
+
         Args:
             returns: Array of returns
             risk_free_rate: Lower-risk rate (annualized)
-            
+
         Returns:
             Annualized Sharpe ratio
         """
         if len(returns) == 0:
             return 0.0
-        
+
         mean_return = np.mean(returns)
         std_return = np.std(returns)
-        
+
         if std_return == 0:
             return 0.0
-        
+
         # Annualize (assuming daily returns)
         sharpe = (mean_return - risk_free_rate / 252) / std_return
         sharpe_annualized = sharpe * np.sqrt(252)
-        
+
         return sharpe_annualized
-    
+
     def _validate_regime_performance(
         self,
         returns: np.ndarray,
@@ -393,46 +393,46 @@ class InstitutionalEdgeValidator:
     ) -> Tuple[Optional[RegimePerformance], Optional[RegimePerformance], Optional[RegimePerformance]]:
         """
         Validate performance across market regimes
-        
+
         Returns:
             Tuple of (bull_performance, bear_performance, sideways_performance)
         """
         if regime_labels is None or len(regime_labels) != len(returns):
             return None, None, None
-        
+
         regimes = {'bull': [], 'bear': [], 'sideways': []}
-        
+
         for ret, regime in zip(returns, regime_labels):
             regime_lower = regime.lower()
             if regime_lower in regimes:
                 regimes[regime_lower].append(ret)
-        
+
         # Calculate performance for each regime
         bull_perf = self._calculate_regime_performance('bull', regimes['bull'])
         bear_perf = self._calculate_regime_performance('bear', regimes['bear'])
         sideways_perf = self._calculate_regime_performance('sideways', regimes['sideways'])
-        
+
         return bull_perf, bear_perf, sideways_perf
-    
+
     def _calculate_regime_performance(self, regime_name: str, returns: List[float]) -> Optional[RegimePerformance]:
         """Calculate performance metrics for a regime"""
         if len(returns) == 0:
             return None
-        
+
         returns_array = np.array(returns)
         num_trades = len(returns_array)
         win_rate = np.sum(returns_array > 0) / num_trades
         avg_return = np.mean(returns_array)
         sharpe = self._calculate_sharpe(returns_array)
-        
+
         # Calculate max drawdown
         cumulative = np.cumprod(1 + returns_array)
         running_max = np.maximum.accumulate(cumulative)
         drawdown = (cumulative - running_max) / running_max
         max_drawdown = np.min(drawdown)
-        
+
         total_return = cumulative[-1] - 1
-        
+
         return RegimePerformance(
             regime_name=regime_name,
             num_trades=num_trades,
@@ -442,7 +442,7 @@ class InstitutionalEdgeValidator:
             max_drawdown=max_drawdown,
             total_return=total_return
         )
-    
+
     def _determine_edge_status(
         self,
         sharpe_after_costs: float,
@@ -456,7 +456,7 @@ class InstitutionalEdgeValidator:
     ) -> EdgeStatus:
         """
         Determine edge status based on all validation criteria
-        
+
         Edge is PROVEN only if ALL criteria pass:
         1. Sharpe ≥ 1.0 after costs
         2. Positive in all regimes
@@ -467,7 +467,7 @@ class InstitutionalEdgeValidator:
         # Check Sharpe threshold
         if sharpe_after_costs < self.MIN_SHARPE_AFTER_COSTS:
             return EdgeStatus.UNPROVEN
-        
+
         # Check regime performance (if available)
         regimes = [p for p in [bull_perf, bear_perf, sideways_perf] if p is not None]
         if regimes:
@@ -476,26 +476,26 @@ class InstitutionalEdgeValidator:
                     return EdgeStatus.MARGINAL
                 if not regime_perf.has_sufficient_data(self.MIN_TRADES_PER_REGIME):
                     return EdgeStatus.INSUFFICIENT_DATA
-        
+
         # Check out-of-sample efficiency
         if oos_efficiency > 0 and oos_efficiency < self.MIN_OOS_EFFICIENCY:
             return EdgeStatus.MARGINAL
-        
+
         # Check walk-forward stability
         if not walk_forward_passed:
             return EdgeStatus.MARGINAL
-        
+
         # Check parameter stability
         if parameter_stability < self.MIN_PARAMETER_STABILITY:
             return EdgeStatus.MARGINAL
-        
+
         # Check Monte Carlo stress test
         if not monte_carlo_passed:
             return EdgeStatus.MARGINAL
-        
+
         # All criteria passed
         return EdgeStatus.PROVEN
-    
+
     def _generate_validation_message(
         self,
         status: EdgeStatus,
@@ -518,18 +518,18 @@ class InstitutionalEdgeValidator:
                    f"(need ≥{self.MIN_SHARPE_AFTER_COSTS}) - DO NOT SCALE")
         else:
             return "⏳ INSUFFICIENT DATA - Need more trades for validation"
-    
+
     def _save_result(self, result: EdgeValidationResult) -> None:
         """Save validation result to disk"""
         timestamp = result.validation_timestamp.strftime("%Y%m%d_%H%M%S")
         filename = f"edge_validation_{timestamp}.json"
         filepath = self.results_dir / filename
-        
+
         with open(filepath, 'w') as f:
             json.dump(result.to_dict(), f, indent=2)
-        
+
         logger.debug(f"Saved edge validation result to {filepath}")
-    
+
     def _log_result(self, result: EdgeValidationResult) -> None:
         """Log validation result"""
         logger.info("=" * 80)
@@ -540,7 +540,7 @@ class InstitutionalEdgeValidator:
         logger.info(f"Overall Sharpe (before costs): {result.overall_sharpe:.3f}")
         logger.info(f"Total Trades: {result.total_trades}")
         logger.info("")
-        
+
         if result.bull_performance:
             logger.info(f"Bull Market: Sharpe {result.bull_performance.sharpe_ratio:.2f}, "
                        f"Win Rate {result.bull_performance.win_rate:.1%}, "
@@ -553,13 +553,13 @@ class InstitutionalEdgeValidator:
             logger.info(f"Sideways Market: Sharpe {result.sideways_performance.sharpe_ratio:.2f}, "
                        f"Win Rate {result.sideways_performance.win_rate:.1%}, "
                        f"{result.sideways_performance.num_trades} trades")
-        
+
         if result.in_sample_sharpe > 0:
             logger.info("")
             logger.info(f"In-Sample Sharpe: {result.in_sample_sharpe:.3f}")
             logger.info(f"Out-of-Sample Sharpe: {result.out_sample_sharpe:.3f}")
             logger.info(f"OOS Efficiency: {result.oos_efficiency:.1%}")
-        
+
         logger.info("")
         logger.info(f"Walk-Forward Stable: {result.walk_forward_passed}")
         logger.info(f"Parameter Stability: {result.parameter_stability:.1%}")
@@ -570,18 +570,18 @@ class InstitutionalEdgeValidator:
         logger.info("")
         logger.info(result.validation_message)
         logger.info("=" * 80)
-    
+
     def load_latest_result(self) -> Optional[EdgeValidationResult]:
         """Load the most recent validation result"""
         json_files = list(self.results_dir.glob("edge_validation_*.json"))
         if not json_files:
             return None
-        
+
         latest_file = max(json_files, key=lambda p: p.stat().st_mtime)
-        
+
         with open(latest_file, 'r') as f:
             data = json.load(f)
-        
+
         # Reconstruct EdgeValidationResult
         # (simplified - in production would need full reconstruction)
         return data
@@ -595,12 +595,12 @@ def validate_strategy_edge(
 ) -> EdgeValidationResult:
     """
     Quick function to validate strategy edge
-    
+
     Args:
         returns: List of trade returns
         regime_labels: Optional regime labels
         **kwargs: Additional arguments for validation
-        
+
     Returns:
         EdgeValidationResult
     """

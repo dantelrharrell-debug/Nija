@@ -132,13 +132,13 @@ class TestMyFeatureFlag(unittest.TestCase):
     def test_flag_is_defined(self):
         # Test the global constant exists
         self.assertIsInstance(PROFIT_CONFIRMATION_AVAILABLE, bool)
-    
+
     def test_flag_can_be_toggled(self):
         # Test environment variable control
         import os
         os.environ['FEATURE_PROFIT_CONFIRMATION'] = 'false'
         # ... test with flag disabled
-        
+
         os.environ['FEATURE_PROFIT_CONFIRMATION'] = 'true'
         # ... test with flag enabled
 ```
@@ -226,11 +226,11 @@ class TradingBot:
         self.profit_logger = None
         if PROFIT_CONFIRMATION_AVAILABLE:
             self.profit_logger = ProfitConfirmationLogger()
-    
+
     def close_position(self, symbol, profit_pct, profit_usd):
         # Always log trade closure
         logger.info(f"Closed {symbol} with {profit_pct:.2f}% profit")
-        
+
         # Optionally track profit confirmation
         if self.profit_logger:
             self.profit_logger.log_profit_confirmation(
@@ -268,7 +268,7 @@ class TestProfitConfirmation(unittest.TestCase):
     def test_with_flag_enabled(self):
         os.environ['FEATURE_PROFIT_CONFIRMATION'] = 'true'
         # Test code that uses profit confirmation
-        
+
     def test_with_flag_disabled(self):
         os.environ['FEATURE_PROFIT_CONFIRMATION'] = 'false'
         # Test code works without profit confirmation

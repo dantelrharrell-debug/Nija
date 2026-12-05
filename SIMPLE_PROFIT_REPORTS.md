@@ -44,7 +44,7 @@ logger.print_simple_report(
 
 You can generate reports for:
 - **24 hours** (default) - Yesterday to now
-- **48 hours** - Two days ago to now  
+- **48 hours** - Two days ago to now
 - **72 hours** - Three days ago to now (maximum)
 
 ```python

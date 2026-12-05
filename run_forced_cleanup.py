@@ -59,54 +59,54 @@ Safety:
   - All actions are logged with profit status tracking
         """
     )
-    
+
     parser.add_argument(
         '--dry-run',
         action='store_true',
         help='Preview mode - show what would be closed without executing'
     )
-    
+
     parser.add_argument(
         '--dust',
         type=float,
         default=1.00,
         help='Dust threshold in USD (default: 1.00)'
     )
-    
+
     parser.add_argument(
         '--max-positions',
         type=int,
         default=8,
         help='Maximum positions allowed (default: 8)'
     )
-    
+
     parser.add_argument(
         '--yes',
         action='store_true',
         help='Skip confirmation prompt (auto-confirm)'
     )
-    
+
     parser.add_argument(
         '--include-open-orders',
         action='store_true',
         help='Cancel open orders for positions being cleaned up'
     )
-    
+
     parser.add_argument(
         '--startup-only',
         action='store_true',
         help='Nuclear mode - cancel open orders only on startup (one-time cleanup)'
     )
-    
+
     parser.add_argument(
         '--cancel-if',
         type=str,
         default=None,
         help='Selective cancellation conditions (e.g., "usd_value<1.0,rank>max_positions")'
     )
-    
+
     args = parser.parse_args()
-    
+
     logger.info("")
     logger.info("=" * 70)
     logger.info("🧹 NIJA FORCED POSITION CLEANUP")
@@ -125,7 +125,7 @@ Safety:
     logger.info(f"   Timestamp: {datetime.now().isoformat()}")
     logger.info("=" * 70)
     logger.info("")
-    
+
     # Import forced cleanup engine
     try:
         from forced_position_cleanup import ForcedPositionCleanup
@@ -133,7 +133,7 @@ Safety:
         logger.error("❌ Failed to import forced_position_cleanup module")
         logger.error("   Make sure you're running from the repository root")
         return 1
-    
+
     # Import multi-account manager
     try:
         from multi_account_broker_manager import multi_account_broker_manager
@@ -141,7 +141,7 @@ Safety:
         logger.error("❌ Failed to import multi_account_broker_manager")
         logger.error("   Multi-account support not available")
         multi_account_broker_manager = None
-    
+
     # Initialize cleanup engine
     cleanup = ForcedPositionCleanup(
         dust_threshold_usd=args.dust,
@@ -151,7 +151,7 @@ Safety:
         startup_only=args.startup_only,
         cancel_conditions=args.cancel_if
     )
-    
+
     # Confirmation prompt (unless --yes or --dry-run)
     if not args.dry_run and not args.yes:
         logger.warning("")
@@ -163,14 +163,14 @@ Safety:
             logger.info("❌ Cleanup cancelled by user")
             return 0
         logger.info("")
-    
+
     # Execute cleanup
     try:
         if multi_account_broker_manager:
             # Multi-account cleanup
             logger.info("🌐 Running multi-account cleanup...")
             summary = cleanup.cleanup_all_accounts(multi_account_broker_manager)
-            
+
             logger.info("")
             logger.info("=" * 70)
             logger.info("📊 FINAL SUMMARY")
@@ -183,24 +183,24 @@ Safety:
             logger.info(f"   Total reduction: {summary['reduction']}")
             logger.info("=" * 70)
             logger.info("")
-            
+
             if args.dry_run:
                 logger.info("ℹ️  This was a DRY RUN - no trades were executed")
                 logger.info("   Remove --dry-run to execute for real")
             else:
                 logger.info("✅ CLEANUP COMPLETE")
                 logger.info("   All positions have been processed")
-            
+
         else:
             # Single account fallback
             logger.warning("⚠️  Multi-account manager not available")
             logger.warning("   Falling back to single-account mode")
-            
+
             # Try to get platform broker
             try:
                 from broker_manager import BrokerManager, BrokerType
                 broker_mgr = BrokerManager()
-                
+
                 # Try Coinbase first
                 from broker_integration import BrokerFactory
                 broker = BrokerFactory.create_broker('coinbase')
@@ -220,13 +220,13 @@ Safety:
                 else:
                     logger.error("❌ Failed to connect to broker")
                     return 1
-                    
+
             except Exception as broker_err:
                 logger.error(f"❌ Failed to initialize broker: {broker_err}")
                 return 1
-        
+
         return 0
-        
+
     except Exception as e:
         logger.error("")
         logger.error("=" * 70)
@@ -235,7 +235,7 @@ Safety:
         logger.error(f"   Error: {e}")
         logger.error("=" * 70)
         logger.error("")
-        
+
         import traceback
         logger.error(traceback.format_exc())
         return 1

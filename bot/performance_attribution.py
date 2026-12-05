@@ -56,34 +56,34 @@ class TradeAttribution:
     symbol: str
     strategy: str
     market_regime: str
-    
+
     # Trade details
     entry_price: float
     exit_price: Optional[float]
     position_size: float
     side: str  # 'long' or 'short'
-    
+
     # Performance
     pnl: float
     pnl_pct: float
     fees: float
     net_pnl: float
-    
+
     # Risk metrics
     risk_capital: float  # Capital at risk
     risk_reward_ratio: float
     holding_period_hours: Optional[float]
-    
+
     # Attribution dimensions (optional)
     signal_type: Optional[str] = None  # e.g., 'RSI_oversold', 'momentum_breakout'
     sector: Optional[str] = None  # e.g., 'DeFi', 'Layer1', 'Memecoins'
     asset_class: Optional[str] = None  # e.g., 'crypto', 'forex', 'stocks'
-    
+
     # Attribution factors (optional)
     market_return: Optional[float] = None  # Benchmark return during trade
     alpha: Optional[float] = None  # Excess return vs benchmark
     beta: Optional[float] = None  # Correlation to market
-    
+
     def to_dict(self) -> Dict:
         """Convert to dictionary"""
         d = asdict(self)
@@ -95,24 +95,24 @@ class TradeAttribution:
 class StrategyAttribution:
     """Attribution metrics for a specific strategy"""
     strategy_name: str
-    
+
     # Performance
     total_pnl: float
     total_pnl_pct: float
     contribution_to_total_pnl: float  # % of total portfolio PnL
-    
+
     # Trade stats
     trade_count: int
     win_count: int
     loss_count: int
     win_rate: float
-    
+
     # Risk metrics
     avg_pnl_per_trade: float
     max_win: float
     max_loss: float
     sharpe_ratio: float
-    
+
     # Capital allocation
     avg_capital_allocated: float
     max_capital_allocated: float
@@ -123,13 +123,13 @@ class StrategyAttribution:
 class RegimeAttribution:
     """Attribution metrics for a market regime"""
     regime: str
-    
+
     # Performance
     total_pnl: float
     trade_count: int
     win_rate: float
     avg_pnl_per_trade: float
-    
+
     # Time in regime
     time_in_regime_hours: float
     time_in_regime_pct: float  # % of total trading time
@@ -141,14 +141,14 @@ class TimeAttribution:
     period_start: datetime
     period_end: datetime
     period_type: str  # 'daily', 'weekly', 'monthly'
-    
+
     # Performance
     period_pnl: float
     period_return_pct: float
-    
+
     # Breakdown by strategy
     strategy_contributions: Dict[str, float]
-    
+
     # Risk metrics
     period_sharpe: float
     period_max_drawdown: float
@@ -157,39 +157,39 @@ class TimeAttribution:
 class PerformanceAttribution:
     """
     Comprehensive Performance Attribution System
-    
+
     Tracks and analyzes performance across multiple dimensions:
     - Strategy attribution
     - Market regime attribution
     - Time period attribution
     - Risk factor attribution
-    
+
     Provides deep insights into sources of returns and risk.
     """
-    
+
     def __init__(self, data_dir: str = "./data/attribution"):
         """
         Initialize performance attribution system
-        
+
         Args:
             data_dir: Directory to store attribution data
         """
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(exist_ok=True, parents=True)
-        
+
         # Trade-level attribution
         self.trades: List[TradeAttribution] = []
-        
+
         # Aggregated attributions
         self.strategy_attributions: Dict[str, StrategyAttribution] = {}
         self.regime_attributions: Dict[str, RegimeAttribution] = {}
-        
+
         # Configuration
         self.benchmark_symbol: Optional[str] = "BTC-USD"  # Default benchmark
-        
+
         # Load existing data
         self._load_data()
-        
+
         logger.info("=" * 70)
         logger.info("📊 PERFORMANCE ATTRIBUTION SYSTEM INITIALIZED")
         logger.info("=" * 70)
@@ -197,7 +197,7 @@ class PerformanceAttribution:
         logger.info(f"   Trades tracked: {len(self.trades)}")
         logger.info(f"   Strategies: {len(self.strategy_attributions)}")
         logger.info("=" * 70)
-    
+
     def record_trade(
         self,
         trade_id: str,
@@ -218,7 +218,7 @@ class PerformanceAttribution:
     ) -> TradeAttribution:
         """
         Record a trade for attribution analysis
-        
+
         Args:
             trade_id: Unique trade identifier
             symbol: Trading symbol
@@ -235,16 +235,16 @@ class PerformanceAttribution:
             signal_type: Type of signal that triggered trade (optional)
             sector: Market sector/category (optional)
             asset_class: Asset class (optional)
-        
+
         Returns:
             TradeAttribution object
         """
         timestamp = timestamp or datetime.now()
-        
+
         # Calculate metrics
         net_pnl = pnl - fees
         pnl_pct = (pnl / (entry_price * position_size)) * 100 if entry_price * position_size > 0 else 0.0
-        
+
         # Calculate risk-reward ratio
         if exit_price and entry_price:
             if side.lower() == 'long':
@@ -253,10 +253,10 @@ class PerformanceAttribution:
                 risk_reward = abs(entry_price - exit_price) / abs(entry_price - (entry_price * 1.02))
         else:
             risk_reward = 0.0
-        
+
         # Calculate holding period
         holding_period_hours = None  # Would need entry/exit timestamps
-        
+
         # Create attribution record
         trade_attr = TradeAttribution(
             trade_id=trade_id,
@@ -279,24 +279,24 @@ class PerformanceAttribution:
             sector=sector,
             asset_class=asset_class
         )
-        
+
         self.trades.append(trade_attr)
-        
+
         # Update aggregated attributions
         self._update_strategy_attribution(trade_attr)
         self._update_regime_attribution(trade_attr)
-        
+
         # Save data
         self._save_data()
-        
+
         logger.debug(f"📊 Recorded trade attribution: {trade_id} | Strategy: {strategy} | PnL: ${net_pnl:.2f}")
-        
+
         return trade_attr
-    
+
     def _update_strategy_attribution(self, trade: TradeAttribution):
         """Update strategy-level attribution metrics"""
         strategy = trade.strategy
-        
+
         if strategy not in self.strategy_attributions:
             # Initialize strategy attribution
             self.strategy_attributions[strategy] = StrategyAttribution(
@@ -316,35 +316,35 @@ class PerformanceAttribution:
                 max_capital_allocated=0.0,
                 capital_efficiency=0.0
             )
-        
+
         attr = self.strategy_attributions[strategy]
-        
+
         # Update metrics
         attr.total_pnl += trade.net_pnl
         attr.trade_count += 1
-        
+
         if trade.net_pnl > 0:
             attr.win_count += 1
             attr.max_win = max(attr.max_win, trade.net_pnl)
         else:
             attr.loss_count += 1
             attr.max_loss = min(attr.max_loss, trade.net_pnl)
-        
+
         # Recalculate derived metrics
         attr.win_rate = (attr.win_count / attr.trade_count * 100) if attr.trade_count > 0 else 0.0
         attr.avg_pnl_per_trade = attr.total_pnl / attr.trade_count if attr.trade_count > 0 else 0.0
-        
+
         # Update capital metrics
         attr.max_capital_allocated = max(attr.max_capital_allocated, trade.risk_capital)
-        
+
         # Calculate average capital (running average)
         prev_avg = attr.avg_capital_allocated
         n = attr.trade_count
         attr.avg_capital_allocated = ((prev_avg * (n - 1)) + trade.risk_capital) / n
-        
+
         # Capital efficiency (return per unit of capital)
         attr.capital_efficiency = (attr.total_pnl / attr.avg_capital_allocated) if attr.avg_capital_allocated > 0 else 0.0
-        
+
         # Calculate Sharpe ratio for strategy
         strategy_trades = [t for t in self.trades if t.strategy == strategy]
         if len(strategy_trades) > 1:
@@ -352,11 +352,11 @@ class PerformanceAttribution:
             mean_return = np.mean(returns)
             std_return = np.std(returns)
             attr.sharpe_ratio = (mean_return / std_return * np.sqrt(252)) if std_return > 0 else 0.0
-    
+
     def _update_regime_attribution(self, trade: TradeAttribution):
         """Update market regime attribution metrics"""
         regime = trade.market_regime
-        
+
         if regime not in self.regime_attributions:
             self.regime_attributions[regime] = RegimeAttribution(
                 regime=regime,
@@ -367,47 +367,47 @@ class PerformanceAttribution:
                 time_in_regime_hours=0.0,
                 time_in_regime_pct=0.0
             )
-        
+
         attr = self.regime_attributions[regime]
-        
+
         # Update metrics
         attr.total_pnl += trade.net_pnl
         attr.trade_count += 1
-        
+
         # Recalculate win rate
         regime_trades = [t for t in self.trades if t.market_regime == regime]
         wins = sum(1 for t in regime_trades if t.net_pnl > 0)
         attr.win_rate = (wins / len(regime_trades) * 100) if regime_trades else 0.0
         attr.avg_pnl_per_trade = attr.total_pnl / attr.trade_count if attr.trade_count > 0 else 0.0
-    
+
     def get_strategy_attribution(self, strategy: Optional[str] = None) -> Dict[str, StrategyAttribution]:
         """
         Get strategy attribution metrics
-        
+
         Args:
             strategy: Specific strategy name (None for all)
-        
+
         Returns:
             Dictionary of strategy attributions
         """
         if strategy:
             return {strategy: self.strategy_attributions.get(strategy)}
         return self.strategy_attributions.copy()
-    
+
     def get_regime_attribution(self, regime: Optional[str] = None) -> Dict[str, RegimeAttribution]:
         """
         Get market regime attribution metrics
-        
+
         Args:
             regime: Specific regime (None for all)
-        
+
         Returns:
             Dictionary of regime attributions
         """
         if regime:
             return {regime: self.regime_attributions.get(regime)}
         return self.regime_attributions.copy()
-    
+
     def get_time_attribution(
         self,
         start_date: datetime,
@@ -416,26 +416,26 @@ class PerformanceAttribution:
     ) -> List[TimeAttribution]:
         """
         Get time-based attribution
-        
+
         Args:
             start_date: Start of period
             end_date: End of period
             period_type: 'daily', 'weekly', or 'monthly'
-        
+
         Returns:
             List of TimeAttribution objects
         """
         attributions = []
-        
+
         # Filter trades in date range
         period_trades = [
             t for t in self.trades
             if start_date <= t.timestamp <= end_date
         ]
-        
+
         if not period_trades:
             return attributions
-        
+
         # Group by period
         if period_type == 'daily':
             delta = timedelta(days=1)
@@ -445,32 +445,32 @@ class PerformanceAttribution:
             delta = timedelta(days=30)
         else:
             delta = timedelta(days=1)
-        
+
         current_start = start_date
         while current_start < end_date:
             current_end = min(current_start + delta, end_date)
-            
+
             # Get trades in this period
             period_subset = [
                 t for t in period_trades
                 if current_start <= t.timestamp < current_end
             ]
-            
+
             if period_subset:
                 # Calculate period metrics
                 period_pnl = sum(t.net_pnl for t in period_subset)
-                
+
                 # Strategy contributions
                 strategy_contributions = {}
                 for trade in period_subset:
                     if trade.strategy not in strategy_contributions:
                         strategy_contributions[trade.strategy] = 0.0
                     strategy_contributions[trade.strategy] += trade.net_pnl
-                
+
                 # Calculate period return %
                 total_capital = sum(t.risk_capital for t in period_subset)
                 period_return_pct = (period_pnl / total_capital * 100) if total_capital > 0 else 0.0
-                
+
                 # Calculate period Sharpe
                 returns = [t.pnl_pct for t in period_subset]
                 if len(returns) > 1:
@@ -479,7 +479,7 @@ class PerformanceAttribution:
                     period_sharpe = (mean_return / std_return) if std_return > 0 else 0.0
                 else:
                     period_sharpe = 0.0
-                
+
                 # Calculate max drawdown in period
                 cumulative_pnl = 0.0
                 peak = 0.0
@@ -489,7 +489,7 @@ class PerformanceAttribution:
                     peak = max(peak, cumulative_pnl)
                     dd = ((peak - cumulative_pnl) / peak * 100) if peak > 0 else 0.0
                     max_dd = max(max_dd, dd)
-                
+
                 # Create attribution
                 attr = TimeAttribution(
                     period_start=current_start,
@@ -501,17 +501,17 @@ class PerformanceAttribution:
                     period_sharpe=period_sharpe,
                     period_max_drawdown=max_dd
                 )
-                
+
                 attributions.append(attr)
-            
+
             current_start = current_end
-        
+
         return attributions
-    
+
     def generate_attribution_report(self) -> str:
         """
         Generate comprehensive attribution report
-        
+
         Returns:
             Formatted attribution report string
         """
@@ -523,16 +523,16 @@ class PerformanceAttribution:
             f"Total Trades Analyzed: {len(self.trades)}",
             ""
         ]
-        
+
         # Calculate total PnL
         total_pnl = sum(t.net_pnl for t in self.trades)
-        
+
         # Strategy Attribution
         report.extend([
             "📊 STRATEGY ATTRIBUTION",
             "-" * 90
         ])
-        
+
         if self.strategy_attributions:
             # Sort by total PnL
             sorted_strategies = sorted(
@@ -540,10 +540,10 @@ class PerformanceAttribution:
                 key=lambda x: x[1].total_pnl,
                 reverse=True
             )
-            
+
             for strategy_name, attr in sorted_strategies:
                 contribution_pct = (attr.total_pnl / total_pnl * 100) if total_pnl != 0 else 0.0
-                
+
                 report.extend([
                     f"\n  Strategy: {strategy_name}",
                     f"    Total PnL:              ${attr.total_pnl:>12,.2f} ({contribution_pct:+.1f}%)",
@@ -557,25 +557,25 @@ class PerformanceAttribution:
                 ])
         else:
             report.append("    No strategy data available")
-        
+
         report.append("")
-        
+
         # Market Regime Attribution
         report.extend([
             "🌐 MARKET REGIME ATTRIBUTION",
             "-" * 90
         ])
-        
+
         if self.regime_attributions:
             sorted_regimes = sorted(
                 self.regime_attributions.items(),
                 key=lambda x: x[1].total_pnl,
                 reverse=True
             )
-            
+
             for regime_name, attr in sorted_regimes:
                 contribution_pct = (attr.total_pnl / total_pnl * 100) if total_pnl != 0 else 0.0
-                
+
                 report.extend([
                     f"\n  Regime: {regime_name}",
                     f"    Total PnL:              ${attr.total_pnl:>12,.2f} ({contribution_pct:+.1f}%)",
@@ -585,9 +585,9 @@ class PerformanceAttribution:
                 ])
         else:
             report.append("    No regime data available")
-        
+
         report.append("")
-        
+
         # Summary
         report.extend([
             "📈 SUMMARY",
@@ -598,23 +598,23 @@ class PerformanceAttribution:
             f"  Regimes Encountered:      {len(self.regime_attributions):>12}",
             ""
         ])
-        
+
         report.append("=" * 90 + "\n")
-        
+
         return "\n".join(report)
-    
+
     def _load_data(self):
         """Load attribution data from disk"""
         trades_file = self.data_dir / "trades.json"
-        
+
         if not trades_file.exists():
             logger.info("No historical attribution data found")
             return
-        
+
         try:
             with open(trades_file, 'r') as f:
                 data = json.load(f)
-            
+
             # Reconstruct trades
             for item in data:
                 trade = TradeAttribution(
@@ -638,28 +638,28 @@ class PerformanceAttribution:
                     alpha=item.get('alpha'),
                     beta=item.get('beta')
                 )
-                
+
                 self.trades.append(trade)
                 self._update_strategy_attribution(trade)
                 self._update_regime_attribution(trade)
-            
+
             logger.info(f"✅ Loaded {len(self.trades)} attribution records")
-        
+
         except Exception as e:
             logger.error(f"Error loading attribution data: {e}")
-    
+
     def _save_data(self):
         """Save attribution data to disk"""
         trades_file = self.data_dir / "trades.json"
-        
+
         try:
             data = [trade.to_dict() for trade in self.trades]
-            
+
             with open(trades_file, 'w') as f:
                 json.dump(data, f, indent=2)
-            
+
             logger.debug(f"Saved {len(self.trades)} attribution records")
-        
+
         except Exception as e:
             logger.error(f"Error saving attribution data: {e}")
 
@@ -671,36 +671,36 @@ _performance_attribution: Optional[PerformanceAttribution] = None
 def get_performance_attribution(reset: bool = False) -> PerformanceAttribution:
     """
     Get or create the performance attribution singleton
-    
+
     Args:
         reset: Force reset and create new instance
-    
+
     Returns:
         PerformanceAttribution instance
     """
     global _performance_attribution
-    
+
     if _performance_attribution is None or reset:
         _performance_attribution = PerformanceAttribution()
-    
+
     return _performance_attribution
 
 
 if __name__ == "__main__":
     # Test/demonstration
     import logging
-    
+
     logging.basicConfig(
         level=logging.INFO,
         format='%(levelname)s - %(message)s'
     )
-    
+
     # Create attribution system
     attribution = get_performance_attribution()
-    
+
     # Simulate some trades
     print("\n📊 Simulating trades for attribution analysis...\n")
-    
+
     # Strategy A - Momentum strategy
     attribution.record_trade(
         trade_id="trade_001",
@@ -715,7 +715,7 @@ if __name__ == "__main__":
         fees=2.0,
         risk_capital=4500.0
     )
-    
+
     attribution.record_trade(
         trade_id="trade_002",
         symbol="ETH-USD",
@@ -729,7 +729,7 @@ if __name__ == "__main__":
         fees=3.0,
         risk_capital=3000.0
     )
-    
+
     # Strategy B - Mean reversion
     attribution.record_trade(
         trade_id="trade_003",
@@ -744,7 +744,7 @@ if __name__ == "__main__":
         fees=2.0,
         risk_capital=4400.0
     )
-    
+
     # Losing trade
     attribution.record_trade(
         trade_id="trade_004",
@@ -759,10 +759,10 @@ if __name__ == "__main__":
         fees=1.5,
         risk_capital=1000.0
     )
-    
+
     # Generate and print report
     print(attribution.generate_attribution_report())
-    
+
     # Test time attribution
     print("\n📅 Time-based attribution (last 7 days):\n")
     time_attrs = attribution.get_time_attribution(
@@ -770,7 +770,7 @@ if __name__ == "__main__":
         end_date=datetime.now(),
         period_type='daily'
     )
-    
+
     for attr in time_attrs:
         print(f"Period: {attr.period_start.date()} to {attr.period_end.date()}")
         print(f"  PnL: ${attr.period_pnl:.2f} ({attr.period_return_pct:+.2f}%)")

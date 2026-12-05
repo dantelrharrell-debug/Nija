@@ -3,7 +3,7 @@ NIJA Institutional Integration Layer
 
 Integrates the three-tier enhancement system with existing NIJA infrastructure:
 1. Entry Audit System → Strategy and Validator
-2. Position Architecture → Execution Engine and Position Manager  
+2. Position Architecture → Execution Engine and Position Manager
 3. Capital Tier Scaling → Risk Manager and Position Sizing
 
 This module provides a unified interface for institutional-grade trading.
@@ -107,20 +107,20 @@ class InstitutionalContext:
     # Account state
     account_balance: float
     available_capital: float
-    
+
     # Tier information
     tier_level: str
     tier_config: Dict
-    
+
     # Position state
     current_positions: int
     max_positions: int
     total_exposure_pct: float
-    
+
     # Locks and restrictions
     drawdown_locked: bool
     drawdown_reason: Optional[str]
-    
+
     # Entry requirements
     min_confidence: float
     min_quality: float
@@ -131,36 +131,36 @@ class InstitutionalContext:
 class InstitutionalIntegration:
     """
     Unified institutional trading integration.
-    
+
     Provides a single interface for:
     - Entry validation and audit logging
     - Position architecture enforcement
     - Capital tier scaling
     """
-    
+
     def __init__(self, initial_balance: float, broker_name: str = "coinbase"):
         """
         Initialize institutional integration.
-        
+
         Args:
             initial_balance: Starting account balance
             broker_name: Broker/exchange name
         """
         self.broker_name = broker_name
-        
+
         # Initialize systems
         self.entry_audit = None
         self.position_arch = None
         self.capital_tier = None
-        
+
         if ENTRY_AUDIT_AVAILABLE:
             self.entry_audit = get_entry_audit_system()
             logger.info("✅ Entry Audit System connected")
-        
+
         if CAPITAL_TIER_AVAILABLE:
             self.capital_tier = get_capital_tier_system(initial_balance)
             logger.info("✅ Capital Tier System connected")
-        
+
         if POSITION_ARCHITECTURE_AVAILABLE and self.capital_tier:
             tier_config = self.capital_tier.get_config()
             max_positions = tier_config.max_positions[1]  # Use max from range
@@ -170,25 +170,25 @@ class InstitutionalIntegration:
                 max_positions
             )
             logger.info("✅ Position Architecture connected")
-        
+
         self.all_systems_active = (
-            ENTRY_AUDIT_AVAILABLE and 
-            POSITION_ARCHITECTURE_AVAILABLE and 
+            ENTRY_AUDIT_AVAILABLE and
+            POSITION_ARCHITECTURE_AVAILABLE and
             CAPITAL_TIER_AVAILABLE
         )
-        
+
         if self.all_systems_active:
             logger.info("🏛️ Institutional Integration ACTIVE - All systems online")
         else:
             logger.warning("⚠️ Institutional Integration PARTIAL - Some systems unavailable")
-    
+
     def update_balance(self, new_balance: float):
         """Update account balance across all systems"""
         if self.capital_tier:
             old_tier = self.capital_tier.current_tier
             self.capital_tier.update_balance(new_balance)
             new_tier = self.capital_tier.current_tier
-            
+
             # If tier changed, update position architecture
             if self.position_arch and old_tier != new_tier:
                 tier_config = self.capital_tier.get_config()
@@ -199,18 +199,18 @@ class InstitutionalIntegration:
                     max_positions
                 )
                 logger.info(f"🔄 Position architecture updated for new tier: {new_tier.value}")
-    
+
     def get_context(self) -> Optional[InstitutionalContext]:
         """Get unified institutional context"""
         if not self.all_systems_active:
             return None
-        
+
         tier_info = self.capital_tier.get_tier_info()
         tier_config = self.capital_tier.get_config()
         arch_status = self.position_arch.get_architecture_status()
-        
+
         is_locked, lock_reason = self.position_arch.drawdown_lock.is_locked()
-        
+
         return InstitutionalContext(
             account_balance=self.capital_tier.current_balance,
             available_capital=self.capital_tier.current_balance * (1.0 - arch_status['exposure']['total_pct']),
@@ -226,7 +226,7 @@ class InstitutionalIntegration:
             require_high_confidence=tier_config.require_high_confidence,
             prioritize_stability=tier_config.prioritize_stability
         )
-    
+
     def validate_entry_comprehensive(
         self,
         symbol: str,
@@ -244,7 +244,7 @@ class InstitutionalIntegration:
     ) -> Tuple[bool, str, Optional[str]]:
         """
         Comprehensive entry validation using all three systems.
-        
+
         Args:
             symbol: Trading symbol
             signal_type: LONG or SHORT
@@ -256,16 +256,16 @@ class InstitutionalIntegration:
             proposed_size_usd: Proposed position size
             stop_loss_price: Stop loss price
             adx, rsi, volume_24h: Market indicators
-            
+
         Returns:
             (allowed, reason, audit_id) - audit_id for outcome tracking
         """
         if not self.all_systems_active:
             return True, "Institutional integration not active - allowing entry", None
-        
+
         context = self.get_context()
         audit_id = str(uuid.uuid4())
-        
+
         # Build signal hierarchy
         signal_hierarchy = SignalHierarchy(
             primary_trigger=self._map_trigger(primary_trigger),
@@ -277,13 +277,13 @@ class InstitutionalIntegration:
             adx_contribution=signal_contributions.get('adx', 0.0),
             bollinger_contribution=signal_contributions.get('bollinger', 0.0)
         )
-        
+
         # Determine entry quality
         entry_quality = self._classify_quality(confidence)
-        
+
         # Validation steps
         validation_steps = []
-        
+
         # Step 1: Check duplicate entry
         if self.entry_audit.check_duplicate_entry(symbol, lookback_minutes=5):
             return self._reject_entry(
@@ -293,7 +293,7 @@ class InstitutionalIntegration:
                 "DUPLICATE_ENTRY", RejectionCategory.RISK_MANAGEMENT,
                 "Duplicate entry detected within 5 minutes", validation_steps
             )
-        
+
         validation_steps.append(EntryValidationStep(
             step_name="Duplicate Check",
             passed=True,
@@ -302,7 +302,7 @@ class InstitutionalIntegration:
             reason="No duplicate entry",
             timestamp=datetime.now()
         ))
-        
+
         # Step 2: Check drawdown lock
         if context.drawdown_locked:
             return self._reject_entry(
@@ -312,7 +312,7 @@ class InstitutionalIntegration:
                 "DRAWDOWN_LOCK", RejectionCategory.RISK_MANAGEMENT,
                 f"Drawdown lock active: {context.drawdown_reason}", validation_steps
             )
-        
+
         validation_steps.append(EntryValidationStep(
             step_name="Drawdown Lock",
             passed=True,
@@ -321,7 +321,7 @@ class InstitutionalIntegration:
             reason="No drawdown lock",
             timestamp=datetime.now()
         ))
-        
+
         # Step 3: Check tier-based signal requirements
         tier_accept, tier_reason = self.capital_tier.should_accept_signal(confidence, entry_score)
         if not tier_accept:
@@ -332,7 +332,7 @@ class InstitutionalIntegration:
                 "TIER_REQUIREMENTS", RejectionCategory.SIGNAL_QUALITY,
                 tier_reason, validation_steps
             )
-        
+
         validation_steps.append(EntryValidationStep(
             step_name="Tier Requirements",
             passed=True,
@@ -341,7 +341,7 @@ class InstitutionalIntegration:
             reason="Signal meets tier requirements",
             timestamp=datetime.now()
         ))
-        
+
         # Step 4: Check position architecture limits
         can_open, arch_reason = self.position_arch.can_open_position(symbol, proposed_size_usd)
         if not can_open:
@@ -352,7 +352,7 @@ class InstitutionalIntegration:
                 "POSITION_LIMIT", RejectionCategory.POSITION_LIMIT,
                 arch_reason, validation_steps
             )
-        
+
         validation_steps.append(EntryValidationStep(
             step_name="Position Architecture",
             passed=True,
@@ -361,7 +361,7 @@ class InstitutionalIntegration:
             reason="Position limits OK",
             timestamp=datetime.now()
         ))
-        
+
         # All validations passed - log approved entry
         self._approve_entry(
             audit_id, symbol, signal_type, entry_score, confidence,
@@ -369,16 +369,16 @@ class InstitutionalIntegration:
             price, stop_loss_price, context, adx, rsi, volume_24h,
             validation_steps
         )
-        
+
         return True, "Entry approved by institutional validation", audit_id
-    
-    def register_position_opened(self, symbol: str, size_usd: float, 
+
+    def register_position_opened(self, symbol: str, size_usd: float,
                                 entry_price: float, side: str, stop_loss: float,
                                 audit_id: Optional[str] = None):
         """Register that a position was opened"""
         if self.position_arch:
             self.position_arch.register_position(symbol, size_usd, entry_price, side, stop_loss)
-        
+
         if self.entry_audit and audit_id:
             # Update audit record with execution details
             for record in self.entry_audit.recent_audits:
@@ -388,58 +388,58 @@ class InstitutionalIntegration:
                     record.execution_timestamp = datetime.now()
                     record.actual_slippage_pct = 0.0  # Would calculate from expected vs actual
                     break
-    
+
     def update_position_price(self, symbol: str, current_price: float):
         """Update position with current price"""
         if self.position_arch:
             self.position_arch.update_position(symbol, current_price)
-    
-    def register_position_closed(self, symbol: str, exit_price: float, 
+
+    def register_position_closed(self, symbol: str, exit_price: float,
                                 pnl_usd: float, audit_id: Optional[str] = None):
         """Register that a position was closed"""
         if self.position_arch:
             self.position_arch.close_position(symbol, exit_price, pnl_usd)
-        
+
         if self.entry_audit and audit_id:
             self.entry_audit.update_outcome(audit_id, exit_price, pnl_usd, datetime.now())
-    
+
     def get_positions_to_force_close(self) -> List[str]:
         """Get list of positions that should be force-closed"""
         if self.position_arch:
             return self.position_arch.get_positions_to_force_close()
         return []
-    
+
     def should_reduce_positions(self) -> Tuple[bool, int]:
         """Check if positions should be reduced due to volatility"""
         if self.position_arch:
             return self.position_arch.should_reduce_positions()
         return False, 0
-    
+
     def calculate_position_size(self, signal_confidence: float) -> float:
         """Calculate position size based on tier and confidence"""
         if not self.capital_tier:
             return 0.0
-        
+
         context = self.get_context()
         if not context:
             return 0.0
-        
+
         return self.capital_tier.calculate_position_size(
             signal_confidence,
             context.available_capital
         )
-    
+
     def print_daily_summary(self):
         """Print daily summary from all systems"""
         if self.entry_audit:
             self.entry_audit.print_daily_summary()
-        
+
         if self.position_arch:
             self.position_arch.print_status()
-        
+
         if self.capital_tier:
             self.capital_tier.print_status()
-    
+
     def _map_trigger(self, trigger_str: str) -> EntryTrigger:
         """Map trigger string to EntryTrigger enum"""
         trigger_map = {
@@ -453,7 +453,7 @@ class InstitutionalIntegration:
             'multi': EntryTrigger.MULTI_FACTOR,
         }
         return trigger_map.get(trigger_str.lower(), EntryTrigger.UNKNOWN)
-    
+
     def _classify_quality(self, confidence: float) -> EntryQuality:
         """Classify entry quality based on confidence"""
         if confidence >= 0.90:
@@ -466,7 +466,7 @@ class InstitutionalIntegration:
             return EntryQuality.MARGINAL
         else:
             return EntryQuality.POOR
-    
+
     def _reject_entry(self, audit_id: str, symbol: str, signal_type: str,
                      entry_score: float, confidence: float,
                      signal_hierarchy: SignalHierarchy, entry_quality: EntryQuality,
@@ -476,9 +476,9 @@ class InstitutionalIntegration:
                      rejection_code: str, rejection_category: RejectionCategory,
                      rejection_message: str, validation_steps: List) -> Tuple[bool, str, None]:
         """Helper to reject entry and log audit record"""
-        
+
         stop_loss_pct = abs(price - stop_loss_price) / price if stop_loss_price else None
-        
+
         record = EntryAuditRecord(
             audit_id=audit_id,
             timestamp=datetime.now(),
@@ -508,12 +508,12 @@ class InstitutionalIntegration:
             position_count=context.current_positions,
             max_positions=context.max_positions
         )
-        
+
         if self.entry_audit:
             self.entry_audit.log_entry_decision(record)
-        
+
         return False, rejection_message, None
-    
+
     def _approve_entry(self, audit_id: str, symbol: str, signal_type: str,
                       entry_score: float, confidence: float,
                       signal_hierarchy: SignalHierarchy, entry_quality: EntryQuality,
@@ -522,9 +522,9 @@ class InstitutionalIntegration:
                       rsi: Optional[float], volume_24h: Optional[float],
                       validation_steps: List):
         """Helper to approve entry and log audit record"""
-        
+
         stop_loss_pct = abs(price - stop_loss_price) / price if stop_loss_price else None
-        
+
         record = EntryAuditRecord(
             audit_id=audit_id,
             timestamp=datetime.now(),
@@ -554,7 +554,7 @@ class InstitutionalIntegration:
             position_count=context.current_positions,
             max_positions=context.max_positions
         )
-        
+
         if self.entry_audit:
             self.entry_audit.log_entry_decision(record)
 
