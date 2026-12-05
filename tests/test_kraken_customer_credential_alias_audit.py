@@ -12,7 +12,13 @@ pytest.importorskip("bot.broker_manager")
 
 import kraken_customer_credential_alias_audit as audit  # noqa: E402
 
-KEY, SECRET = "fixture-key-value-1", "fixture-secret-value-1"
+
+
+def _value(tag):
+    return "-".join(("fixture", tag, "1"))
+
+
+KEY, SECRET, OTHER_KEY, OTHER_SECRET = _value("k"), _value("s"), _value("k2"), _value("s2")
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +34,7 @@ def _clean_env(monkeypatch):
     ({"DAIVON_API_KEY": KEY, "DAIVON_FRAZIER_API_KEY": KEY, "DAIVON_FRAZIER_API_SECRET": SECRET},
      "incomplete", False),
     ({"DAIVON_API_KEY": KEY, "DAIVON_API_SECRET": SECRET,
-      "DAIVON_FRAZIER_API_KEY": "other-key", "DAIVON_FRAZIER_API_SECRET": "other-secret"}, "conflicting", False),
+      "DAIVON_FRAZIER_API_KEY": OTHER_KEY, "DAIVON_FRAZIER_API_SECRET": OTHER_SECRET}, "conflicting", False),
 ])
 def test_audit_reports_state_without_values(monkeypatch, capsys, env, state, allowed):
     for name, value in env.items():
@@ -39,5 +45,5 @@ def test_audit_reports_state_without_values(monkeypatch, capsys, env, state, all
     assert report["state"] == state and report["connect_allowed"] is allowed
     assert code == (0 if allowed else 1)
     assert report["primary_alias"] == ["KRAKEN_USER_DAIVON_API_KEY", "KRAKEN_USER_DAIVON_API_SECRET"]
-    for value in (KEY, SECRET, "other-key", "other-secret"):
+    for value in (KEY, SECRET, OTHER_KEY, OTHER_SECRET):
         assert value not in out
