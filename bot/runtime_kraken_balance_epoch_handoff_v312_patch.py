@@ -116,7 +116,7 @@ def _credential_key(broker: Any) -> tuple[str, bool]:
             key, proven = helper(broker)
             return str(key or ""), bool(proven)
     except Exception:
-        pass
+        return "", False
     return "", False
 
 
@@ -312,13 +312,14 @@ def _patch_v286_finish_flight() -> bool:
         except Exception as exc:
             LOGGER.warning(
                 "KRAKEN_BALANCE_EPOCH_V312_HANDOFF_DEFERRED marker=%s account=%s source=new_flight_pre_read "
-                "error=%s:%s fallback=normal_authoritative_read fail_closed=true readiness_granted=false",
+                "error_type=%s fallback=normal_authoritative_read fail_closed=true readiness_granted=false",
                 MARKER,
                 str(getattr(broker, "account_identifier", "unknown") or "unknown"),
                 type(exc).__name__,
-                exc,
             )
-            return original(flight, broker)
+            # Leave the handler before the fallback so a failure in it does
+            # not render the private handoff error as an exception context.
+            fresh = None
         if fresh is None:
             return original(flight, broker)
         _log_handoff(broker, fresh, rows, "new_flight_pre_read")
@@ -367,14 +368,13 @@ def _patch_v286_authoritative_positions() -> bool:
             except Exception as exc:
                 LOGGER.warning(
                     "KRAKEN_BALANCE_EPOCH_V312_HANDOFF_DEFERRED marker=%s account=%s "
-                    "source=bounded_wait_timeout_recovery error=%s:%s "
+                    "source=bounded_wait_timeout_recovery error_type=%s "
                     "original_timeout_preserved=true fail_closed=true readiness_granted=false",
                     MARKER,
                     str(getattr(broker, "account_identifier", "unknown") or "unknown"),
                     type(exc).__name__,
-                    exc,
                 )
-                raise timeout_exc from exc
+                raise timeout_exc from None
             if fresh is None:
                 raise
             _log_handoff(broker, fresh, rows, "bounded_wait_timeout_recovery")
