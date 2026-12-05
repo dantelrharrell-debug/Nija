@@ -142,6 +142,22 @@ def _history_read_options(endpoint: str, include_ledger_links: bool = False) -> 
     return {}
 
 
+def _history_time_bounds(endpoint: str, window: tuple[int, int] | None) -> dict[str, int | str]:
+    if window is None:
+        return {}
+    options: dict[str, int | str] = {"start": window[0], "end": window[1]}
+    if endpoint == "ClosedOrders":
+        options["closetime"] = "close"
+    return options
+
+
+def _require_row_in_window(endpoint: str, row: Mapping[str, Any], window: tuple[int, int] | None) -> None:
+    if window is not None:
+        stamp = row.get("closetm" if endpoint == "ClosedOrders" else "time")
+        if type(stamp) not in (int, float) or not window[0] < stamp <= window[1]:
+            raise IncompleteHistory(f"{endpoint}: invalid record")
+
+
 def collect_history(
     private_read: Callable[[str, dict[str, Any]], Mapping[str, Any]],
     *,
@@ -170,8 +186,8 @@ def collect_history(
     if history_window is not None:
         if (type(history_window) is not tuple or len(history_window) != 2
                 or any(type(bound) is not int for bound in history_window)
-                or not 0 < history_window[0] < history_window[1] or use_cursor):
-            raise ValueError("Invalid offset history window")
+                or not 0 < history_window[0] < history_window[1]):
+            raise ValueError("Invalid history window")
 
     def read_cursor_endpoint(endpoint: str, field: str) -> dict[str, Any]:
         """Follow an explicit cursor chain; never fall back to offset reads.
@@ -188,8 +204,9 @@ def collect_history(
         # Reconciliation needs individual fill IDs, not Kraken's default
         # consolidation of executions for a taker order. Keep this choice fixed
         # across every page and both verification passes.
-        trade_options = _history_read_options(endpoint, include_ledger_links)
-        params: dict[str, Any] = {**trade_options, "with_cursor": True}
+        options = {**_history_read_options(endpoint, include_ledger_links),
+                   **_history_time_bounds(endpoint, history_window), "with_cursor": True}
+        params: dict[str, Any] = dict(options)
         for _ in range(max_pages):
             payload = private_read(endpoint, dict(params))
             if not isinstance(payload, Mapping) or payload.get("error") != []:
@@ -223,6 +240,7 @@ def collect_history(
                     raise IncompleteHistory(f"{endpoint}: invalid record")
                 if identifier in records:
                     raise IncompleteHistory(f"{endpoint}: duplicate identifier across pages")
+                _require_row_in_window(endpoint, row, history_window)
                 try:
                     records[identifier] = json.loads(
                         json.dumps(dict(row), sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -231,7 +249,7 @@ def collect_history(
                     raise IncompleteHistory(f"{endpoint}: non-JSON record") from exc
             if next_cursor is None or next_cursor == "":
                 return records
-            params = {**trade_options, "with_cursor": True, "cursor": next_cursor}
+            params = {**options, "cursor": next_cursor}
         raise IncompleteHistory(f"{endpoint}: page limit before all records")
 
     def read_open_orders() -> tuple[dict[str, Any], dict[str, float]]:
@@ -315,11 +333,11 @@ def collect_history(
                 continue
             records: dict[str, Any] = {}
             for index in range(max_pages):
-                params = {"ofs": index * PAGE_SIZE, **_history_read_options(endpoint, include_ledger_links)}
-                if history_window:
-                    params.update(start=history_window[0], end=history_window[1])
-                    if endpoint == "ClosedOrders":
-                        params["closetime"] = "close"
+                params = {
+                    "ofs": index * PAGE_SIZE,
+                    **_history_read_options(endpoint, include_ledger_links),
+                    **_history_time_bounds(endpoint, history_window),
+                }
                 payload = private_read(endpoint, params)
                 if not isinstance(payload, Mapping) or payload.get("error") != []:
                     raise _api_failure(endpoint, payload)
@@ -327,6 +345,9 @@ def collect_history(
                 if not isinstance(result, Mapping) or not isinstance(result.get(field), Mapping):
                     raise IncompleteHistory(f"{endpoint}: malformed result")
                 batch = result[field]
+                count = result.get("count")
+                if count is not None and (type(count) is not int or count < 0):
+                    raise IncompleteHistory(f"{endpoint}: invalid count")
                 if len(batch) > PAGE_SIZE:
                     raise IncompleteHistory(f"{endpoint}: oversized page")
                 for identifier, row in batch.items():
@@ -334,10 +355,7 @@ def collect_history(
                         raise IncompleteHistory(f"{endpoint}: invalid record")
                     if identifier in records:
                         raise IncompleteHistory(f"{endpoint}: duplicate identifier across pages")
-                    if history_window:
-                        stamp = row.get("closetm" if endpoint == "ClosedOrders" else "time")
-                        if type(stamp) not in (int, float) or not history_window[0] < stamp <= history_window[1]:
-                            raise IncompleteHistory(f"{endpoint}: invalid record")
+                    _require_row_in_window(endpoint, row, history_window)
                     # Freeze broker response objects: do not trust later mutation of a
                     # nested mapping to silently change already-collected evidence.
                     try:
@@ -444,22 +462,19 @@ def collect_from_existing_broker(broker: Any, *, account_scope: str,
     def read(endpoint: str, params: dict[str, Any]) -> Mapping[str, Any]:
         trade_options = _history_read_options(endpoint, include_ledger_links)
         trade_keys = set(trade_options)
-        bounds = {}
-        if history_window and endpoint in {"TradesHistory", "ClosedOrders", "Ledgers"}:
-            bounds.update(start=history_window[0], end=history_window[1])
-            if endpoint == "ClosedOrders":
-                bounds["closetime"] = "close"
+        bounds = _history_time_bounds(endpoint, history_window)
+        bounded_keys = trade_keys | bounds.keys()
+        bounds_match = all(type(params.get(key)) is type(value) and params[key] == value for key, value in bounds.items())
         valid_trade_mode = all(params.get(key) is value for key, value in trade_options.items())
         history_read = (
             endpoint in {"TradesHistory", "ClosedOrders", "Ledgers"}
-            and set(params) == ({"ofs"} | trade_keys | bounds.keys()) and valid_trade_mode
-            and all(params.get(key) == value for key, value in bounds.items())
+            and set(params) == ({"ofs"} | bounded_keys) and valid_trade_mode and bounds_match
         )
         if use_cursor:
             history_read = (
                 endpoint in {"TradesHistory", "ClosedOrders", "Ledgers"}
-                and set(params) in ({"with_cursor"} | trade_keys, {"with_cursor", "cursor"} | trade_keys)
-                and valid_trade_mode and params.get("with_cursor") is True
+                and set(params) in ({"with_cursor"} | bounded_keys, {"with_cursor", "cursor"} | bounded_keys)
+                and valid_trade_mode and bounds_match and params.get("with_cursor") is True
                 and ("cursor" not in params or isinstance(params["cursor"], str) and bool(params["cursor"].strip()))
             )
         balance_read = include_balance and endpoint == "Balance" and not params
