@@ -758,13 +758,14 @@ def test_os_append_only_attribute_blocks_truncation_when_available(monkeypatch, 
     import shutil as sh
     import subprocess
 
-    if sh.which("chattr") is None:
+    chattr = sh.which("chattr")
+    if chattr is None:
         pytest.skip("chattr not available")
     protect(monkeypatch)
     p = tmp_path / "m.json"
     opt(0.1).save_state(str(p))
     (log,) = _anchor_logs()
-    if subprocess.run(["chattr", "+a", log], capture_output=True).returncode != 0:
+    if subprocess.run([chattr, "+a", log], capture_output=True).returncode != 0:
         pytest.skip("filesystem/privileges do not support chattr +a")
     try:
         opt(0.2).save_state(str(p))  # appending still works for the bot
@@ -774,4 +775,4 @@ def test_os_append_only_attribute_blocks_truncation_when_available(monkeypatch, 
         with pytest.raises(OSError):
             os.unlink(log)
     finally:
-        subprocess.run(["chattr", "-a", log], capture_output=True)
+        subprocess.run([chattr, "-a", log], capture_output=True)

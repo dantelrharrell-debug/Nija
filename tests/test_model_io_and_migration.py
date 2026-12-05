@@ -225,17 +225,97 @@ def test_protected_mode_without_key_context_or_anchor_will_not_save(monkeypatch,
     assert [n for n in os.listdir(tmp_path) if n != "anchors"] == []
 
 
-def test_xgboost_and_other_estimators_are_not_supported(tmp_path):
+def test_other_estimators_are_not_supported(tmp_path):
     from sklearn.ensemble import RandomForestClassifier
     from sklearn.preprocessing import StandardScaler
 
-    FakeXGB = type("XGBClassifier", (), {"__module__": "xgboost.sklearn"})
-    with pytest.raises(smio.ModelIntegrityError, match="xgboost_not_supported_until_independently_certified"):
+    FakeXGB = type("XGBRegressor", (), {"__module__": "xgboost.sklearn"})
+    with pytest.raises(smio.ModelIntegrityError, match="unsupported_model_type"):
         smio.save_model({"model": FakeXGB(), "scaler": StandardScaler()}, str(tmp_path / "m.pkl"))
     rf = RandomForestClassifier(n_estimators=3).fit(np.random.rand(30, 3), np.arange(30) % 2)
     with pytest.raises(smio.ModelIntegrityError, match="unsupported_model_type"):
         smio.save_model({"model": rf, "scaler": StandardScaler()}, str(tmp_path / "m.pkl"))
     assert os.listdir(tmp_path) == ["anchors"]
+
+
+def _fitted_xgb(n_features=6, seed=3, **params):
+    xgb = pytest.importorskip("xgboost")
+    from sklearn.preprocessing import StandardScaler
+
+    rs = np.random.RandomState(seed)
+    X = rs.normal(size=(400, n_features))
+    y = ((X[:, 0] + X[:, 1] * X[:, 2] - 0.3 * X[:, 3]) > 0).astype(int)
+    scaler = StandardScaler().fit(X)
+    options = dict(n_estimators=100, max_depth=5, learning_rate=0.1, random_state=42, eval_metric="logloss")
+    options.update(params)
+    model = xgb.XGBClassifier(**options).fit(scaler.transform(X), y)
+    return {"model": model, "scaler": scaler, "accuracy": 0.7, "training_samples": 400}, X
+
+
+def test_xgboost_filter_model_roundtrip_matches_original(tmp_path):
+    data, X = _fitted_xgb()
+    p = str(tmp_path / "m.pkl")
+    smio.save_model(data, p)
+    blob = open(p, "rb").read()
+    assert b"xgboost" not in blob.lower() and b"\x80" not in blob[:2]
+    loaded = smio.load_model(p)
+    assert isinstance(loaded["model"], smio.FrozenXGBoost)
+    probe = np.vstack([X, np.random.RandomState(9).normal(size=(500, X.shape[1])) * 3.0])
+    probe[::11, 1] = np.nan
+    scaled = loaded["scaler"].transform(probe)
+    np.testing.assert_allclose(scaled, data["scaler"].transform(probe), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(loaded["model"].predict_proba(scaled), data["model"].predict_proba(scaled),
+                               rtol=0, atol=1e-6)
+    assert (loaded["model"].predict(scaled) == data["model"].predict(scaled)).all()
+
+
+def test_xgboost_split_boundary_uses_strict_float32_less_than(tmp_path):
+    data, _ = _fitted_xgb(n_estimators=5, max_depth=2)
+    p = str(tmp_path / "m.pkl")
+    smio.save_model(data, p)
+    frozen = smio.load_model(p)["model"]
+    tree = frozen.trees[0]
+    feature, threshold = int(tree["feature"][0]), np.float32(tree["threshold"][0])
+    rows = np.zeros((3, frozen.n_features_in_))
+    rows[:, feature] = [np.nextafter(threshold, np.float32(-np.inf)), threshold, np.nextafter(threshold, np.float32(np.inf))]
+    np.testing.assert_allclose(frozen.decision_function(rows), data["model"].predict(rows, output_margin=True),
+                               rtol=0, atol=1e-6)
+
+
+def test_xgboost_unsupported_configurations_are_refused(tmp_path):
+    p = str(tmp_path / "m.pkl")
+    data, _ = _fitted_xgb(n_estimators=5, objective="binary:logitraw")
+    with pytest.raises(smio.ModelIntegrityError, match="unsupported_xgboost_objective"):
+        smio.save_model(data, p)
+    data, _ = _fitted_xgb(n_estimators=5, booster="gblinear")
+    with pytest.raises(smio.ModelIntegrityError, match="unsupported_xgboost_objective"):
+        smio.save_model(data, p)
+    assert os.listdir(tmp_path) == ["anchors"]
+
+
+def test_unfaithful_frozen_xgboost_copy_is_never_persisted(monkeypatch, tmp_path):
+    data, _ = _fitted_xgb(n_estimators=10)
+    real = smio.FrozenXGBoost.decision_function
+    monkeypatch.setattr(smio.FrozenXGBoost, "decision_function", lambda self, X: real(self, X) + 1e-4)
+    with pytest.raises(smio.ModelIntegrityError, match="frozen_model_does_not_match_original"):
+        smio.save_model(data, str(tmp_path / "m.pkl"))
+    assert os.listdir(tmp_path) == ["anchors"]
+
+
+def test_tampered_xgboost_document_is_refused(monkeypatch, tmp_path):
+    data, _ = _fitted_xgb(n_estimators=5)
+    p = str(tmp_path / "m.pkl")
+    smio.save_model(data, p)
+    doc = json.loads(snap.read_state(p, smio.PURPOSE, smio.SCHEMA, snap.default_context(), smio.MAX_BYTES).payload)
+    for mutate in (lambda d: d["trees"][0]["default_left"].__setitem__(0, 1),
+                   lambda d: d["trees"][0].__setitem__("value", [0.0]),
+                   lambda d: d["trees"][0]["left"].__setitem__(0, 0),
+                   lambda d: d["trees"][0]["feature"].__setitem__(0, 999),
+                   lambda d: d.__setitem__("base_margin", "0")):
+        bad = json.loads(json.dumps(doc))
+        mutate(bad)
+        with pytest.raises(ValueError):
+            smio._build(bad)
 
 
 def test_unfaithful_frozen_copy_is_never_persisted(monkeypatch, tmp_path):
