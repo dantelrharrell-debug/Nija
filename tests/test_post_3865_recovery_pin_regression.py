@@ -46,15 +46,15 @@ class RecoveryPinRegression(unittest.TestCase):
 
     def test_workflows_pin_separate_exact_commit_source_maps(self):
         production = (
-            "c63c84fab8b84aca8322d61ac498e84a744add50bb4adc2a24e310a8a9de9835",
-            "57f2d361ae421bc8376bdc309e4fc10d1b1b75888d67eb01f161dab44e88d220",
+            "c63c84fab8b84aca8322d61ac498e84a744add50bb4adc2a24e310a8a9de9835",  # pragma: allowlist secret - public source SHA-256 pin
+            "57f2d361ae421bc8376bdc309e4fc10d1b1b75888d67eb01f161dab44e88d220",  # pragma: allowlist secret - public source SHA-256 pin
         )
         manifest = json.loads(BASELINE.read_text())["source_sha256"]
         candidate = (
             manifest["bot/kraken_sqlite_readonly_preflight_v488.py"],
             manifest["bot/kraken_live_history_recovery.py"],
         )
-        unreviewed_preflight = "89a1213bb4048109b3722b3d6f80b3882a8aa8c9975ff789e868e9dd7b8845ae"
+        unreviewed_preflight = "89a1213bb4048109b3722b3d6f80b3882a8aa8c9975ff789e868e9dd7b8845ae"  # pragma: allowlist secret - public source SHA-256 pin
         for workflow in WORKFLOWS:
             text = (ROOT / workflow).read_text()
             with self.subTest(workflow=workflow):
