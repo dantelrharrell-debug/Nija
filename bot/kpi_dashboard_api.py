@@ -62,21 +62,21 @@ logger = logging.getLogger(__name__)
 def create_kpi_dashboard_api(app: Flask = None) -> Flask:
     """
     Create or configure Flask app with KPI dashboard routes.
-
+    
     Args:
         app: Existing Flask app (optional)
-
+        
     Returns:
         Configured Flask app
     """
     if app is None:
         app = Flask(__name__)
-
+    
     # Initialize services
     kpi_tracker = get_kpi_tracker()
     alarm_system = get_risk_alarm_system()
     tracking_service = get_tracking_service()
-
+    
     @app.route('/api/v1/kpi/summary', methods=['GET'])
     def get_kpi_summary():
         """Get current KPI summary"""
@@ -93,7 +93,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': 'Internal server error'
             }), 500
-
+    
     @app.route('/api/v1/kpi/trends', methods=['GET'])
     def get_kpi_trends():
         """Get KPI trends over time"""
@@ -105,7 +105,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                     'success': False,
                     'error': 'Days parameter must be between 1 and 365'
                 }), 400
-
+            
             trends = kpi_tracker.get_kpi_trends(days=days)
             return jsonify({
                 'success': True,
@@ -123,7 +123,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': 'Internal server error'
             }), 500
-
+    
     @app.route('/api/v1/kpi/export', methods=['POST'])
     def export_kpis():
         """Export KPIs to file"""
@@ -140,16 +140,16 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/alarms/active', methods=['GET'])
     def get_active_alarms():
         """Get active alarms"""
         try:
             severity = request.args.get('severity')
             category = request.args.get('category')
-
+            
             alarms = alarm_system.get_active_alarms(severity=severity, category=category)
-
+            
             return jsonify({
                 'success': True,
                 'data': [
@@ -175,7 +175,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/alarms/summary', methods=['GET'])
     def get_alarm_summary():
         """Get alarm summary"""
@@ -192,7 +192,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/alarms/<alarm_id>/acknowledge', methods=['POST'])
     def acknowledge_alarm(alarm_id: str):
         """Acknowledge an alarm"""
@@ -209,7 +209,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/alarms/<alarm_id>/clear', methods=['POST'])
     def clear_alarm(alarm_id: str):
         """Clear an alarm"""
@@ -226,7 +226,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/performance/status', methods=['GET'])
     def get_performance_status():
         """Get performance tracking service status"""
@@ -243,7 +243,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/performance/summary', methods=['GET'])
     def get_performance_summary():
         """Get comprehensive performance summary"""
@@ -260,7 +260,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/performance/export', methods=['POST'])
     def export_performance_report():
         """Export comprehensive performance report"""
@@ -277,7 +277,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/dashboard', methods=['GET'])
     def get_dashboard_data():
         """Get complete dashboard data (KPIs + Alarms + Performance)"""
@@ -286,7 +286,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
             alarm_summary = alarm_system.get_alarm_summary()
             active_alarms = alarm_system.get_active_alarms()
             service_status = tracking_service.get_status()
-
+            
             dashboard_data = {
                 'kpis': kpi_summary,
                 'alarms': {
@@ -304,7 +304,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 },
                 'service': service_status
             }
-
+            
             return jsonify({
                 'success': True,
                 'data': dashboard_data,
@@ -316,7 +316,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'success': False,
                 'error': str(e)
             }), 500
-
+    
     @app.route('/api/v1/health', methods=['GET'])
     def health_check():
         """Health check endpoint"""
@@ -334,7 +334,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
                 'status': 'unhealthy',
                 'error': str(e)
             }), 500
-
+    
     # Register real-time risk dashboard routes (VaR + exposure + alarms)
     if _HAS_RISK_DASHBOARD:
         try:
@@ -349,7 +349,7 @@ def create_kpi_dashboard_api(app: Flask = None) -> Flask:
 def register_kpi_dashboard_routes(app: Flask):
     """
     Register KPI dashboard routes to an existing Flask app.
-
+    
     Args:
         app: Flask application
     """
@@ -364,25 +364,25 @@ kpi_dashboard_bp = Blueprint('kpi_dashboard', __name__, url_prefix='/api')
 def get_current_kpi():
     """
     Get current KPI snapshot
-
+    
     Returns:
         JSON with current KPI metrics
     """
     try:
         kpi_tracker = get_kpi_tracker()
         snapshot = kpi_tracker.get_current_kpis()
-
+        
         if snapshot is None:
             return jsonify({
                 'success': False,
                 'error': 'No KPI data available'
             }), 404
-
+        
         return jsonify({
             'success': True,
             'data': asdict(snapshot)
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting current KPI: {e}", exc_info=True)
         return jsonify({
@@ -395,19 +395,19 @@ def get_current_kpi():
 def get_kpi_history():
     """
     Get KPI history
-
+    
     Query Parameters:
         hours: Number of hours of history (default: 24)
-
+    
     Returns:
         JSON with historical KPI data
     """
     try:
         hours = request.args.get('hours', default=24, type=int)
-
+        
         kpi_tracker = get_kpi_tracker()
         history = kpi_tracker.get_kpi_history(hours=hours)
-
+        
         return jsonify({
             'success': True,
             'data': {
@@ -416,7 +416,7 @@ def get_kpi_history():
                 'history': [asdict(kpi) for kpi in history]
             }
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting KPI history: {e}", exc_info=True)
         return jsonify({
@@ -429,19 +429,19 @@ def get_kpi_history():
 def get_kpi_summary():
     """
     Get KPI summary
-
+    
     Returns:
         JSON with summarized KPI metrics
     """
     try:
         kpi_tracker = get_kpi_tracker()
         summary = kpi_tracker.get_kpi_summary()
-
+        
         return jsonify({
             'success': True,
             'data': summary
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting KPI summary: {e}", exc_info=True)
         return jsonify({
@@ -454,19 +454,19 @@ def get_kpi_summary():
 def get_performance_status():
     """
     Get performance tracker status
-
+    
     Returns:
         JSON with tracker status and statistics
     """
     try:
         tracker = get_performance_tracker()
         status = tracker.get_status()
-
+        
         return jsonify({
             'success': True,
             'data': status
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting performance status: {e}", exc_info=True)
         return jsonify({
@@ -479,14 +479,14 @@ def get_performance_status():
 def get_active_alarms():
     """
     Get all active risk alarms
-
+    
     Returns:
         JSON with list of active alarms
     """
     try:
         alarm_system = get_risk_alarm_system()
         alarms = alarm_system.get_active_alarms()
-
+        
         return jsonify({
             'success': True,
             'data': {
@@ -494,7 +494,7 @@ def get_active_alarms():
                 'alarms': [alarm.to_dict() for alarm in alarms]
             }
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting active alarms: {e}", exc_info=True)
         return jsonify({
@@ -507,19 +507,19 @@ def get_active_alarms():
 def get_alarm_history():
     """
     Get alarm history
-
+    
     Query Parameters:
         hours: Number of hours of history (default: 24)
-
+    
     Returns:
         JSON with historical alarm data
     """
     try:
         hours = request.args.get('hours', default=24, type=int)
-
+        
         alarm_system = get_risk_alarm_system()
         history = alarm_system.get_alarm_history(hours=hours)
-
+        
         return jsonify({
             'success': True,
             'data': {
@@ -528,7 +528,7 @@ def get_alarm_history():
                 'alarms': [alarm.to_dict() for alarm in history]
             }
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting alarm history: {e}", exc_info=True)
         return jsonify({
@@ -541,10 +541,10 @@ def get_alarm_history():
 def get_dashboard_overview():
     """
     Get complete dashboard overview
-
+    
     Combines KPI summary, performance status, and active alarms
     into a single comprehensive response.
-
+    
     Returns:
         JSON with complete dashboard data
     """
@@ -552,12 +552,12 @@ def get_dashboard_overview():
         kpi_tracker = get_kpi_tracker()
         performance_tracker = get_performance_tracker()
         alarm_system = get_risk_alarm_system()
-
+        
         # Get all data
         kpi_summary = kpi_tracker.get_kpi_summary()
         performance_status = performance_tracker.get_status()
         active_alarms = alarm_system.get_active_alarms()
-
+        
         # Build comprehensive overview
         overview = {
             'timestamp': datetime.now().isoformat(),
@@ -575,12 +575,12 @@ def get_dashboard_overview():
                 'risk_monitoring': 'active'
             }
         }
-
+        
         return jsonify({
             'success': True,
             'data': overview
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting dashboard overview: {e}", exc_info=True)
         return jsonify({
@@ -593,7 +593,7 @@ def get_dashboard_overview():
 def health_check():
     """
     Health check endpoint
-
+    
     Returns:
         JSON with system health status
     """
@@ -604,7 +604,7 @@ def health_check():
             'timestamp': datetime.now().isoformat(),
             'service': 'NIJA KPI Dashboard API'
         })
-
+        
     except Exception as e:
         return jsonify({
             'success': False,
@@ -616,7 +616,7 @@ def health_check():
 def register_kpi_dashboard_routes(app):
     """
     Register KPI dashboard routes with Flask app
-
+    
     Args:
         app: Flask application instance
     """
@@ -628,15 +628,15 @@ def register_kpi_dashboard_routes(app):
 if __name__ == "__main__":
     from flask import Flask
     from flask_cors import CORS
-
+    
     # Configure logging
     logging.basicConfig(
         level=logging.INFO,
         format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
     )
-
+    
     app = create_kpi_dashboard_api()
-
+    
     print("="*70)
     print("NIJA KPI Dashboard API")
     print("="*70)
@@ -655,7 +655,7 @@ if __name__ == "__main__":
     print("  GET  /api/v1/health              - Health check")
     print("\n" + "="*70)
     print("\n🚀 Starting server on http://localhost:5000\n")
-
+    
     # NOTE: debug=True is for development/testing only
     # In production, set debug=False for security
     app.run(host='0.0.0.0', port=5000, debug=False)

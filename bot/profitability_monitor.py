@@ -52,7 +52,7 @@ class TradeRecord:
     net_pnl: float
     timestamp: str
     was_winner: bool
-
+    
 
 @dataclass
 class PerformanceMetrics:
@@ -71,7 +71,7 @@ class PerformanceMetrics:
     net_pnl: float
     sharpe_ratio: Optional[float] = None
     max_drawdown: Optional[float] = None
-
+    
 
 @dataclass
 class PerformanceAlert:
@@ -82,29 +82,29 @@ class PerformanceAlert:
     metrics: Dict[str, Any]
     timestamp: str
     action_taken: Optional[str] = None
-
+    
 
 class ProfitabilityMonitor:
     """
     Continuous profitability monitoring and enforcement.
-
+    
     CRITICAL: Prevents sustained unprofitable trading.
     """
-
+    
     # Monitoring configuration
     EVALUATION_FREQUENCY = 10  # Evaluate every N trades
     MIN_TRADES_FOR_EVALUATION = 20  # Minimum trades before evaluation
-
+    
     # Performance thresholds
     MIN_WIN_RATE = 0.35  # 35% minimum win rate
     MIN_EXPECTANCY = 0.05  # Minimum expectancy above break-even (was 0.0 = break-even)
     MIN_PROFIT_FACTOR = 1.1  # Require 10% more in wins than losses (was 1.0 = break-even)
     WARNING_WIN_RATE = 0.40  # Warning threshold
-
+    
     # Auto-downgrade thresholds
     MAX_CONSECUTIVE_LOSSES = 10
     MAX_DRAWDOWN_PERCENT = 20.0  # 20% max drawdown before auto-stop
-
+    
     def __init__(self):
         """Initialize profitability monitor"""
         self._trade_history: List[TradeRecord] = []
@@ -113,9 +113,9 @@ class ProfitabilityMonitor:
         self._consecutive_losses = 0
         self._peak_equity = 0.0
         self._is_monitoring_active = True
-
+        
         logger.info("📊 Profitability Monitor initialized")
-
+        
     def record_trade(
         self,
         trade_id: str,
@@ -128,7 +128,7 @@ class ProfitabilityMonitor:
     ) -> TradeRecord:
         """
         Record a completed trade.
-
+        
         Args:
             trade_id: Unique trade identifier
             symbol: Trading pair
@@ -137,7 +137,7 @@ class ProfitabilityMonitor:
             exit_price: Exit price
             quantity: Trade quantity
             fees: Total fees paid
-
+            
         Returns:
             Trade record
         """
@@ -148,11 +148,11 @@ class ProfitabilityMonitor:
         else:
             # Short trade: profit when exit < entry
             pnl = (entry_price - exit_price) * quantity
-
+            
         pnl_percent = (pnl / (entry_price * quantity)) * 100
         net_pnl = pnl - fees
         was_winner = net_pnl > 0
-
+        
         # Create trade record
         trade = TradeRecord(
             trade_id=trade_id,
@@ -168,52 +168,52 @@ class ProfitabilityMonitor:
             timestamp=datetime.utcnow().isoformat(),
             was_winner=was_winner
         )
-
+        
         # Store trade
         self._trade_history.append(trade)
-
+        
         # Update consecutive losses
         if was_winner:
             self._consecutive_losses = 0
         else:
             self._consecutive_losses += 1
-
+            
         # Log trade
         status = "✅ WIN" if was_winner else "❌ LOSS"
         logger.info(f"{status}: {symbol} {side.upper()} - Net P&L: {net_pnl:+.2f} ({pnl_percent:+.2f}%)")
-
+        
         # Check if evaluation needed
         if self._should_evaluate():
             self._evaluate_performance()
-
+            
         # Check for critical conditions
         self._check_critical_conditions()
-
+        
         return trade
-
+        
     def _should_evaluate(self) -> bool:
         """Check if performance evaluation is needed"""
         if len(self._trade_history) < self.MIN_TRADES_FOR_EVALUATION:
             return False
-
+            
         trades_since_last = len(self._trade_history) - self._last_evaluation_trade_count
         return trades_since_last >= self.EVALUATION_FREQUENCY
-
+        
     def _evaluate_performance(self):
         """Evaluate current performance"""
         logger.info("=" * 80)
         logger.info("📊 PERFORMANCE EVALUATION")
         logger.info("=" * 80)
-
+        
         metrics = self.calculate_metrics()
         self._last_evaluation_trade_count = len(self._trade_history)
-
+        
         # Calculate max drawdown specifically for last 100 trades
         metrics_100 = self.calculate_metrics(lookback=100)
-
+        
         # Determine status
         status = self._determine_status(metrics)
-
+        
         # Log metrics
         logger.info(f"   Total Trades: {metrics.total_trades}")
         logger.info(f"   Win Rate: {metrics.win_rate:.1f}%")
@@ -224,23 +224,23 @@ class ProfitabilityMonitor:
         logger.info(f"   Net P&L: {metrics.net_pnl:+.2f}")
         logger.info(f"   Status: {status.value}")
         logger.info("=" * 80)
-
+        
         # Check thresholds and alert
         if status in [PerformanceStatus.WARNING, PerformanceStatus.CRITICAL, PerformanceStatus.FAILING]:
             self._create_alert(status, metrics)
-
+            
     def calculate_metrics(self, lookback: Optional[int] = None) -> PerformanceMetrics:
         """
         Calculate performance metrics.
-
+        
         Args:
             lookback: Number of recent trades to analyze (None = all trades)
-
+            
         Returns:
             Performance metrics
         """
         trades = self._trade_history[-lookback:] if lookback else self._trade_history
-
+        
         if not trades:
             return PerformanceMetrics(
                 total_trades=0,
@@ -256,58 +256,58 @@ class ProfitabilityMonitor:
                 total_fees=0.0,
                 net_pnl=0.0
             )
-
+            
         # Calculate basic stats
         total_trades = len(trades)
         winning_trades = sum(1 for t in trades if t.was_winner)
         losing_trades = total_trades - winning_trades
         win_rate = (winning_trades / total_trades) * 100 if total_trades > 0 else 0
-
+        
         # Calculate average win/loss
         wins = [t.net_pnl for t in trades if t.was_winner]
         losses = [abs(t.net_pnl) for t in trades if not t.was_winner]
-
+        
         average_win = sum(wins) / len(wins) if wins else 0
         average_loss = sum(losses) / len(losses) if losses else 0
-
+        
         # Win/Loss ratio
         avg_win_loss_ratio = average_win / average_loss if average_loss > 0 else 0
-
+        
         # Expectancy
         win_rate_decimal = win_rate / 100
         expectancy = (win_rate_decimal * average_win) - ((1 - win_rate_decimal) * average_loss)
-
+        
         # Profit factor
         total_wins = sum(wins)
         total_losses = sum(losses)
         profit_factor = total_wins / total_losses if total_losses > 0 else float('inf')
-
+        
         # Totals
         total_pnl = sum(t.pnl for t in trades)
         total_fees = sum(t.fees for t in trades)
         net_pnl = sum(t.net_pnl for t in trades)
-
+        
         # Calculate Maximum Drawdown in dollars
         # Track cumulative P&L and find worst peak-to-trough decline
         max_drawdown = 0.0
         if trades:
             cumulative_pnl = 0.0
             peak = 0.0
-
+            
             for trade in trades:
                 cumulative_pnl += trade.net_pnl
-
+                
                 # Update peak if we've reached a new high
                 if cumulative_pnl > peak:
                     peak = cumulative_pnl
-
+                
                 # Calculate current drawdown from peak (in dollars)
                 drawdown = peak - cumulative_pnl
-
+                
                 # Track maximum drawdown
                 if drawdown > max_drawdown:
                     max_drawdown = drawdown
-
+        
         return PerformanceMetrics(
             total_trades=total_trades,
             winning_trades=winning_trades,
@@ -323,32 +323,32 @@ class ProfitabilityMonitor:
             net_pnl=net_pnl,
             max_drawdown=max_drawdown
         )
-
+        
     def _determine_status(self, metrics: PerformanceMetrics) -> PerformanceStatus:
         """Determine performance status from metrics"""
         # Failing: Negative expectancy and low win rate
         if metrics.expectancy < self.MIN_EXPECTANCY and metrics.win_rate < self.MIN_WIN_RATE:
             return PerformanceStatus.FAILING
-
+            
         # Critical: Below minimum thresholds
         if metrics.profit_factor < self.MIN_PROFIT_FACTOR:
             return PerformanceStatus.CRITICAL
-
+            
         # Warning: Approaching thresholds
         if metrics.win_rate < self.WARNING_WIN_RATE:
             return PerformanceStatus.WARNING
-
+            
         # Good: Meeting expectations
         if metrics.expectancy > 0 and metrics.profit_factor > 1.2:
             return PerformanceStatus.GOOD
-
+            
         # Excellent: Exceeding expectations
         if metrics.expectancy > 1.0 and metrics.profit_factor > 2.0 and metrics.win_rate > 50:
             return PerformanceStatus.EXCELLENT
-
+            
         # Default: Acceptable
         return PerformanceStatus.ACCEPTABLE
-
+        
     def _create_alert(self, status: PerformanceStatus, metrics: PerformanceMetrics):
         """Create performance alert"""
         if status == PerformanceStatus.FAILING:
@@ -360,7 +360,7 @@ class ProfitabilityMonitor:
             )
             severity = "CRITICAL"
             action = "AUTO_DOWNGRADE_TO_DRY_RUN"
-
+            
         elif status == PerformanceStatus.CRITICAL:
             message = (
                 f"CRITICAL: Profit factor below minimum. "
@@ -369,7 +369,7 @@ class ProfitabilityMonitor:
             )
             severity = "CRITICAL"
             action = "MANUAL_REVIEW_REQUIRED"
-
+            
         elif status == PerformanceStatus.WARNING:
             message = (
                 f"WARNING: Performance degradation detected. "
@@ -378,10 +378,10 @@ class ProfitabilityMonitor:
             )
             severity = "WARNING"
             action = "MONITOR_CLOSELY"
-
+            
         else:
             return  # No alert needed
-
+            
         alert = PerformanceAlert(
             alert_type=status.value,
             severity=severity,
@@ -390,9 +390,9 @@ class ProfitabilityMonitor:
             timestamp=datetime.utcnow().isoformat(),
             action_taken=action
         )
-
+        
         self._alerts.append(alert)
-
+        
         # Log alert prominently
         logger.error("=" * 80)
         logger.error(f"🚨 PERFORMANCE ALERT: {severity}")
@@ -400,17 +400,17 @@ class ProfitabilityMonitor:
         logger.error(f"   {message}")
         logger.error(f"   Action: {action}")
         logger.error("=" * 80)
-
+        
         # Execute action
         if action == "AUTO_DOWNGRADE_TO_DRY_RUN":
             self._auto_downgrade_to_dry_run(alert)
-
+            
     def _check_critical_conditions(self):
         """Check for critical conditions that require immediate action"""
         # Check consecutive losses
         if self._consecutive_losses >= self.MAX_CONSECUTIVE_LOSSES:
             logger.error(f"🚨 MAX CONSECUTIVE LOSSES REACHED: {self._consecutive_losses}")
-
+            
             alert = PerformanceAlert(
                 alert_type="CONSECUTIVE_LOSSES",
                 severity="CRITICAL",
@@ -421,7 +421,7 @@ class ProfitabilityMonitor:
             )
             self._alerts.append(alert)
             self._auto_downgrade_to_dry_run(alert)
-
+            
     def _auto_downgrade_to_dry_run(self, alert: PerformanceAlert):
         """Automatically downgrade to DRY_RUN mode due to poor performance"""
         logger.critical("=" * 80)
@@ -430,11 +430,11 @@ class ProfitabilityMonitor:
         logger.critical(f"   Reason: {alert.message}")
         logger.critical("   Live trading will be paused to protect capital")
         logger.critical("=" * 80)
-
+        
         try:
             from bot.trading_state_machine import get_state_machine, TradingState
             state_machine = get_state_machine()
-
+            
             if state_machine.is_live_trading_active():
                 state_machine.transition_to(
                     TradingState.DRY_RUN,
@@ -443,29 +443,29 @@ class ProfitabilityMonitor:
                 logger.critical("✅ Successfully downgraded to DRY_RUN mode")
             else:
                 logger.warning("⚠️  Already in non-live mode, no downgrade needed")
-
+                
         except Exception as e:
             logger.error(f"❌ Error downgrading to DRY_RUN: {e}")
             logger.error("   Manual intervention required!")
-
+            
     def get_recent_performance(self, lookback: int = 50) -> PerformanceMetrics:
         """Get recent performance metrics"""
         return self.calculate_metrics(lookback=lookback)
-
+        
     def get_alerts(self, limit: int = 10) -> List[PerformanceAlert]:
         """Get recent alerts"""
         return self._alerts[-limit:] if self._alerts else []
-
+        
     def is_performance_acceptable(self) -> bool:
         """Check if current performance is acceptable"""
         if len(self._trade_history) < self.MIN_TRADES_FOR_EVALUATION:
             return True  # Not enough data yet
-
+            
         metrics = self.calculate_metrics()
         status = self._determine_status(metrics)
-
+        
         return status not in [PerformanceStatus.FAILING, PerformanceStatus.CRITICAL]
-
+        
     def reset_monitoring(self):
         """Reset monitoring (use with caution)"""
         logger.warning("⚠️  Resetting profitability monitoring")
@@ -482,24 +482,24 @@ _profitability_monitor: Optional[ProfitabilityMonitor] = None
 def get_profitability_monitor() -> ProfitabilityMonitor:
     """Get the global profitability monitor instance (singleton)"""
     global _profitability_monitor
-
+    
     if _profitability_monitor is None:
         _profitability_monitor = ProfitabilityMonitor()
-
+        
     return _profitability_monitor
 
 
 # Example usage and testing
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-
+    
     print("\n=== Profitability Monitor Test ===\n")
-
+    
     monitor = get_profitability_monitor()
-
+    
     # Simulate some trades
     print("--- Simulating trades ---")
-
+    
     # Some winners
     for i in range(5):
         monitor.record_trade(
@@ -511,7 +511,7 @@ if __name__ == "__main__":
             quantity=0.1,
             fees=5.0
         )
-
+        
     # Some losers
     for i in range(5, 8):
         monitor.record_trade(
@@ -523,7 +523,7 @@ if __name__ == "__main__":
             quantity=0.1,
             fees=5.0
         )
-
+        
     # Get metrics
     print("\n--- Performance Metrics ---")
     metrics = monitor.calculate_metrics()

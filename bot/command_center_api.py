@@ -41,14 +41,14 @@ command_center_bp = Blueprint('command_center', __name__, url_prefix='/api/comma
 def get_all_metrics():
     """
     Get all Command Center metrics.
-
+    
     Returns:
         JSON with complete metrics snapshot
     """
     try:
         metrics = get_command_center_metrics()
         snapshot = metrics.get_snapshot()
-
+        
         return jsonify({
             'success': True,
             'data': asdict(snapshot),
@@ -66,20 +66,20 @@ def get_all_metrics():
 def get_equity_curve():
     """
     Get equity curve data.
-
+    
     Query params:
         hours: Number of hours of data (default: 24)
-
+    
     Returns:
         JSON with equity curve data points
     """
     try:
         hours = request.args.get('hours', default=24, type=int)
-
+        
         metrics = get_command_center_metrics()
         equity_data = metrics.get_equity_curve_data(hours=hours)
         equity_metrics = metrics.calculate_equity_curve_metrics()
-
+        
         return jsonify({
             'success': True,
             'data': {
@@ -100,14 +100,14 @@ def get_equity_curve():
 def get_risk_heat():
     """
     Get risk heat metrics.
-
+    
     Returns:
         JSON with risk heat data
     """
     try:
         metrics = get_command_center_metrics()
         risk_data = metrics.calculate_risk_heat()
-
+        
         return jsonify({
             'success': True,
             'data': risk_data,
@@ -125,14 +125,14 @@ def get_risk_heat():
 def get_trade_quality():
     """
     Get trade quality score metrics.
-
+    
     Returns:
         JSON with trade quality data
     """
     try:
         metrics = get_command_center_metrics()
         quality_data = metrics.calculate_trade_quality_score()
-
+        
         return jsonify({
             'success': True,
             'data': quality_data,
@@ -150,14 +150,14 @@ def get_trade_quality():
 def get_signal_accuracy():
     """
     Get signal accuracy metrics.
-
+    
     Returns:
         JSON with signal accuracy data
     """
     try:
         metrics = get_command_center_metrics()
         signal_data = metrics.calculate_signal_accuracy()
-
+        
         return jsonify({
             'success': True,
             'data': signal_data,
@@ -175,14 +175,14 @@ def get_signal_accuracy():
 def get_slippage():
     """
     Get slippage metrics.
-
+    
     Returns:
         JSON with slippage data
     """
     try:
         metrics = get_command_center_metrics()
         slippage_data = metrics.calculate_slippage_metrics()
-
+        
         return jsonify({
             'success': True,
             'data': slippage_data,
@@ -200,14 +200,14 @@ def get_slippage():
 def get_fee_impact():
     """
     Get fee impact metrics.
-
+    
     Returns:
         JSON with fee impact data
     """
     try:
         metrics = get_command_center_metrics()
         fee_data = metrics.calculate_fee_impact()
-
+        
         return jsonify({
             'success': True,
             'data': fee_data,
@@ -225,14 +225,14 @@ def get_fee_impact():
 def get_strategy_efficiency():
     """
     Get strategy efficiency metrics.
-
+    
     Returns:
         JSON with strategy efficiency data
     """
     try:
         metrics = get_command_center_metrics()
         efficiency_data = metrics.calculate_strategy_efficiency()
-
+        
         return jsonify({
             'success': True,
             'data': efficiency_data,
@@ -250,14 +250,14 @@ def get_strategy_efficiency():
 def get_growth_velocity():
     """
     Get capital growth velocity metrics.
-
+    
     Returns:
         JSON with growth velocity data
     """
     try:
         metrics = get_command_center_metrics()
         growth_data = metrics.calculate_growth_velocity()
-
+        
         return jsonify({
             'success': True,
             'data': growth_data,
@@ -275,17 +275,17 @@ def get_growth_velocity():
 def get_tier_floors():
     """
     Get tier floor configuration for dashboard display.
-
+    
     Returns tier floor information including:
     - All tier names and capital ranges
     - Floor percentages (position size minimums)
     - Maximum positions per tier
     - Minimum trade sizes
     - Special notes (e.g., INVESTOR tier 22% fix)
-
+    
     This endpoint provides visibility into tier floor enforcement,
     particularly useful for verifying the INVESTOR tier 22% floor fix.
-
+    
     Returns:
         JSON with complete tier floor configuration
     """
@@ -298,9 +298,9 @@ def get_tier_floors():
             from bot.tier_config import get_tier_floors_for_api
         except ImportError:
             from tier_config import get_tier_floors_for_api
-
+        
         tier_data = get_tier_floors_for_api()
-
+        
         return jsonify({
             'success': True,
             'data': tier_data,
@@ -319,7 +319,7 @@ def get_tier_floors():
 def health_check():
     """
     Health check endpoint.
-
+    
     Returns:
         JSON with health status
     """
@@ -342,7 +342,7 @@ def health_check():
 def register_command_center_routes(app):
     """
     Register Command Center routes with Flask app.
-
+    
     Args:
         app: Flask application instance
     """
@@ -353,20 +353,20 @@ def register_command_center_routes(app):
 if __name__ == "__main__":
     from flask import Flask
     from flask_cors import CORS
-
+    
     # Configure logging
     logging.basicConfig(
         level=logging.INFO,
         format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
     )
-
+    
     # Create Flask app
     app = Flask(__name__)
     CORS(app, allow_private_network=False)
-
+    
     # Register routes
     register_command_center_routes(app)
-
+    
     print("=" * 70)
     print("NIJA Command Center API")
     print("=" * 70)
@@ -383,6 +383,6 @@ if __name__ == "__main__":
     print("  GET  /api/command-center/health            - Health check")
     print("\n" + "=" * 70)
     print("\n🚀 Starting server on http://localhost:5002\n")
-
+    
     # Run server
     app.run(host='0.0.0.0', port=5002, debug=False)

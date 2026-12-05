@@ -25,7 +25,7 @@ def main():
     print("  DEPLOYMENT VERIFICATION: get_all_brokers() Fix")
     print("=" * 80)
     print()
-
+    
     # Test 1: Import broker_manager
     print("Test 1: Importing broker_manager...")
     try:
@@ -34,7 +34,7 @@ def main():
     except Exception as e:
         print(f"  ❌ FAILED to import broker_manager: {e}")
         return False
-
+    
     # Test 2: Get broker manager instance
     print("\nTest 2: Getting broker manager instance...")
     try:
@@ -43,7 +43,7 @@ def main():
     except Exception as e:
         print(f"  ❌ FAILED to get broker manager: {e}")
         return False
-
+    
     # Test 3: Check for get_all_brokers method
     print("\nTest 3: Checking for get_all_brokers() method...")
     if not hasattr(broker_manager, 'get_all_brokers'):
@@ -56,7 +56,7 @@ def main():
         return False
     else:
         print("  ✅ BrokerManager HAS get_all_brokers() method")
-
+    
     # Test 4: Call the method
     print("\nTest 4: Calling get_all_brokers()...")
     try:
@@ -71,7 +71,7 @@ def main():
     except Exception as e:
         print(f"  ❌ FAILED with unexpected error: {e}")
         return False
-
+    
     # Test 5: Verify it returns a dictionary
     print("\nTest 5: Verifying return type...")
     if not isinstance(brokers, dict):
@@ -79,7 +79,7 @@ def main():
         return False
     else:
         print("  ✅ Returns a dictionary as expected")
-
+    
     # Test 6: Import continuous_exit_enforcer
     print("\nTest 6: Importing continuous_exit_enforcer...")
     try:
@@ -88,15 +88,15 @@ def main():
     except Exception as e:
         print(f"  ❌ FAILED to import continuous_exit_enforcer: {e}")
         return False
-
+    
     # Test 7: Simulate the exact error scenario
     print("\nTest 7: Simulating the production error scenario...")
     try:
         enforcer = ContinuousExitEnforcer(check_interval=60, max_positions=8)
-
+        
         # Call the internal method that was failing
         enforcer._check_and_enforce_positions()
-
+        
         print("  ✅ _check_and_enforce_positions() executed without AttributeError")
     except AttributeError as e:
         print(f"  ❌ STILL GETTING AttributeError: {e}")
@@ -105,7 +105,7 @@ def main():
     except Exception as e:
         # Other exceptions are OK (e.g., no brokers connected)
         print(f"  ✅ No AttributeError (other errors are expected: {type(e).__name__})")
-
+    
     # All tests passed
     print()
     print("=" * 80)

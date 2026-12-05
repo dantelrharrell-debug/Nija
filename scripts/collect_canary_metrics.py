@@ -13,12 +13,12 @@ from datetime import datetime
 
 def collect_metrics(namespace: str, deployment: str) -> dict:
     """Collect metrics from canary deployment."""
-
+    
     print(f"📊 Collecting metrics for {deployment} in {namespace}...")
-
+    
     # In production, this would query Kubernetes/Prometheus
     # For now, return simulated metrics
-
+    
     metrics = {
         "timestamp": datetime.utcnow().isoformat() + "Z",
         "deployment": deployment,
@@ -37,9 +37,9 @@ def collect_metrics(namespace: str, deployment: str) -> dict:
             "ready_pods": 1
         }
     }
-
+    
     print(f"✅ Metrics collected")
-
+    
     return metrics
 
 
@@ -48,21 +48,21 @@ def main():
     parser.add_argument("--namespace", required=True, help="Kubernetes namespace")
     parser.add_argument("--deployment", required=True, help="Deployment name")
     parser.add_argument("--output", required=True, help="Output file")
-
+    
     args = parser.parse_args()
-
+    
     # Collect metrics
     metrics = collect_metrics(args.namespace, args.deployment)
-
+    
     # Save to file
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-
+    
     with open(output_path, 'w') as f:
         json.dump(metrics, f, indent=2)
-
+    
     print(f"💾 Metrics saved to {output_path}")
-
+    
     return 0
 
 

@@ -83,12 +83,12 @@ try:
     main = getattr(bot_module, "main", None)
     if not callable(main):
         raise RuntimeError("No callable main() found in bot.live_bot_script")
-
+    
     logger.info("Starting heartbeat trade diagnostic...")
     logger.info("")
-
+    
     main()
-
+    
 except KeyboardInterrupt:
     logger.info("\n✋ Heartbeat diagnostic interrupted by user")
     sys.exit(0)

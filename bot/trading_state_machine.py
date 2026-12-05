@@ -1201,8 +1201,8 @@ class TradingStateMachine:
         """
         self._lock = threading.Lock()
         self._state_file = state_file or os.path.join(
-            os.path.dirname(__file__),
-            "..",
+            os.path.dirname(__file__), 
+            "..", 
             ".nija_trading_state.json"
         )
         self._state_callbacks: Dict[TradingState, list] = {state: [] for state in TradingState}

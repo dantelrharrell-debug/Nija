@@ -108,7 +108,7 @@ class PositionCapEnforcer:
 
         # Initialize dust blacklist for permanent sub-$1 position exclusion
         self.dust_blacklist = get_dust_blacklist() if get_dust_blacklist else None
-
+        
         logger.info(f"PositionCapEnforcer initialized: max={max_positions} positions")
         if self.dust_blacklist:
             stats = self.dust_blacklist.get_stats()
@@ -164,7 +164,7 @@ class PositionCapEnforcer:
         - Symbols in the timed unsellable set (failed-sell retry window active)
         - Blacklisted symbols (permanently excluded dust positions)
         - New dust positions (< $1 USD value) which get added to blacklist
-
+        
         Returns:
             List of position dicts: {'symbol', 'currency', 'balance', 'price', 'usd_value'}
         """
@@ -239,7 +239,7 @@ class PositionCapEnforcer:
                     if usd_value < DUST_THRESHOLD_USD:
                         dust_count += 1
                         logger.info(f"🗑️  Found dust position {symbol}: ${usd_value:.4f} (below ${DUST_THRESHOLD_USD} threshold)")
-
+                        
                         # Add to permanent blacklist
                         if self.dust_blacklist:
                             self.dust_blacklist.add_to_blacklist(
@@ -264,7 +264,7 @@ class PositionCapEnforcer:
                     logger.error(f"   💡 Position exists but cannot be valued - BLOCKING VALUATION")
                     # Do NOT count positions we cannot value
                     continue
-
+            
             # Log summary
             if dust_count > 0 or blacklisted_count > 0 or unsellable_count > 0:
                 logger.info(f"📊 Position filtering summary:")
@@ -297,7 +297,7 @@ class PositionCapEnforcer:
         # Sort by smallest first (these will be liquidated)
         # This is more efficient than sorting by largest then reversing
         ranked_smallest_first = sorted(positions, key=lambda p: p['usd_value'])
-
+        
         # Also create largest-first list for logging which positions we keep
         ranked_largest_first = sorted(positions, key=lambda p: p['usd_value'], reverse=True)
 
@@ -305,7 +305,7 @@ class PositionCapEnforcer:
         logger.info(f"  📊 KEEPING largest positions, selling smallest:")
         for i, pos in enumerate(ranked_smallest_first, 1):
             logger.info(f"  {i}. {pos['symbol']}: ${pos['usd_value']:.2f} (LIQUIDATE)")
-
+        
         logger.info(f"  📌 Positions to KEEP (largest {self.max_positions}):")
         for i, pos in enumerate(ranked_largest_first[:self.max_positions], 1):
             logger.info(f"  {i}. {pos['symbol']}: ${pos['usd_value']:.2f} (KEEP)")

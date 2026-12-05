@@ -18,7 +18,7 @@ _strategy_instance: Optional[object] = None
 def register_strategy(strategy):
     """
     Register the trading strategy instance for API access.
-
+    
     Args:
         strategy: TradingStrategy instance with get_last_evaluated_trade() method
     """
@@ -30,23 +30,23 @@ def register_strategy(strategy):
 def create_last_trade_api(port: int = None) -> Flask:
     """
     Create Flask API for accessing last evaluated trade information.
-
+    
     Args:
         port: Port to run API on (default: from PORT env var or 5001)
-
+        
     Returns:
         Flask app instance
     """
     app = Flask(__name__)
-
+    
     if port is None:
         port = int(os.getenv('LAST_TRADE_API_PORT', '5001'))
-
+    
     @app.route('/api/last-trade', methods=['GET'])
     def get_last_trade():
         """
         Get the last evaluated trade.
-
+        
         Returns:
             JSON with trade details or error message
         """
@@ -55,7 +55,7 @@ def create_last_trade_api(port: int = None) -> Flask:
                 'error': 'Strategy not initialized',
                 'message': 'Trading strategy has not been registered with API'
             }), 503
-
+        
         try:
             trade_data = _strategy_instance.get_last_evaluated_trade()
             return jsonify({
@@ -68,7 +68,7 @@ def create_last_trade_api(port: int = None) -> Flask:
                 'error': 'Internal error',
                 'message': str(e)
             }), 500
-
+    
     @app.route('/api/health', methods=['GET'])
     def health():
         """Health check endpoint."""
@@ -77,12 +77,12 @@ def create_last_trade_api(port: int = None) -> Flask:
             'api': 'last-trade',
             'strategy_registered': _strategy_instance is not None
         })
-
+    
     @app.route('/api/dry-run-status', methods=['GET'])
     def dry_run_status():
         """
         Check if bot is in dry-run mode.
-
+        
         Returns:
             JSON with dry-run mode status
         """
@@ -90,20 +90,20 @@ def create_last_trade_api(port: int = None) -> Flask:
             return jsonify({
                 'error': 'Strategy not initialized'
             }), 503
-
+        
         dry_run = getattr(_strategy_instance, 'dry_run_mode', False)
         return jsonify({
             'dry_run_mode': dry_run,
             'message': 'Simulated trading - no real orders' if dry_run else 'Live trading mode'
         })
-
+    
     return app
 
 
 def start_last_trade_api_server(strategy, port: int = None, background: bool = True):
     """
     Start the Last Trade API server.
-
+    
     Args:
         strategy: TradingStrategy instance
         port: Port to run on (default: 5001)
@@ -111,15 +111,15 @@ def start_last_trade_api_server(strategy, port: int = None, background: bool = T
     """
     register_strategy(strategy)
     app = create_last_trade_api(port)
-
+    
     if port is None:
         port = int(os.getenv('LAST_TRADE_API_PORT', '5001'))
-
+    
     if background:
         import threading
         def run_server():
             app.run(host='0.0.0.0', port=port, debug=False)
-
+        
         thread = threading.Thread(target=run_server, daemon=True)
         thread.start()
         logger.info(f"🌐 Last Trade API server started on port {port} (background)")
@@ -147,10 +147,10 @@ if __name__ == '__main__':
                 'rsi_9': 35.2,
                 'rsi_14': 38.7
             }
-
+        
         def get_last_evaluated_trade(self):
             return self.last_evaluated_trade
-
+    
     # Start test server
     mock_strategy = MockStrategy()
     print("Starting test server on http://localhost:5001")

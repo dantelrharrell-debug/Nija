@@ -126,22 +126,22 @@ class OptimizationConfig:
     enable_signal_scoring: bool = True
     min_signal_score: float = 60.0  # Minimum score to trade
     min_confidence: float = 0.6  # Minimum confidence (0-1)
-
+    
     # Volatility sizing
     enable_volatility_sizing: bool = True
     volatility_lookback: int = 14  # Periods for ATR calculation
     max_volatility_adjustment: float = 0.5  # Max reduction (50%)
-
+    
     # Drawdown protection
     enable_drawdown_protection: bool = True
     drawdown_caution_threshold: float = 5.0  # % drawdown
     drawdown_halt_threshold: float = 20.0  # % drawdown
-
+    
     # Compounding
     enable_compounding: bool = True
     compounding_strategy: str = "moderate"  # conservative/moderate/aggressive
     reinvest_percentage: float = 0.75  # 75% reinvest
-
+    
     # Optimization mode
     optimization_mode: OptimizationMode = OptimizationMode.MICRO_CAPITAL
 
@@ -149,41 +149,41 @@ class OptimizationConfig:
 class AdvancedTradingOptimizer:
     """
     Advanced Trading Optimization System
-
+    
     Coordinates signal scoring, volatility sizing, drawdown protection,
     and profit compounding for optimal trading performance.
     """
-
+    
     def __init__(self, config: OptimizationConfig = None):
         """
         Initialize the advanced optimizer
-
+        
         Args:
             config: Optimization configuration
         """
         self.config = config or OptimizationConfig()
-
+        
         # Initialize sub-systems
         self.signal_scorer = None
         self.volatility_sizer = None
         self.drawdown_protection = None
         self.compounding_engine = None
-
+        
         # State tracking
         self.active = True
         self.ranked_signals: List[SignalRanking] = []
         self.performance_history: List[Dict] = []
-
+        
         # Initialize components
         self._initialize_components()
-
+        
         logger.info("🚀 Advanced Trading Optimizer initialized")
         logger.info(f"   Mode: {self.config.optimization_mode.value.upper()}")
         logger.info(f"   Signal Scoring: {'✅' if self.config.enable_signal_scoring else '❌'}")
         logger.info(f"   Volatility Sizing: {'✅' if self.config.enable_volatility_sizing else '❌'}")
         logger.info(f"   Drawdown Protection: {'✅' if self.config.enable_drawdown_protection else '❌'}")
         logger.info(f"   Compounding: {'✅' if self.config.enable_compounding else '❌'}")
-
+    
     def _initialize_components(self):
         """Initialize optimization components"""
         # Idempotency guard — prevents double-init after BOOT_FAILED_RETRY cycles.
@@ -195,45 +195,45 @@ class AdvancedTradingOptimizer:
         if self.config.enable_signal_scoring and EnhancedEntryScorer:
             self.signal_scorer = EnhancedEntryScorer()
             logger.info("   ✅ Signal scorer initialized")
-
+        
         # Volatility sizer
         if self.config.enable_volatility_sizing and VolatilityAdaptiveSizer:
             self.volatility_sizer = VolatilityAdaptiveSizer()
             logger.info("   ✅ Volatility sizer initialized")
-
+        
         # Drawdown protection
         if self.config.enable_drawdown_protection and DrawdownProtectionSystem:
             self.drawdown_protection = DrawdownProtectionSystem()
             logger.info("   ✅ Drawdown protection initialized")
-
+        
         # Compounding engine
         if self.config.enable_compounding and ProfitCompoundingEngine:
-            strategy = getattr(CompoundingStrategy, self.config.compounding_strategy.upper(),
+            strategy = getattr(CompoundingStrategy, self.config.compounding_strategy.upper(), 
                              CompoundingStrategy.MODERATE)
             self.compounding_engine = ProfitCompoundingEngine(strategy=strategy)
             logger.info("   ✅ Compounding engine initialized")
-
-    def optimize_signal(self, df: pd.DataFrame, indicators: Dict,
+    
+    def optimize_signal(self, df: pd.DataFrame, indicators: Dict, 
                        symbol: str, side: str) -> Tuple[float, float, Dict]:
         """
         Optimize and score a trading signal
-
+        
         Args:
             df: Price dataframe
             indicators: Technical indicators
             symbol: Trading symbol
             side: 'long' or 'short'
-
+            
         Returns:
             (score, confidence, metadata)
         """
         score = 50.0  # Default neutral score
         confidence = 0.5  # Default confidence
         metadata = {'optimized': False}
-
+        
         if not self.signal_scorer:
             return score, confidence, metadata
-
+        
         try:
             # Score the signal
             result = self.signal_scorer.score_entry(df, indicators, side)
@@ -241,30 +241,30 @@ class AdvancedTradingOptimizer:
             confidence = result.get('confidence', 0.5)
             metadata = result.get('metadata', {})
             metadata['optimized'] = True
-
+            
             logger.debug(f"   📊 Signal optimized: {symbol} {side.upper()} - Score: {score:.1f}, Confidence: {confidence:.2f}")
-
+            
         except Exception as e:
             logger.warning(f"   ⚠️ Signal optimization failed for {symbol}: {e}")
-
+        
         return score, confidence, metadata
-
-    def optimize_position_size(self, base_size: float, df: pd.DataFrame,
+    
+    def optimize_position_size(self, base_size: float, df: pd.DataFrame, 
                               volatility_pct: float = None) -> Tuple[float, Dict]:
         """
         Optimize position size based on volatility
-
+        
         Args:
             base_size: Base position size
             df: Price dataframe
             volatility_pct: Current volatility percentage
-
+            
         Returns:
             (adjusted_size, adjustment_metadata)
         """
         if not self.volatility_sizer:
             return base_size, {'adjusted': False}
-
+        
         try:
             # Get volatility adjustment
             result = self.volatility_sizer.calculate_position_size(
@@ -272,85 +272,85 @@ class AdvancedTradingOptimizer:
                 df=df,
                 volatility_pct=volatility_pct
             )
-
+            
             adjusted_size = result.get('adjusted_size', base_size)
             metadata = result.get('metadata', {})
             metadata['adjusted'] = True
-
+            
             adjustment_pct = ((adjusted_size - base_size) / base_size * 100) if base_size > 0 else 0
             logger.debug(f"   📐 Size optimized: ${base_size:.2f} → ${adjusted_size:.2f} ({adjustment_pct:+.1f}%)")
-
+            
             return adjusted_size, metadata
-
+            
         except Exception as e:
             logger.warning(f"   ⚠️ Position size optimization failed: {e}")
             return base_size, {'adjusted': False, 'error': str(e)}
-
-    def check_drawdown_protection(self, current_balance: float,
+    
+    def check_drawdown_protection(self, current_balance: float, 
                                   peak_balance: float) -> Tuple[bool, float, str]:
         """
         Check drawdown protection status
-
+        
         Args:
             current_balance: Current account balance
             peak_balance: Historical peak balance
-
+            
         Returns:
             (can_trade, position_multiplier, protection_level)
         """
         if not self.drawdown_protection:
             return True, 1.0, "none"
-
+        
         try:
             # Update drawdown protection
             self.drawdown_protection.update_balance(current_balance, peak_balance)
-
+            
             # Get protection status
             status = self.drawdown_protection.get_status()
             can_trade = status.get('can_trade', True)
             multiplier = status.get('position_multiplier', 1.0)
             level = status.get('protection_level', 'normal')
-
+            
             if level != 'normal':
                 logger.info(f"   🛡️ Drawdown protection: {level.upper()} - Multiplier: {multiplier:.1%}")
-
+            
             return can_trade, multiplier, level
-
+            
         except Exception as e:
             logger.warning(f"   ⚠️ Drawdown protection check failed: {e}")
             return True, 1.0, "error"
-
+    
     def update_compounding(self, realized_profit: float, current_balance: float) -> Dict:
         """
         Update profit compounding
-
+        
         Args:
             realized_profit: Profit from closed trade
             current_balance: Current account balance
-
+            
         Returns:
             Compounding status dict
         """
         if not self.compounding_engine:
             return {'enabled': False}
-
+        
         try:
             # Record profit
             self.compounding_engine.record_profit(realized_profit, current_balance)
-
+            
             # Get compounding status
             status = self.compounding_engine.get_status()
-
+            
             if realized_profit > 0:
                 reinvest_amount = status.get('reinvest_amount', 0)
                 logger.info(f"   💰 Profit compounded: ${realized_profit:.2f} → ${reinvest_amount:.2f} reinvested")
-
+            
             return status
-
+            
         except Exception as e:
             logger.warning(f"   ⚠️ Compounding update failed: {e}")
             return {'enabled': False, 'error': str(e)}
-
+    
     def rank_signals(self, signals: List[Dict]) -> List[SignalRanking]:
         """
         Rank and prioritize trading signals using a weighted composite score.
@@ -470,11 +470,11 @@ class AdvancedTradingOptimizer:
             )
 
         return ranked
-
+    
     def get_optimization_summary(self) -> Dict:
         """
         Get comprehensive optimization summary
-
+        
         Returns:
             Summary dictionary
         """
@@ -495,26 +495,26 @@ class AdvancedTradingOptimizer:
                 'drawdown_caution_threshold': self.config.drawdown_caution_threshold
             }
         }
-
+        
         # Add component-specific status
         if self.drawdown_protection:
             try:
                 summary['drawdown_status'] = self.drawdown_protection.get_status()
             except Exception:
                 pass
-
+        
         if self.compounding_engine:
             try:
                 summary['compounding_status'] = self.compounding_engine.get_status()
             except Exception:
                 pass
-
+        
         return summary
-
+    
     def optimize_trade(self, trade_params: Dict) -> Dict:
         """
         Comprehensive trade optimization
-
+        
         Args:
             trade_params: Dictionary with trade parameters:
                 - symbol: Trading symbol
@@ -524,13 +524,13 @@ class AdvancedTradingOptimizer:
                 - base_position_size: Base position size
                 - current_balance: Current balance
                 - peak_balance: Peak balance
-
+                
         Returns:
             Optimized trade parameters
         """
         optimized = trade_params.copy()
         optimized['optimizations'] = {}
-
+        
         # 1. Optimize signal scoring
         if self.signal_scorer:
             score, confidence, metadata = self.optimize_signal(
@@ -542,13 +542,13 @@ class AdvancedTradingOptimizer:
             optimized['score'] = score
             optimized['confidence'] = confidence
             optimized['optimizations']['signal'] = metadata
-
+            
             # Filter low-quality signals
             if score < self.config.min_signal_score or confidence < self.config.min_confidence:
                 optimized['rejected'] = True
                 optimized['rejection_reason'] = f"Score {score:.1f} < {self.config.min_signal_score} or Confidence {confidence:.2f} < {self.config.min_confidence}"
                 return optimized
-
+        
         # 2. Optimize position size with volatility
         base_size = trade_params.get('base_position_size', 0)
         if self.volatility_sizer and base_size > 0:
@@ -559,29 +559,29 @@ class AdvancedTradingOptimizer:
             )
             optimized['position_size'] = adjusted_size
             optimized['optimizations']['volatility'] = vol_metadata
-
+        
         # 3. Apply drawdown protection
         if self.drawdown_protection:
             can_trade, multiplier, level = self.check_drawdown_protection(
                 current_balance=trade_params.get('current_balance', 0),
                 peak_balance=trade_params.get('peak_balance', 0)
             )
-
+            
             if not can_trade:
                 optimized['rejected'] = True
                 optimized['rejection_reason'] = f"Drawdown protection: {level}"
                 return optimized
-
+            
             # Apply multiplier to position size
             if 'position_size' in optimized:
                 optimized['position_size'] *= multiplier
-
+            
             optimized['optimizations']['drawdown'] = {
                 'can_trade': can_trade,
                 'multiplier': multiplier,
                 'level': level
             }
-
+        
         optimized['rejected'] = False
         return optimized
 
@@ -697,17 +697,17 @@ def create_optimizer(capital_balance: float = 100.0,
                     config: OptimizationConfig = None) -> AdvancedTradingOptimizer:
     """
     Factory function to create optimizer with appropriate mode for capital level
-
+    
     Args:
         capital_balance: Current capital balance
         config: Optional custom configuration
-
+        
     Returns:
         Configured AdvancedTradingOptimizer instance
     """
     if config is None:
         config = OptimizationConfig()
-
+        
         # Auto-detect optimization mode based on capital
         if capital_balance < 500:
             config.optimization_mode = OptimizationMode.MICRO_CAPITAL
@@ -725,21 +725,21 @@ def create_optimizer(capital_balance: float = 100.0,
             config.optimization_mode = OptimizationMode.LARGE_CAPITAL
             config.compounding_strategy = "conservative"
             config.reinvest_percentage = 0.50
-
+    
     return AdvancedTradingOptimizer(config)
 
 
 if __name__ == "__main__":
     # Test the optimizer
     logging.basicConfig(level=logging.INFO)
-
+    
     print("=" * 80)
     print("ADVANCED TRADING OPTIMIZER - TEST")
     print("=" * 80)
-
+    
     # Create optimizer for micro capital
     optimizer = create_optimizer(capital_balance=250.0)
-
+    
     # Get summary
     summary = optimizer.get_optimization_summary()
     print("\n📊 Optimization Summary:")
@@ -747,5 +747,5 @@ if __name__ == "__main__":
     print(f"   Components Active:")
     for component, active in summary['components'].items():
         print(f"      {component}: {'✅' if active else '❌'}")
-
+    
     print("\n✅ Advanced Trading Optimizer ready to scale! 🔥")

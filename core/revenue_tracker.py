@@ -98,7 +98,7 @@ class RevenueTracker:
 
     # Performance fee configuration
     PERFORMANCE_FEE_PCT = 10.0  # 10% of profits
-
+    
     # DEPRECATED (Feb 2026): Copy trading fees removed with independent trading model
     # COPY_TRADING_PLATFORM_FEE_PCT = 2.0  # 2% platform fee
     # COPY_TRADING_MASTER_FEE_PCT = 5.0  # 5% to master trader

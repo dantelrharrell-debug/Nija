@@ -293,7 +293,7 @@ class UserPnLTracker:
             # NEW METRICS - February 8, 2026
             # Total fees paid
             total_fees = sum(t.fee_usd for t in trades if t.fee_usd is not None)
-
+            
             # Average hold time
             hold_times = []
             for t in completed_trades:
@@ -305,13 +305,13 @@ class UserPnLTracker:
                         hold_times.append(hold_time)
                     except Exception:
                         pass
-
+            
             avg_hold_time_minutes = sum(hold_times) / len(hold_times) if hold_times else 0.0
-
+            
             # Realized vs Unrealized P&L
             realized_pnl = total_pnl  # Completed trades are realized
             unrealized_pnl = 0.0  # Would need current prices for open positions
-
+            
             # Find best and worst trades
             best_trade = max(completed_trades, key=lambda t: t.pnl_usd) if completed_trades else None
             worst_trade = min(completed_trades, key=lambda t: t.pnl_usd) if completed_trades else None

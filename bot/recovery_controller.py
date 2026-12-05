@@ -40,7 +40,7 @@ logger = logging.getLogger("nija.recovery_controller")
 class FailureState(Enum):
     """
     System failure states in order of severity.
-
+    
     State transitions must follow valid paths to prevent undefined behavior.
     """
     NORMAL = "normal"                    # System operating normally, all features enabled
@@ -62,20 +62,20 @@ class CapitalSafetyLevel(Enum):
 class RecoveryController:
     """
     Capital-First Recovery Controller with FSM and Safety Matrix.
-
+    
     This controller has AUTHORITY to override all other systems.
     It enforces capital safety through:
     1. Finite State Machine for deterministic behavior
     2. Capital-safety matrix for risk assessment
     3. Global trading enable/disable control
     4. Safe mode enforcement
-
+    
     All trading operations must consult this controller before execution.
     """
-
+    
     # State file for persistence
     STATE_FILE = ".nija_recovery_state.json"
-
+    
     # Valid state transitions (source -> allowed_destinations)
     VALID_TRANSITIONS = {
         FailureState.NORMAL: [
@@ -103,7 +103,7 @@ class RecoveryController:
             FailureState.RECOVERY  # Only path out is through manual recovery
         ]
     }
-
+    
     # Capital-Safety Matrix: Defines safety thresholds
     # Format: (balance_pct_remaining, position_count, drawdown_pct) -> CapitalSafetyLevel
     CAPITAL_SAFETY_MATRIX = {
@@ -115,45 +115,45 @@ class RecoveryController:
         (50, 10, 30): CapitalSafetyLevel.DANGER,     # Significant risk
         (0, 0, 40): CapitalSafetyLevel.CRITICAL,     # Emergency
     }
-
+    
     def __init__(self, base_path: Optional[str] = None):
         """
         Initialize Recovery Controller.
-
+        
         Args:
             base_path: Base directory for state files (default: project root)
         """
         self._lock = threading.RLock()  # Reentrant lock for nested calls
-
+        
         # Determine base path
         if base_path is None:
             base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self._base_path = base_path
         self._state_file = os.path.join(self._base_path, self.STATE_FILE)
-
+        
         # Core state variables - AUTHORITATIVE
         self._current_state = FailureState.NORMAL
         self._trading_enabled = True  # ENABLED by default
         self._safe_mode = False
         self._capital_safety_level = CapitalSafetyLevel.SAFE
-
+        
         # State metadata
         self._state_entry_time = datetime.now()
         self._last_transition_time = None
         self._state_change_history = []
         self._failure_count = 0
         self._last_capital_check = None
-
+        
         # Capital tracking
         self._initial_capital = None
         self._current_capital = None
         self._peak_capital = None
         self._current_drawdown_pct = 0.0
         self._position_count = 0
-
+        
         # Load persisted state
         self._load_state()
-
+        
         logger.info("=" * 70)
         logger.info("🛡️  RECOVERY CONTROLLER INITIALIZED")
         logger.info("=" * 70)
@@ -162,14 +162,14 @@ class RecoveryController:
         logger.info(f"   Safe Mode:            {self._safe_mode}")
         logger.info(f"   Capital Safety:       {self._capital_safety_level.value}")
         logger.info("=" * 70)
-
+    
     def _load_state(self):
         """Load persisted recovery state"""
         try:
             if os.path.exists(self._state_file):
                 with open(self._state_file, 'r') as f:
                     data = json.load(f)
-
+                    
                     # Restore state
                     state_name = data.get('current_state', 'normal')
                     try:
@@ -177,7 +177,7 @@ class RecoveryController:
                     except ValueError:
                         logger.warning(f"Invalid state '{state_name}', defaulting to NORMAL")
                         self._current_state = FailureState.NORMAL
-
+                    
                     # Default to True on fresh startup (no saved state).  A saved
                     # False value from a previous explicit disable_trading() call is
                     # still respected.
@@ -185,16 +185,16 @@ class RecoveryController:
                     self._safe_mode = data.get('safe_mode', False)
                     self._failure_count = data.get('failure_count', 0)
                     self._state_change_history = data.get('history', [])
-
+                    
                     # Restore capital tracking
                     self._initial_capital = data.get('initial_capital')
                     self._current_capital = data.get('current_capital')
                     self._peak_capital = data.get('peak_capital')
                     self._current_drawdown_pct = data.get('current_drawdown_pct', 0.0)
                     self._position_count = data.get('position_count', 0)
-
+                    
                     logger.info(f"📂 Recovery state loaded from {self._state_file}")
-
+                    
                     # If we're in a restricted state, ensure trading is disabled
                     if self._current_state in [
                         FailureState.RECOVERY,
@@ -209,7 +209,7 @@ class RecoveryController:
             self._current_state = FailureState.NORMAL
             self._trading_enabled = False
             self._safe_mode = False
-
+        
         # ── Config-based RECOVERY activation ──────────────────────────────────
         # If the RECOVERY_MODE environment variable is set to a truthy value,
         # force the controller into RECOVERY state regardless of persisted state.
@@ -251,7 +251,7 @@ class RecoveryController:
                 self._trading_enabled = True
                 self._safe_mode = False
                 self._log_state_change("Auto-recovery: stale restricted state cleared on startup")
-
+    
     def _save_state(self):
         """Persist recovery state"""
         try:
@@ -271,12 +271,12 @@ class RecoveryController:
                     'current_drawdown_pct': self._current_drawdown_pct,
                     'position_count': self._position_count
                 }
-
+                
                 with open(self._state_file, 'w') as f:
                     json.dump(data, f, indent=2)
         except Exception as e:
             logger.error(f"❌ Error saving recovery state: {e}")
-
+    
     def _log_state_change(self, reason: str, additional_data: Optional[Dict] = None):
         """Log state change with timestamp and reason"""
         event = {
@@ -287,21 +287,21 @@ class RecoveryController:
             'capital_safety': self._capital_safety_level.value,
             'reason': reason
         }
-
+        
         if additional_data:
             event.update(additional_data)
-
+        
         self._state_change_history.append(event)
         logger.info(f"📝 State Change: {reason}")
-
+    
     def transition_to(self, new_state: FailureState, reason: str) -> bool:
         """
         Transition to a new state with validation.
-
+        
         Args:
             new_state: Target state
             reason: Reason for transition
-
+            
         Returns:
             bool: True if transition successful, False if invalid
         """
@@ -315,12 +315,12 @@ class RecoveryController:
                 logger.error(f"   Valid transitions from {self._current_state.value}: "
                            f"{[s.value for s in self.VALID_TRANSITIONS[self._current_state]]}")
                 return False
-
+            
             old_state = self._current_state
             self._current_state = new_state
             self._last_transition_time = datetime.now()
             self._state_entry_time = datetime.now()
-
+            
             # Update flags based on state
             if new_state == FailureState.EMERGENCY_HALT:
                 self._trading_enabled = False
@@ -340,7 +340,7 @@ class RecoveryController:
                 # callers do not need to call enable_trading() separately.
                 self._safe_mode = False
                 self._trading_enabled = True
-
+            
             logger.warning("=" * 70)
             logger.warning(f"🔄 STATE TRANSITION: {old_state.value} → {new_state.value}")
             logger.warning("=" * 70)
@@ -348,14 +348,14 @@ class RecoveryController:
             logger.warning(f"   Trading Enabled:  {self._trading_enabled}")
             logger.warning(f"   Safe Mode:        {self._safe_mode}")
             logger.warning("=" * 70)
-
+            
             self._log_state_change(
                 f"Transition from {old_state.value} to {new_state.value}: {reason}"
             )
             self._save_state()
-
+            
             return True
-
+    
     def assess_capital_safety(
         self,
         current_balance: float,
@@ -365,13 +365,13 @@ class RecoveryController:
     ) -> CapitalSafetyLevel:
         """
         Assess capital safety using the capital-safety matrix.
-
+        
         Args:
             current_balance: Current account balance
             initial_balance: Initial capital (tracked if not provided)
             position_count: Number of open positions
             open_pnl: Unrealized P&L
-
+            
         Returns:
             CapitalSafetyLevel: Current safety assessment
         """
@@ -381,21 +381,21 @@ class RecoveryController:
                 self._initial_capital = initial_balance
                 self._peak_capital = initial_balance
                 logger.info(f"📊 Capital tracking initialized: ${initial_balance:.2f}")
-
+            
             # Update capital tracking
             self._current_capital = current_balance
             self._position_count = position_count
-
+            
             # Update peak capital
             if self._peak_capital is None or current_balance > self._peak_capital:
                 self._peak_capital = current_balance
-
+            
             # Calculate metrics
             if self._initial_capital and self._initial_capital > 0:
                 balance_pct = (current_balance / self._initial_capital) * 100
             else:
                 balance_pct = 100.0
-
+            
             # Calculate drawdown from peak
             if self._peak_capital and self._peak_capital > 0:
                 self._current_drawdown_pct = (
@@ -403,10 +403,10 @@ class RecoveryController:
                 ) * 100
             else:
                 self._current_drawdown_pct = 0.0
-
+            
             # Find matching safety level in matrix
             safety_level = CapitalSafetyLevel.SAFE
-
+            
             for (min_balance_pct, max_positions, max_drawdown), level in sorted(
                 self.CAPITAL_SAFETY_MATRIX.items(),
                 key=lambda x: x[0][0],  # Sort by balance percentage
@@ -417,7 +417,7 @@ class RecoveryController:
                     self._current_drawdown_pct <= max_drawdown):
                     safety_level = level
                     break
-
+            
             # Override with more severe level if any single metric is critical
             if balance_pct < 50:
                 safety_level = CapitalSafetyLevel.DANGER
@@ -425,12 +425,12 @@ class RecoveryController:
                 safety_level = CapitalSafetyLevel.CRITICAL
             if self._current_drawdown_pct > 40:
                 safety_level = CapitalSafetyLevel.CRITICAL
-
+            
             # Update internal state
             old_level = self._capital_safety_level
             self._capital_safety_level = safety_level
             self._last_capital_check = datetime.now()
-
+            
             # Log if safety level changed
             if old_level != safety_level:
                 logger.warning("=" * 70)
@@ -441,7 +441,7 @@ class RecoveryController:
                 logger.warning(f"   Drawdown:         {self._current_drawdown_pct:.2f}%")
                 logger.warning(f"   Position Count:   {position_count}")
                 logger.warning("=" * 70)
-
+                
                 self._log_state_change(
                     f"Capital safety changed to {safety_level.value}",
                     {
@@ -451,7 +451,7 @@ class RecoveryController:
                         'position_count': position_count
                     }
                 )
-
+                
                 # Trigger state transitions based on safety level
                 if safety_level == CapitalSafetyLevel.CRITICAL:
                     self.transition_to(
@@ -469,20 +469,20 @@ class RecoveryController:
                             FailureState.DEGRADED,
                             "Warning capital safety level reached"
                         )
-
+            
             self._save_state()
             return safety_level
-
+    
     def can_trade(self, operation: str = "entry") -> Tuple[bool, str]:
         """
         Check if trading is allowed - AUTHORITATIVE CHECK.
-
+        
         This is the single source of truth for trading permission.
         All trading operations MUST call this before proceeding.
-
+        
         Args:
             operation: Type of operation ("entry", "exit", "modify")
-
+            
         Returns:
             Tuple[bool, str]: (allowed, reason)
         """
@@ -490,19 +490,19 @@ class RecoveryController:
             # Emergency halt - NOTHING is allowed
             if self._current_state == FailureState.EMERGENCY_HALT:
                 return False, "EMERGENCY HALT - All trading operations disabled"
-
+            
             # Safe mode - exits only
             if self._current_state == FailureState.SAFE_MODE:
                 if operation == "exit":
                     return True, "Exit allowed in safe mode"
                 return False, f"SAFE MODE - {operation} operations blocked, exits only"
-
+            
             # Recovery mode - limited operations
             if self._current_state == FailureState.RECOVERY:
                 if operation == "exit":
                     return True, "Exit allowed in recovery mode"
                 return False, f"RECOVERY MODE - {operation} operations blocked"
-
+            
             # ── NORMAL STATE + SAFE/CAUTION CAPITAL ──────────────────────────────
             # Fix: when state is normal and capital is safe, allow entries without
             # requiring an explicit enable_trading() call.  The state machine already
@@ -520,7 +520,7 @@ class RecoveryController:
             # Note: only reached when state is NORMAL+WARNING or DEGRADED.
             if not self._trading_enabled:
                 return False, "Trading globally disabled"
-
+            
             # Check capital safety for entries
             if operation == "entry":
                 if self._capital_safety_level in [
@@ -528,10 +528,10 @@ class RecoveryController:
                     CapitalSafetyLevel.CRITICAL
                 ]:
                     return False, f"Capital safety level {self._capital_safety_level.value} - entries blocked"
-
+                
                 if self._capital_safety_level == CapitalSafetyLevel.WARNING:
                     return False, "Capital safety WARNING - entries blocked (reduce risk before resuming)"
-
+            
             # Degraded state - allow entries when capital is safe or caution
             if self._current_state == FailureState.DEGRADED:
                 if operation == "entry" and self._capital_safety_level in [
@@ -539,18 +539,18 @@ class RecoveryController:
                     CapitalSafetyLevel.CAUTION,
                 ]:
                     return True, "Entry allowed (degraded state, caution advised)"
-
+            
             # Normal state - remaining operations (non-entry, or entry with WARNING)
             if self._current_state == FailureState.NORMAL:
                 return True, "Trading allowed (normal state)"
-
+            
             # Default deny
             return False, f"Trading blocked in state {self._current_state.value}"
-
+    
     def enable_trading(self, reason: str = "Manual enable"):
         """
         Enable trading globally.
-
+        
         Args:
             reason: Reason for enabling trading
         """
@@ -561,10 +561,10 @@ class RecoveryController:
                 )
                 logger.error("   Must recover to NORMAL or DEGRADED state first")
                 return False
-
+            
             old_value = self._trading_enabled
             self._trading_enabled = True
-
+            
             if not old_value:
                 logger.info("=" * 70)
                 logger.info("✅ TRADING ENABLED")
@@ -572,23 +572,23 @@ class RecoveryController:
                 logger.info(f"   Reason: {reason}")
                 logger.info(f"   State:  {self._current_state.value}")
                 logger.info("=" * 70)
-
+                
                 self._log_state_change(f"Trading enabled: {reason}")
                 self._save_state()
-
+            
             return True
-
+    
     def disable_trading(self, reason: str = "Manual disable"):
         """
         Disable trading globally.
-
+        
         Args:
             reason: Reason for disabling trading
         """
         with self._lock:
             old_value = self._trading_enabled
             self._trading_enabled = False
-
+            
             if old_value:
                 logger.warning("=" * 70)
                 logger.warning("🛑 TRADING DISABLED")
@@ -596,35 +596,35 @@ class RecoveryController:
                 logger.warning(f"   Reason: {reason}")
                 logger.warning(f"   State:  {self._current_state.value}")
                 logger.warning("=" * 70)
-
+                
                 self._log_state_change(f"Trading disabled: {reason}")
                 self._save_state()
-
+            
             return True
-
+    
     def record_failure(self, failure_type: str, details: str):
         """
         Record a system failure and adjust state accordingly.
-
+        
         Args:
             failure_type: Type of failure (e.g., "broker_error", "execution_failure")
             details: Detailed description
         """
         with self._lock:
             self._failure_count += 1
-
+            
             logger.error("=" * 70)
             logger.error(f"❌ FAILURE RECORDED: {failure_type}")
             logger.error("=" * 70)
             logger.error(f"   Details:        {details}")
             logger.error(f"   Failure Count:  {self._failure_count}")
             logger.error("=" * 70)
-
+            
             self._log_state_change(
                 f"Failure recorded: {failure_type}",
                 {'details': details, 'failure_count': self._failure_count}
             )
-
+            
             # Adjust state based on failure count
             if self._failure_count >= 10:
                 self.transition_to(
@@ -642,32 +642,32 @@ class RecoveryController:
                         FailureState.DEGRADED,
                         f"Multiple failures detected: {self._failure_count}"
                     )
-
+            
             self._save_state()
-
+    
     def reset_failures(self):
         """Reset failure count (manual recovery)"""
         with self._lock:
             old_count = self._failure_count
             self._failure_count = 0
-
+            
             logger.info(f"🔄 Failure count reset: {old_count} → 0")
             self._log_state_change("Failure count manually reset")
             self._save_state()
-
+    
     def force_recovery_mode(self, reason: str = "Manual recovery mode activation") -> None:
         """
         Force the controller into RECOVERY state, bypassing normal transition rules.
-
+        
         This provides a programmatic way to hard-set RECOVERY state without
         waiting for the FSM to arrive there through valid failure-driven
         transitions.  The equivalent runtime expression would be::
-
+        
             recovery_controller._current_state = FailureState.RECOVERY
-
+        
         Use this when you need to guarantee RECOVERY state at startup without
         waiting for the FSM to arrive there through valid transitions.
-
+        
         Distinct from simply calling ``disable_trading()``:
         - ``disable_trading()`` sets *trading_enabled = False* in whatever the
           current FSM state is (e.g. NORMAL) and produces the log line
@@ -675,7 +675,7 @@ class RecoveryController:
         - ``force_recovery_mode()`` changes the FSM **state itself** to RECOVERY,
           which is visible in status checks and triggers the "ENTRY UNKNOWN –
           RECOVERY FORCED" path in the trading strategy.
-
+        
         Args:
             reason: Human-readable reason for the forced activation.
         """
@@ -686,7 +686,7 @@ class RecoveryController:
             self._safe_mode = True
             self._last_transition_time = datetime.now()
             self._state_entry_time = datetime.now()
-
+            
             logger.warning("=" * 70)
             logger.warning(f"🔴 RECOVERY MODE FORCED: {old_state.value} → recovery")
             logger.warning("=" * 70)
@@ -695,16 +695,16 @@ class RecoveryController:
             logger.warning(f"   Safe Mode:       {self._safe_mode}")
             logger.warning("   ⚠️  ENTRY UNKNOWN – RECOVERY FORCED")
             logger.warning("=" * 70)
-
+            
             self._log_state_change(
                 f"Recovery mode forced from {old_state.value}: {reason}"
             )
             self._save_state()
-
+    
     def get_status(self) -> Dict:
         """
         Get comprehensive recovery controller status.
-
+        
         Returns:
             Dict: Complete status information
         """
@@ -727,22 +727,22 @@ class RecoveryController:
                 },
                 'valid_transitions': [s.value for s in self.VALID_TRANSITIONS[self._current_state]]
             }
-
+    
     @property
     def is_trading_enabled(self) -> bool:
         """Check if trading is globally enabled"""
         return self._trading_enabled
-
+    
     @property
     def is_safe_mode(self) -> bool:
         """Check if safe mode is active"""
         return self._safe_mode
-
+    
     @property
     def current_state(self) -> FailureState:
         """Get current failure state"""
         return self._current_state
-
+    
     @property
     def capital_safety_level(self) -> CapitalSafetyLevel:
         """Get current capital safety level"""
@@ -757,27 +757,27 @@ _controller_lock = threading.Lock()
 def get_recovery_controller(base_path: Optional[str] = None) -> RecoveryController:
     """
     Get the global RecoveryController singleton.
-
+    
     Args:
         base_path: Base directory for state files (default: project root)
-
+        
     Returns:
         RecoveryController: Global instance
     """
     global _recovery_controller
-
+    
     with _controller_lock:
         if _recovery_controller is None:
             _recovery_controller = RecoveryController(base_path=base_path)
             logger.info("🛡️  Global Recovery Controller created")
-
+        
         return _recovery_controller
 
 
 def reset_recovery_controller():
     """Reset the global controller (for testing)"""
     global _recovery_controller
-
+    
     with _controller_lock:
         _recovery_controller = None
         logger.warning("⚠️  Global Recovery Controller reset")

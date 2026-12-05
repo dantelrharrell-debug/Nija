@@ -42,14 +42,14 @@ def check_env_var(var_name, required=True):
     """Check if environment variable is set"""
     value = os.getenv(var_name)
     exists = value is not None and value != ""
-
+    
     if required:
         status = f"{GREEN}{CHECKMARK}{RESET}" if exists else f"{RED}{ERROR}{RESET}"
         level = "Required"
     else:
         status = f"{GREEN}{CHECKMARK}{RESET}" if exists else f"{YELLOW}{WARNING}{RESET}"
         level = "Optional"
-
+    
     print(f"{status} {var_name} ({level})")
     return exists
 
@@ -58,9 +58,9 @@ def main():
     """Run validation checks"""
     print(f"\n{GREEN}NIJA Mobile Readiness - Validation Script{RESET}")
     print("Checking all components before deployment...")
-
+    
     all_checks_passed = True
-
+    
     # Check backend files
     print_header("Backend API Files")
     files_ok = True
@@ -70,7 +70,7 @@ def main():
     files_ok &= check_file_exists("mobile_backend_server.py", "Mobile Backend Server")
     files_ok &= check_file_exists("monetization_engine.py", "Monetization Engine")
     all_checks_passed &= files_ok
-
+    
     # Check documentation
     print_header("Documentation")
     docs_ok = True
@@ -78,7 +78,7 @@ def main():
     docs_ok &= check_file_exists("CLOUD_DEPLOYMENT_GUIDE.md", "Cloud Deployment Guide")
     docs_ok &= check_file_exists("APP_STORE_SUBMISSION_COMPLETE.md", "App Store Submission Guide")
     all_checks_passed &= docs_ok
-
+    
     # Check mobile app structure
     print_header("Mobile App Structure")
     mobile_ok = True
@@ -87,7 +87,7 @@ def main():
     mobile_ok &= check_file_exists("mobile/PRIVACY_POLICY.md", "Privacy Policy")
     mobile_ok &= check_file_exists("mobile/TERMS_OF_SERVICE.md", "Terms of Service")
     all_checks_passed &= mobile_ok
-
+    
     # Check deployment files
     print_header("Deployment Configuration")
     deploy_ok = True
@@ -97,41 +97,41 @@ def main():
     deploy_ok &= check_file_exists("requirements.txt", "Python Requirements")
     deploy_ok &= check_file_exists("railway.json", "Railway Config")
     all_checks_passed &= deploy_ok
-
+    
     # Check environment variables
     print_header("Environment Variables")
-
+    
     print("\nRequired for Production:")
     env_ok = True
     env_ok &= check_env_var("DATABASE_URL", required=True)
     env_ok &= check_env_var("JWT_SECRET_KEY", required=True)
     env_ok &= check_env_var("STRIPE_SECRET_KEY", required=True)
-
+    
     print("\nRequired for IAP:")
     env_ok &= check_env_var("APPLE_SHARED_SECRET", required=True)
     env_ok &= check_env_var("GOOGLE_SERVICE_ACCOUNT_JSON", required=True)
-
+    
     print("\nOptional:")
     check_env_var("REDIS_URL", required=False)
     check_env_var("SENTRY_DSN", required=False)
     check_env_var("ALLOWED_ORIGINS", required=False)
-
+    
     # Note about environment variables
     if not env_ok:
         print(f"\n{YELLOW}Note: Environment variables are not set in this environment.{RESET}")
         print(f"{YELLOW}This is expected during development.{RESET}")
         print(f"{YELLOW}Set them before production deployment.{RESET}")
-
+    
     # Check Python modules (syntax check only)
     print_header("Python Module Syntax")
-
+    
     modules_to_check = [
         "unified_mobile_api.py",
         "iap_handler.py",
         "education_system.py",
         "mobile_backend_server.py"
     ]
-
+    
     syntax_ok = True
     for module in modules_to_check:
         try:
@@ -144,12 +144,12 @@ def main():
         except FileNotFoundError:
             print(f"{RED}{ERROR}{RESET} {module} - File not found")
             syntax_ok = False
-
+    
     all_checks_passed &= syntax_ok
-
+    
     # Component count
     print_header("Component Statistics")
-
+    
     # Count API endpoints
     try:
         with open("unified_mobile_api.py", 'r') as f:
@@ -158,7 +158,7 @@ def main():
             print(f"{GREEN}{CHECKMARK}{RESET} Unified API Endpoints: {api_endpoints}")
     except:
         print(f"{RED}{ERROR}{RESET} Could not count API endpoints")
-
+    
     try:
         with open("iap_handler.py", 'r') as f:
             content = f.read()
@@ -166,7 +166,7 @@ def main():
             print(f"{GREEN}{CHECKMARK}{RESET} IAP Handler Endpoints: {iap_endpoints}")
     except:
         print(f"{RED}{ERROR}{RESET} Could not count IAP endpoints")
-
+    
     try:
         with open("education_system.py", 'r') as f:
             content = f.read()
@@ -176,10 +176,10 @@ def main():
             print(f"{GREEN}{CHECKMARK}{RESET} Education Lessons: {lessons}")
     except:
         print(f"{RED}{ERROR}{RESET} Could not count education components")
-
+    
     # Final summary
     print_header("Validation Summary")
-
+    
     if all_checks_passed and files_ok and docs_ok and mobile_ok and deploy_ok and syntax_ok:
         print(f"{GREEN}{CHECKMARK} All critical checks passed!{RESET}")
         print(f"{GREEN}NIJA is ready for mobile deployment.{RESET}")
@@ -187,11 +187,11 @@ def main():
     else:
         print(f"{YELLOW}{WARNING} Some checks did not pass.{RESET}")
         print(f"{YELLOW}Review the issues above before deployment.{RESET}")
-
+        
         if not env_ok:
             print(f"\n{YELLOW}Note: Missing environment variables is expected during development.{RESET}")
             print(f"{YELLOW}Make sure to set them in your production environment.{RESET}")
-
+        
         return 1
 
 

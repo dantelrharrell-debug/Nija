@@ -23,15 +23,15 @@ logging.basicConfig(
 
 def demo_profit_report():
     """Demonstrate the simple profit report"""
-
+    
     # Initialize logger
     logger = ProfitConfirmationLogger(data_dir="./data")
-
+    
     # Simulate some trades
     print("\n" + "="*60)
     print("Simulating 5 trades over last 24 hours...")
     print("="*60 + "\n")
-
+    
     # Trade 1: Winner
     logger.log_profit_confirmation(
         symbol='BTC-USD',
@@ -45,7 +45,7 @@ def demo_profit_report():
         fees_paid_usd=1.24,
         risk_amount_usd=0.80  # Risked $0.80
     )
-
+    
     # Trade 2: Winner
     logger.log_profit_confirmation(
         symbol='ETH-USD',
@@ -59,7 +59,7 @@ def demo_profit_report():
         fees_paid_usd=1.44,
         risk_amount_usd=0.80
     )
-
+    
     # Trade 3: Small winner
     logger.log_profit_confirmation(
         symbol='SOL-USD',
@@ -73,7 +73,7 @@ def demo_profit_report():
         fees_paid_usd=0.78,
         risk_amount_usd=0.40
     )
-
+    
     # Trade 4: Loser (stopped out)
     logger.log_profit_confirmation(
         symbol='AVAX-USD',
@@ -87,7 +87,7 @@ def demo_profit_report():
         fees_paid_usd=0.51,
         risk_amount_usd=0.75
     )
-
+    
     # Trade 5: Giveback
     logger.log_profit_confirmation(
         symbol='ADA-USD',
@@ -101,31 +101,31 @@ def demo_profit_report():
         fees_paid_usd=0.64,
         risk_amount_usd=0.60
     )
-
+    
     print("\n" + "="*60)
     print("Generating 24-hour profit report...")
     print("="*60 + "\n")
-
+    
     # Generate and print report
     starting_equity = 1000.00
     ending_equity = 1001.06  # Net profit of $1.06
-
+    
     logger.print_simple_report(
         starting_equity=starting_equity,
         ending_equity=ending_equity,
         hours=24
     )
-
+    
     print("\n" + "="*60)
     print("Generating 48-hour profit report...")
     print("="*60 + "\n")
-
+    
     logger.print_simple_report(
         starting_equity=995.00,
         ending_equity=1001.06,
         hours=48
     )
-
+    
     # Show summary statistics
     print("\n" + "="*60)
     print("Overall statistics:")

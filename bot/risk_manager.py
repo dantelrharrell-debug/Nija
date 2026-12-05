@@ -85,8 +85,8 @@ except ImportError:
 # Import tier configuration for tier-aware risk management
 try:
     from bot.tier_config import (
-        get_tier_from_balance,
-        get_tier_config,
+        get_tier_from_balance, 
+        get_tier_config, 
         log_tier_floors,
         emit_tier_floor_metrics,
         assert_expected_tier_floors
@@ -218,7 +218,7 @@ class AdaptiveRiskManager:
 
         # Risk Intelligence System — correlation, volatility caps, drawdown circuit breaker
         self.risk_intelligence = risk_intelligence
-
+        
         # SOFT + HARD ENFORCEMENT (Feb 12, 2026)
         # Provides flexibility with discipline
         self.soft_position_limit_pct = soft_position_limit_pct  # Default 25% - triggers warning and size reduction
@@ -227,7 +227,7 @@ class AdaptiveRiskManager:
         # Track recent trades for streak analysis
         self.recent_trades: List[Dict] = []
         self.max_trade_history = 20  # Keep last 20 trades
-
+        
         # Consecutive loss cooldown (3 losses = 60 min pause)
         self.consecutive_loss_count = 0
         self.cooldown_until = None  # datetime when cooldown expires
@@ -287,11 +287,11 @@ class AdaptiveRiskManager:
         logger.info(f"   📆 Weekly hard stop   : down {HARD_WEEKLY_STOP_PCT:.0f}% in a week → STOP TRADING")
         logger.info(f"   ⚡ Max leverage       : {HARD_MAX_LEVERAGE:.0f}x (no 10x / 20x)")
         logger.info("=" * 70)
-
+        
         # Log tier floor configuration at startup for visibility
         if TIER_AWARE_MODE and log_tier_floors is not None:
             log_tier_floors()
-
+            
             # Assert expected tier floors in production
             if assert_expected_tier_floors is not None:
                 try:
@@ -301,7 +301,7 @@ class AdaptiveRiskManager:
                     raise
                 except Exception as e:
                     logger.warning(f"⚠️ Tier floor assertion check failed: {e}")
-
+            
             # Emit metrics once at startup
             if emit_tier_floor_metrics is not None:
                 try:
@@ -332,12 +332,12 @@ class AdaptiveRiskManager:
         # Keep only recent trades
         if len(self.recent_trades) > self.max_trade_history:
             self.recent_trades = self.recent_trades[-self.max_trade_history:]
-
+        
         # Update consecutive loss counter and trigger cooldown if needed
         if outcome == 'loss':
             self.consecutive_loss_count += 1
             logger.info(f"📉 Loss recorded: consecutive losses = {self.consecutive_loss_count}")
-
+            
             # Check if we hit cooldown threshold
             if self.consecutive_loss_count >= self.COOLDOWN_LOSS_THRESHOLD:
                 self._activate_cooldown()
@@ -359,17 +359,17 @@ class AdaptiveRiskManager:
             f"🚨 COOLDOWN ACTIVATED: {self.consecutive_loss_count} consecutive losses detected. "
             f"Trading paused until {self.cooldown_until.strftime('%H:%M:%S')} ({self.COOLDOWN_DURATION_MINUTES} minutes)"
         )
-
+    
     def is_in_cooldown(self) -> bool:
         """
         Check if currently in cooldown period.
-
+        
         Returns:
             True if in cooldown, False otherwise
         """
         if self.cooldown_until is None:
             return False
-
+        
         now = datetime.now()
         if now < self.cooldown_until:
             return True
@@ -378,17 +378,17 @@ class AdaptiveRiskManager:
             logger.info(f"✅ Cooldown expired - trading resumed")
             self.cooldown_until = None
             return False
-
+    
     def get_cooldown_remaining_minutes(self) -> float:
         """
         Get remaining cooldown time in minutes.
-
+        
         Returns:
             Minutes remaining, or 0 if not in cooldown
         """
         if not self.is_in_cooldown():
             return 0.0
-
+        
         now = datetime.now()
         remaining_seconds = (self.cooldown_until - now).total_seconds()
         return max(0.0, remaining_seconds / 60)
@@ -502,17 +502,17 @@ class AdaptiveRiskManager:
     def check_position_limits(self, position_pct: float, symbol: str = None) -> Tuple[bool, float, Dict]:
         """
         Check soft and hard position limits with enforcement
-
+        
         SOFT + HARD ENFORCEMENT (Feb 12, 2026):
         - Soft warning at 4% → reduce position size by 50%
         - Hard block at 5% → no new positions
-
+        
         This provides flexibility without breaking discipline.
-
+        
         Args:
             position_pct: Proposed position size as % of portfolio
             symbol: Optional symbol for logging
-
+            
         Returns:
             Tuple of (allowed, adjusted_pct, enforcement_info)
             - allowed: True if position can be opened, False if hard blocked
@@ -526,9 +526,9 @@ class AdaptiveRiskManager:
             'hard_limit_triggered': False,
             'enforcement_action': 'none'
         }
-
+        
         symbol_str = f" for {symbol}" if symbol else ""
-
+        
         # HARD LIMIT: 5% - Absolute block
         if position_pct > self.hard_position_limit_pct:
             enforcement_info['hard_limit_triggered'] = True
@@ -539,24 +539,24 @@ class AdaptiveRiskManager:
                 f"NO NEW POSITIONS ALLOWED."
             )
             return False, 0.0, enforcement_info
-
+        
         # SOFT LIMIT: 4% - Warning and reduction
         if position_pct > self.soft_position_limit_pct:
             enforcement_info['soft_limit_triggered'] = True
             enforcement_info['enforcement_action'] = 'reduced'
-
+            
             # Reduce position size by 50%
             adjusted_pct = position_pct * 0.5
             enforcement_info['adjusted_pct'] = adjusted_pct
             enforcement_info['reduction_factor'] = 0.5
-
+            
             logger.warning(
                 f"⚠️ SOFT LIMIT WARNING{symbol_str}: "
                 f"Position {position_pct*100:.2f}% exceeds soft limit {self.soft_position_limit_pct*100:.0f}%. "
                 f"REDUCING position size by 50% to {adjusted_pct*100:.2f}%"
             )
             return True, adjusted_pct, enforcement_info
-
+        
         # Within limits - no action needed
         return True, position_pct, enforcement_info
 
@@ -922,21 +922,21 @@ class AdaptiveRiskManager:
                     # IMPORTANT FIX (Jan 30, 2026): For INVESTOR tier and above, the tier_max_risk_pct
                     # represents the tier's position sizing floor. Fee-aware or LOW_CAPITAL adjustments
                     # should NOT reduce below this tier-defined floor.
-                    #
+                    # 
                     # Example: INVESTOR tier has 22% max_trade_size_pct
                     # - If configured max_position_pct is 30%, use 30% (higher is OK)
                     # - If fee-aware or quality multipliers try to reduce below 22%, enforce 22% floor
-                    #
+                    # 
                     # This ensures:
                     # - Investor tier maintains 22% minimum position size
                     # - LOW_CAPITAL mode can't undercut tier floor
                     # - Kraken $10 minimum order requirements are met
                     # - Risk doesn't explode from too-small positions
-
+                    
                     # Store tier floor for enforcement after all adjustments
                     # CAP: Tier floor must never exceed the hard position limit (Fix #1)
                     tier_floor_pct = min(tier_max_risk_pct, self.hard_position_limit_pct)
-
+                    
                     # For ceiling, use the configured max (not restricted by tier)
                     # This allows upward adjustments beyond tier minimum
                     tier_max_pct = self.max_position_pct
@@ -953,13 +953,13 @@ class AdaptiveRiskManager:
         # Clamp to min/max (tier-aware)
         # First apply the ceiling (max)
         final_pct = max(self.min_position_pct, min(final_pct, tier_max_pct))
-
+        
         # ==============================================================================
         # TIER FLOOR ENFORCEMENT - LOW-CAPITAL PROTECTION (ALWAYS ACTIVE)
         # ==============================================================================
         # CRITICAL FIX (Jan 30, 2026): Enforce tier floor to prevent LOW_CAPITAL or fee-aware
         # adjustments from reducing below tier-defined maximum position size.
-        #
+        # 
         # This protection is ALWAYS enforced for all non-master accounts (low-capital protection).
         # For example, INVESTOR tier has 22% max, which should be the FLOOR for that tier.
         # This ensures:
@@ -986,7 +986,7 @@ class AdaptiveRiskManager:
         # ==============================================================================
         symbol = breakdown.get('symbol', None)  # Get symbol if provided
         allowed, adjusted_pct, limit_info = self.check_position_limits(final_pct, symbol=symbol)
-
+        
         if not allowed:
             # Hard limit triggered - block position
             breakdown['position_blocked'] = True
@@ -996,7 +996,7 @@ class AdaptiveRiskManager:
                 f"❌ POSITION BLOCKED: Exceeds hard limit of {self.hard_position_limit_pct*100:.0f}%"
             )
             return 0.0, breakdown
-
+        
         if limit_info['soft_limit_triggered']:
             # Soft limit triggered - reduce size
             logger.info(

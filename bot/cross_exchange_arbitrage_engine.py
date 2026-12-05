@@ -55,13 +55,13 @@ class ExchangePrice:
     bid_size: Decimal
     ask_size: Decimal
     timestamp: datetime
-
+    
     def spread_pct(self) -> float:
         """Calculate bid-ask spread percentage"""
         if self.bid > 0:
             return float((self.ask - self.bid) / self.bid * 100)
         return 0.0
-
+    
     def to_dict(self) -> Dict:
         """Convert to dictionary"""
         return {
@@ -92,7 +92,7 @@ class ArbitrageOpportunity:
     detected_at: datetime
     expires_at: datetime
     executed: bool = False
-
+    
     def is_valid(self) -> bool:
         """Check if opportunity is still valid"""
         return (
@@ -100,7 +100,7 @@ class ArbitrageOpportunity:
             datetime.now() < self.expires_at and
             self.net_profit_pct > 0
         )
-
+    
     def to_dict(self) -> Dict:
         """Convert to dictionary"""
         return {
@@ -129,7 +129,7 @@ class ExchangeFeeStructure:
     taker_fee_pct: float  # Taker fee percentage
     withdrawal_fee_fixed: Decimal  # Fixed withdrawal fee
     min_trade_size: Decimal  # Minimum trade size
-
+    
     def calculate_total_cost_pct(self, is_maker: bool = False) -> float:
         """Calculate total trading cost percentage"""
         fee = self.maker_fee_pct if is_maker else self.taker_fee_pct
@@ -139,37 +139,37 @@ class ExchangeFeeStructure:
 class CrossExchangeArbitrageEngine:
     """
     Cross-exchange arbitrage detection and execution engine
-
+    
     How it works:
     1. Monitor prices across multiple exchanges
     2. Detect price discrepancies
     3. Calculate profitability after fees
     4. Execute simultaneous buy/sell orders
     5. Capture lower-risk profit opportunities
-
+    
     Example:
         BTC-USD on Coinbase: $50,000
         BTC-USD on Kraken: $50,200
         Profit opportunity: $200 (0.4%)
         After fees (0.2%): $100 net profit (0.2%)
     """
-
+    
     def __init__(self, config: Dict = None):
         """
         Initialize arbitrage engine
-
+        
         Args:
             config: Optional configuration dictionary
         """
         self.config = config or {}
-
+        
         # Profitability thresholds
         self.min_net_profit_pct = self.config.get('min_net_profit_pct', 0.15)  # 0.15%
         self.min_profit_usd = self.config.get('min_profit_usd', 5.0)  # $5
-
+        
         # Opportunity expiration
         self.opportunity_lifetime_seconds = self.config.get('opportunity_lifetime_seconds', 5)
-
+        
         # Exchange fee structures
         self.fee_structures = {
             Exchange.COINBASE: ExchangeFeeStructure(
@@ -201,21 +201,21 @@ class CrossExchangeArbitrageEngine:
                 min_trade_size=Decimal('0.001')
             )
         }
-
+        
         # Price tracking
         self.exchange_prices: Dict[Exchange, Dict[str, ExchangePrice]] = defaultdict(dict)
-
+        
         # Opportunity tracking
         self.opportunities: List[ArbitrageOpportunity] = []
         self.executed_opportunities: deque = deque(maxlen=100)
-
+        
         # Performance metrics
         self.total_opportunities_detected = 0
         self.total_opportunities_executed = 0
         self.total_profit_usd = Decimal('0')
-
+        
         logger.info("CrossExchangeArbitrageEngine initialized")
-
+    
     def update_price(
         self,
         exchange: Exchange,
@@ -227,7 +227,7 @@ class CrossExchangeArbitrageEngine:
     ):
         """
         Update price for an exchange
-
+        
         Args:
             exchange: Exchange name
             symbol: Trading symbol
@@ -245,16 +245,16 @@ class CrossExchangeArbitrageEngine:
             ask_size=ask_size,
             timestamp=datetime.now()
         )
-
+        
         self.exchange_prices[exchange][symbol] = price
-
+        
         # Check for arbitrage opportunities
         self._detect_arbitrage(symbol)
-
+    
     def _detect_arbitrage(self, symbol: str):
         """
         Detect arbitrage opportunities for a symbol
-
+        
         Args:
             symbol: Trading symbol
         """
@@ -263,20 +263,20 @@ class CrossExchangeArbitrageEngine:
         for exchange in Exchange:
             if symbol in self.exchange_prices[exchange]:
                 prices.append(self.exchange_prices[exchange][symbol])
-
+        
         if len(prices) < 2:
             return  # Need at least 2 exchanges
-
+        
         # Check all exchange pairs
         for i in range(len(prices)):
             for j in range(i + 1, len(prices)):
                 price1 = prices[i]
                 price2 = prices[j]
-
+                
                 # Check if we can buy on one and sell on the other
                 self._check_arbitrage_pair(price1, price2, symbol)
                 self._check_arbitrage_pair(price2, price1, symbol)
-
+    
     def _check_arbitrage_pair(
         self,
         buy_price: ExchangePrice,
@@ -285,7 +285,7 @@ class CrossExchangeArbitrageEngine:
     ):
         """
         Check if there's an arbitrage opportunity between two exchanges
-
+        
         Args:
             buy_price: Price to buy at
             sell_price: Price to sell at
@@ -293,37 +293,37 @@ class CrossExchangeArbitrageEngine:
         """
         # Calculate gross profit percentage
         gross_profit_pct = float((sell_price.bid - buy_price.ask) / buy_price.ask * 100)
-
+        
         if gross_profit_pct <= 0:
             return  # No profit
-
+        
         # Get fee structures
         buy_fees = self.fee_structures[buy_price.exchange]
         sell_fees = self.fee_structures[sell_price.exchange]
-
+        
         # Calculate net profit after fees (using taker fees for conservative estimate)
         total_fee_pct = buy_fees.taker_fee_pct + sell_fees.taker_fee_pct
         net_profit_pct = gross_profit_pct - (total_fee_pct * 100)
-
+        
         # Check if profitable
         if net_profit_pct < self.min_net_profit_pct:
             return
-
+        
         # Calculate max profitable size
         max_size = min(buy_price.ask_size, sell_price.bid_size)
         max_size = min(max_size, Decimal('10.0'))  # Cap at reasonable size
-
+        
         # Estimate profit in USD
         trade_value_usd = float(buy_price.ask * max_size)
         estimated_profit_usd = Decimal(str(trade_value_usd * net_profit_pct / 100))
-
+        
         # Check minimum profit
         if estimated_profit_usd < Decimal(str(self.min_profit_usd)):
             return
-
+        
         # Create opportunity
         opportunity_id = f"arb_{symbol}_{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
-
+        
         opportunity = ArbitrageOpportunity(
             opportunity_id=opportunity_id,
             symbol=symbol,
@@ -338,23 +338,23 @@ class CrossExchangeArbitrageEngine:
             detected_at=datetime.now(),
             expires_at=datetime.now() + timedelta(seconds=self.opportunity_lifetime_seconds)
         )
-
+        
         self.opportunities.append(opportunity)
         self.total_opportunities_detected += 1
-
+        
         logger.info(
             f"🎯 ARBITRAGE OPPORTUNITY: {symbol} | "
             f"Buy {buy_price.exchange.value} @ ${buy_price.ask:.2f} | "
             f"Sell {sell_price.exchange.value} @ ${sell_price.bid:.2f} | "
             f"Net Profit: {net_profit_pct:.2f}% (${estimated_profit_usd:.2f})"
         )
-
+    
     def get_valid_opportunities(self) -> List[ArbitrageOpportunity]:
         """Get all valid (unexpired, unexecuted) opportunities"""
         # Clean up expired opportunities
         self.opportunities = [o for o in self.opportunities if o.is_valid()]
         return self.opportunities
-
+    
     def execute_arbitrage(
         self,
         opportunity: ArbitrageOpportunity,
@@ -362,59 +362,59 @@ class CrossExchangeArbitrageEngine:
     ) -> bool:
         """
         Execute an arbitrage opportunity
-
+        
         Args:
             opportunity: ArbitrageOpportunity to execute
             size: Optional size override (uses max_size if None)
-
+        
         Returns:
             True if successful
         """
         if not opportunity.is_valid():
             logger.warning(f"Cannot execute invalid opportunity {opportunity.opportunity_id}")
             return False
-
+        
         if size is None:
             size = opportunity.max_size
-
+        
         logger.info(
             f"Executing arbitrage: {opportunity.symbol} | "
             f"Buy {size} on {opportunity.buy_exchange.value} @ ${opportunity.buy_price:.2f} | "
             f"Sell {size} on {opportunity.sell_exchange.value} @ ${opportunity.sell_price:.2f}"
         )
-
+        
         # In production, this would:
         # 1. Place simultaneous buy order on buy_exchange
         # 2. Place simultaneous sell order on sell_exchange
         # 3. Monitor fills
         # 4. Handle partial fills
         # 5. Manage inventory
-
+        
         # For now, mark as executed
         opportunity.executed = True
         self.total_opportunities_executed += 1
         self.total_profit_usd += opportunity.estimated_profit_usd
         self.executed_opportunities.append(opportunity)
-
+        
         logger.info(
             f"✅ Arbitrage executed: {opportunity.opportunity_id} | "
             f"Profit: ${opportunity.estimated_profit_usd:.2f}"
         )
-
+        
         return True
-
+    
     def get_best_opportunity(self) -> Optional[ArbitrageOpportunity]:
         """Get the best valid opportunity by net profit"""
         valid = self.get_valid_opportunities()
         if not valid:
             return None
-
+        
         return max(valid, key=lambda o: o.estimated_profit_usd)
-
+    
     def get_stats(self) -> Dict:
         """Get arbitrage engine statistics"""
         valid_opportunities = len(self.get_valid_opportunities())
-
+        
         return {
             'total_opportunities_detected': self.total_opportunities_detected,
             'total_opportunities_executed': self.total_opportunities_executed,
@@ -429,11 +429,11 @@ class CrossExchangeArbitrageEngine:
                 if self.total_opportunities_executed > 0 else 0.0
             )
         }
-
+    
     def get_exchange_summary(self) -> Dict[Exchange, Dict]:
         """Get summary of prices by exchange"""
         summary = {}
-
+        
         for exchange, prices in self.exchange_prices.items():
             if prices:
                 summary[exchange] = {
@@ -441,7 +441,7 @@ class CrossExchangeArbitrageEngine:
                     'count': len(prices),
                     'avg_spread_pct': sum(p.spread_pct() for p in prices.values()) / len(prices)
                 }
-
+        
         return summary
 
 

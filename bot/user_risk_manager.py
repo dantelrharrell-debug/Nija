@@ -101,7 +101,7 @@ class UserRiskState:
 
     # Circuit breaker
     circuit_breaker_triggered: bool = False
-
+    
     # Forced unwind mode
     forced_unwind_active: bool = False
 
@@ -352,19 +352,19 @@ class UserRiskManager:
     def _check_position_limit(self, user_id: str, current_position_count: int, limits: UserRiskLimits) -> Tuple[bool, Optional[str]]:
         """
         Helper method to check position count limit.
-
+        
         Args:
             user_id: User identifier
             current_position_count: Current number of open positions
             limits: User's risk limits
-
+        
         Returns:
             (allowed, error_message)
         """
         if current_position_count >= limits.max_open_positions:
             return False, f"Position limit reached ({current_position_count}/{limits.max_open_positions})"
         return True, None
-
+    
     def can_trade(self, user_id: str, position_size_usd: float, current_position_count: int = 0) -> Tuple[bool, Optional[str]]:
         """
         Check if user can place a trade.
@@ -443,29 +443,29 @@ class UserRiskManager:
                 return False, f"Max drawdown exceeded: {state.current_drawdown_pct:.1f}%"
 
             return True, None
-
+    
     def can_open_position(self, user_id: str, current_position_count: int) -> Tuple[bool, Optional[str]]:
         """
         Check if user can open a new position (position count check only).
-
+        
         Args:
             user_id: User identifier
             current_position_count: Current number of open positions
-
+        
         Returns:
             (can_open, error_message)
         """
         lock = self._get_user_lock(user_id)
-
+        
         with lock:
             limits = self.get_limits(user_id)
-
+            
             # Use helper method for consistent error messages
             allowed, error = self._check_position_limit(user_id, current_position_count, limits)
             if not allowed:
                 # Make error message more specific for this method
                 return False, f"Maximum open positions reached ({current_position_count}/{limits.max_open_positions})"
-
+            
             return True, None
 
     def get_state(self, user_id: str) -> UserRiskState:
@@ -504,61 +504,61 @@ class UserRiskManager:
                 self._user_states[user_id].circuit_breaker_triggered = False
                 self._save_state(self._user_states[user_id])
                 logger.info(f"Reset circuit breaker for {user_id}")
-
+    
     def enable_forced_unwind(self, user_id: str):
         """
         Enable forced unwind mode for a user.
-
+        
         When enabled, ALL positions for this user will be closed
         as quickly as possible, bypassing all normal trading filters.
-
+        
         Args:
             user_id: User identifier
         """
         lock = self._get_user_lock(user_id)
-
+        
         with lock:
             if user_id not in self._user_states:
                 self._user_states[user_id] = self._load_state(user_id)
-
+            
             self._user_states[user_id].forced_unwind_active = True
             self._save_state(self._user_states[user_id])
-
+            
             logger.warning(f"🚨 FORCED UNWIND ENABLED: {user_id}")
             logger.warning(f"   All positions will be closed immediately")
             logger.warning(f"   Normal trading filters will be bypassed")
-
+    
     def disable_forced_unwind(self, user_id: str):
         """
         Disable forced unwind mode for a user.
-
+        
         Args:
             user_id: User identifier
         """
         lock = self._get_user_lock(user_id)
-
+        
         with lock:
             if user_id in self._user_states:
                 self._user_states[user_id].forced_unwind_active = False
                 self._save_state(self._user_states[user_id])
                 logger.info(f"✅ FORCED UNWIND DISABLED: {user_id}")
-
+    
     def is_forced_unwind_active(self, user_id: str) -> bool:
         """
         Check if forced unwind mode is active for a user.
-
+        
         Args:
             user_id: User identifier
-
+            
         Returns:
             True if forced unwind is active
         """
         lock = self._get_user_lock(user_id)
-
+        
         with lock:
             if user_id not in self._user_states:
                 self._user_states[user_id] = self._load_state(user_id)
-
+            
             return self._user_states[user_id].forced_unwind_active
 
 

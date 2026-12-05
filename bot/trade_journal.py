@@ -155,7 +155,7 @@ class TradeJournal:
             pnl_pct = ((entry_price - exit_price) / entry_price) * 100
 
         pnl_dollars = (pnl_pct / 100) * position_size * exit_pct
-
+        
         # Calculate fees (estimate if not provided)
         # Typical Coinbase Advanced: 0.6% maker, 0.8% taker = ~1.4% round trip
         # Use conservative 1.4% for fee estimation
@@ -176,7 +176,7 @@ class TradeJournal:
             # Any trade that doesn't make money (including breakeven) is a loss
             # This ensures honest accounting - fees mean breakeven = loss
             outcome = 'loss'
-
+        
         # GUARDRAIL 1: Meaningful profit metric (internal discipline)
         # A $0.01 win on $0.10 fees is technically true but strategically useless
         # Track separately: MEANINGFUL_WIN = net_pnl >= (2 × fees)
@@ -307,7 +307,7 @@ class TradeJournal:
         wins = len(trades[trades['outcome'] == 'win'])
         losses = len(trades[trades['outcome'] == 'loss'])
         # PROFIT GATE: No breakeven outcomes - removed from metrics
-
+        
         # GUARDRAIL 1: Meaningful profit metrics (internal only)
         meaningful_wins = len(trades[trades.get('meaningful_win', False) == True]) if 'meaningful_win' in trades.columns else 0
         meaningful_win_rate = (meaningful_wins / total_trades * 100) if total_trades > 0 else 0

@@ -42,7 +42,7 @@ class FollowerTrade:
     status: str  # 'open', 'closed', 'failed'
     pnl: Optional[float] = None
     pnl_pct: Optional[float] = None
-
+    
     def to_dict(self) -> Dict:
         """Convert to dictionary."""
         return asdict(self)
@@ -70,27 +70,27 @@ class FollowerPnLMetrics:
     failed_copies: int
     open_positions: int
     closed_positions: int
-
+    
     # PnL metrics
     total_pnl: float
     total_pnl_pct: float
     realized_pnl: float
     unrealized_pnl: float
-
+    
     # Comparison to master
     platform_total_pnl: float
     platform_total_pnl_pct: float
     copy_efficiency: float  # Follower PnL% / Master PnL%
-
+    
     # Performance metrics
     win_rate: float  # % of profitable closed trades
     avg_slippage_pct: float
     avg_trade_size: float
-
+    
     # Timestamps
     first_trade_timestamp: Optional[float] = None
     last_trade_timestamp: Optional[float] = None
-
+    
     def to_dict(self) -> Dict:
         """Convert to dictionary."""
         return asdict(self)
@@ -99,33 +99,33 @@ class FollowerPnLMetrics:
 class FollowerPnLAttribution:
     """
     Tracks and attributes PnL for individual followers.
-
+    
     Maintains a record of all follower trades and calculates performance
     metrics including absolute PnL, percentage returns, and comparison to master.
     """
-
+    
     def __init__(self, data_dir: str = "data/follower_pnl"):
         """
         Initialize follower PnL attribution system.
-
+        
         Args:
             data_dir: Directory to store follower PnL data
         """
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-
+        
         self.follower_trades: Dict[str, List[FollowerTrade]] = {}  # follower_id -> trades
         self.platform_trades: Dict[str, MasterTradeReference] = {}  # platform_trade_id -> master trade
-
+        
         self._load_data()
-
+        
         logger.info("=" * 70)
         logger.info("📊 FOLLOWER PNL ATTRIBUTION INITIALIZED")
         logger.info("=" * 70)
         logger.info(f"   Data directory: {self.data_dir}")
         logger.info(f"   Tracking {len(self.follower_trades)} followers")
         logger.info("=" * 70)
-
+    
     def _load_data(self):
         """Load existing follower PnL data from disk."""
         try:
@@ -138,7 +138,7 @@ class FollowerPnLAttribution:
                         self.follower_trades[follower_id] = [
                             FollowerTrade(**trade) for trade in trades_data
                         ]
-
+            
             # Load master trades
             platform_file = self.data_dir / "platform_trades.json"
             if platform_file.exists():
@@ -150,7 +150,7 @@ class FollowerPnLAttribution:
                     }
         except Exception as e:
             logger.error(f"Error loading follower PnL data: {e}")
-
+    
     def _save_data(self):
         """Save follower PnL data to disk."""
         try:
@@ -162,7 +162,7 @@ class FollowerPnLAttribution:
                     for follower_id, trades in self.follower_trades.items()
                 }
                 json.dump(data, f, indent=2)
-
+            
             # Save master trades
             platform_file = self.data_dir / "platform_trades.json"
             with open(platform_file, 'w') as f:
@@ -173,7 +173,7 @@ class FollowerPnLAttribution:
                 json.dump(data, f, indent=2)
         except Exception as e:
             logger.error(f"Error saving follower PnL data: {e}")
-
+    
     def record_platform_trade(
         self,
         platform_trade_id: str,
@@ -184,7 +184,7 @@ class FollowerPnLAttribution:
     ):
         """
         Record a master trade for reference.
-
+        
         Args:
             platform_trade_id: Unique master trade ID
             symbol: Trading pair
@@ -201,7 +201,7 @@ class FollowerPnLAttribution:
             size=size
         )
         self._save_data()
-
+    
     def record_follower_trade(
         self,
         follower_id: str,
@@ -215,7 +215,7 @@ class FollowerPnLAttribution:
     ):
         """
         Record a follower trade.
-
+        
         Args:
             follower_id: Follower account ID
             platform_trade_id: Corresponding master trade ID
@@ -228,7 +228,7 @@ class FollowerPnLAttribution:
         """
         if follower_id not in self.follower_trades:
             self.follower_trades[follower_id] = []
-
+        
         trade = FollowerTrade(
             follower_id=follower_id,
             platform_trade_id=platform_trade_id,
@@ -241,12 +241,12 @@ class FollowerPnLAttribution:
             timestamp=datetime.now().timestamp(),
             status=status
         )
-
+        
         self.follower_trades[follower_id].append(trade)
         self._save_data()
-
+        
         logger.info(f"📊 Recorded follower trade: {follower_id} {side} {symbol} @ ${price:.2f}")
-
+    
     def update_follower_exit(
         self,
         follower_id: str,
@@ -255,7 +255,7 @@ class FollowerPnLAttribution:
     ):
         """
         Update follower trade with exit price and calculate PnL.
-
+        
         Args:
             follower_id: Follower account ID
             platform_trade_id: Master trade ID
@@ -264,13 +264,13 @@ class FollowerPnLAttribution:
         if follower_id not in self.follower_trades:
             logger.warning(f"No trades found for follower {follower_id}")
             return
-
+        
         # Find the trade
         for trade in self.follower_trades[follower_id]:
             if trade.platform_trade_id == platform_trade_id and trade.status == 'open':
                 trade.exit_price = exit_price
                 trade.status = 'closed'
-
+                
                 # Calculate PnL
                 if trade.side.lower() == 'buy':
                     trade.pnl = (exit_price - trade.entry_price) * trade.size
@@ -278,43 +278,43 @@ class FollowerPnLAttribution:
                 else:  # sell
                     trade.pnl = (trade.entry_price - exit_price) * trade.size
                     trade.pnl_pct = ((trade.entry_price - exit_price) / trade.entry_price) * 100
-
+                
                 self._save_data()
-
+                
                 logger.info(f"📊 Updated follower exit: {follower_id} PnL: ${trade.pnl:.2f} ({trade.pnl_pct:+.2f}%)")
                 break
-
+    
     def get_follower_metrics(self, follower_id: str) -> Optional[FollowerPnLMetrics]:
         """
         Calculate comprehensive PnL metrics for a follower.
-
+        
         Args:
             follower_id: Follower account ID
-
+        
         Returns:
             FollowerPnLMetrics object or None if no trades
         """
         if follower_id not in self.follower_trades or not self.follower_trades[follower_id]:
             return None
-
+        
         trades = self.follower_trades[follower_id]
-
+        
         # Count trades by status
         total_trades = len(trades)
         successful_copies = sum(1 for t in trades if t.status in ('open', 'closed'))
         failed_copies = sum(1 for t in trades if t.status == 'failed')
         open_positions = sum(1 for t in trades if t.status == 'open')
         closed_positions = sum(1 for t in trades if t.status == 'closed')
-
+        
         # Calculate PnL
         realized_pnl = sum(t.pnl for t in trades if t.status == 'closed' and t.pnl is not None)
         unrealized_pnl = 0.0  # Would need current prices to calculate
         total_pnl = realized_pnl + unrealized_pnl
-
+        
         # Calculate percentage PnL (weighted by trade size)
         total_invested = sum(t.entry_price * t.size for t in trades if t.status == 'closed')
         total_pnl_pct = (realized_pnl / total_invested * 100) if total_invested > 0 else 0.0
-
+        
         # Calculate master comparison
         platform_total_pnl = 0.0
         platform_total_pnl_pct = 0.0
@@ -323,24 +323,24 @@ class FollowerPnLAttribution:
                 master_trade = self.platform_trades[trade.platform_trade_id]
                 if master_trade.platform_pnl is not None:
                     platform_total_pnl += master_trade.platform_pnl
-
+        
         copy_efficiency = (total_pnl_pct / platform_total_pnl_pct * 100) if platform_total_pnl_pct != 0 else 100.0
-
+        
         # Calculate win rate
         closed_trades = [t for t in trades if t.status == 'closed' and t.pnl is not None]
         winning_trades = sum(1 for t in closed_trades if t.pnl > 0)
         win_rate = (winning_trades / len(closed_trades) * 100) if closed_trades else 0.0
-
+        
         # Calculate avg slippage
         avg_slippage_pct = 0.0  # Would need to compare to master entry prices
-
+        
         # Calculate avg trade size
         avg_trade_size = sum(t.entry_price * t.size for t in trades) / total_trades if total_trades > 0 else 0.0
-
+        
         # Timestamps
         first_trade_timestamp = min(t.timestamp for t in trades) if trades else None
         last_trade_timestamp = max(t.timestamp for t in trades) if trades else None
-
+        
         return FollowerPnLMetrics(
             follower_id=follower_id,
             total_trades=total_trades,
@@ -361,11 +361,11 @@ class FollowerPnLAttribution:
             first_trade_timestamp=first_trade_timestamp,
             last_trade_timestamp=last_trade_timestamp
         )
-
+    
     def get_all_follower_metrics(self) -> Dict[str, FollowerPnLMetrics]:
         """
         Get metrics for all followers.
-
+        
         Returns:
             Dictionary mapping follower_id to FollowerPnLMetrics
         """
@@ -374,11 +374,11 @@ class FollowerPnLAttribution:
             for follower_id in self.follower_trades
             if self.get_follower_metrics(follower_id) is not None
         }
-
+    
     def print_summary(self, follower_id: Optional[str] = None):
         """
         Print PnL summary for follower(s).
-
+        
         Args:
             follower_id: Specific follower ID, or None for all followers
         """
@@ -393,7 +393,7 @@ class FollowerPnLAttribution:
             for follower_id, metrics in all_metrics.items():
                 self._print_follower_summary(metrics)
                 print()
-
+    
     def _print_follower_summary(self, metrics: FollowerPnLMetrics):
         """Print summary for a single follower."""
         print("=" * 70)

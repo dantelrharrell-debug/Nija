@@ -116,13 +116,13 @@ class NIJAControlCenter:
         self.detailed = detailed
         self.running = False
         self.last_update = None
-
+        
     def clear_screen(self):
         """Clear terminal screen"""
         print("\033[2J\033[H", end="", flush=True)
         # Both commands are fixed literals and never include user input.
         os.system('clear' if os.name == 'posix' else 'cls')  # nosec B605
-
+        
     def print_header(self):
         """Print dashboard header"""
         print(f"{Colors.BOLD}{Colors.HEADER}")
@@ -144,10 +144,10 @@ class NIJAControlCenter:
             'trading_enabled': False,
             'database_healthy': False
         }
-
+        
         if not DATABASE_AVAILABLE:
             return overview
-
+            
         try:
             with get_db_session() as session:
                 users = session.query(User).all()
@@ -163,7 +163,7 @@ class NIJAControlCenter:
                 overview['database_healthy'] = bool(check_database_health())
         except Exception as e:
             logger.error(f"Error getting platform overview: {e}")
-
+            
         # Check if trading is enabled globally
         if CONTROLS_AVAILABLE:
             try:
@@ -174,16 +174,16 @@ class NIJAControlCenter:
                     overview['trading_enabled'] = bool(controls.is_live_capital_verified())
             except Exception as e:
                 logger.error(f"Error checking trading status: {e}")
-
+                
         return overview
 
     def get_user_summaries(self) -> List[Dict[str, Any]]:
         """Get summary for all users"""
         summaries = []
-
+        
         if not DATABASE_AVAILABLE:
             return summaries
-
+            
         try:
             with get_db_session() as session:
                 users = session.query(User).all()
@@ -237,13 +237,13 @@ class NIJAControlCenter:
                     summaries.append(summary)
         except Exception as e:
             logger.error(f"Error getting user summaries: {e}")
-
+            
         return summaries
 
     def get_recent_alerts(self, limit: int = 10) -> List[Dict[str, Any]]:
         """Get recent system alerts"""
         alerts = []
-
+        
         # Check for alert files or logs
         alert_file = Path("/tmp/nija_alerts.json")
         if alert_file.exists():
@@ -253,22 +253,22 @@ class NIJAControlCenter:
                     alerts = all_alerts[-limit:]
             except Exception as e:
                 logger.error(f"Error reading alerts: {e}")
-
+        
         return alerts
 
     def display_overview(self, overview: Dict[str, Any]):
         """Display platform overview"""
         print(f"{Colors.BOLD}📊 PLATFORM OVERVIEW{Colors.ENDC}")
         print("-" * 100)
-
+        
         status_icon = "🟢" if overview['trading_enabled'] else "🔴"
         db_icon = "✅" if overview['database_healthy'] else "⛔"
-
+        
         print(f"  Total Users: {overview['total_users']} | Active: {overview['active_users']} | "
               f"Trading: {status_icon} {'ENABLED' if overview['trading_enabled'] else 'DISABLED'}")
         print(f"  Database: {db_icon} {'Healthy' if overview['database_healthy'] else 'Unhealthy'}")
         print(f"  Total Positions: {overview['total_positions']}")
-
+        
         # PnL color coding
         pnl = overview['unrealized_pnl']
         pnl_color = Colors.OKGREEN if pnl >= 0 else Colors.FAIL
@@ -280,51 +280,51 @@ class NIJAControlCenter:
         """Display user summaries"""
         print(f"{Colors.BOLD}👥 USER STATUS{Colors.ENDC}")
         print("-" * 100)
-
+        
         if not summaries:
             print("  No users found")
             print()
             return
-
+        
         for summary in summaries:
             # Status icons
             active_icon = "✅" if summary['is_active'] else "⛔"
             trade_icon = "🟢" if summary['can_trade'] else "🔴"
             position_icon = "📈" if summary['positions'] > 0 else "  "
-
+            
             # PnL color
             pnl = summary['unrealized_pnl']
             pnl_color = Colors.OKGREEN if pnl >= 0 else Colors.FAIL
             pnl_sign = "+" if pnl >= 0 else ""
-
+            
             print(f"  {active_icon} {trade_icon} {position_icon} {summary['user_id']} ({summary['tier']})")
             print(f"      Balance: ${summary['balance']:,.2f} | Positions: {summary['positions']} | "
                   f"P&L: {pnl_color}{pnl_sign}${pnl:,.2f}{Colors.ENDC}")
-
+            
             if self.detailed:
                 print(f"      Email: {summary['email']} | Status: {summary['status']}")
                 print(f"      Daily P&L: ${summary['daily_pnl']:,.2f}")
-
+        
         print()
 
     def display_alerts(self, alerts: List[Dict[str, Any]]):
         """Display recent alerts"""
         print(f"{Colors.BOLD}🚨 RECENT ALERTS{Colors.ENDC}")
         print("-" * 100)
-
+        
         if not alerts:
             print(f"  {Colors.OKGREEN}No recent alerts{Colors.ENDC}")
             print()
             return
-
+        
         for alert in alerts:
             severity = alert.get('severity', 'info').upper()
             color = Colors.FAIL if severity == 'ERROR' else Colors.WARNING if severity == 'WARNING' else Colors.OKBLUE
             timestamp = alert.get('timestamp', 'N/A')
             message = alert.get('message', 'No message')
-
+            
             print(f"  {color}[{severity}]{Colors.ENDC} {timestamp} - {message}")
-
+        
         print()
 
     def display_menu(self):
@@ -339,7 +339,7 @@ class NIJAControlCenter:
     def execute_action(self, action: str) -> bool:
         """Execute a quick action"""
         action = action.lower()
-
+        
         if action == 'q':
             return False
         elif action == 'r':
@@ -353,13 +353,13 @@ class NIJAControlCenter:
             self.start_trading()
         elif action == 'u':
             self.show_user_status()
-
+        
         return True
 
     def emergency_stop(self):
         """Execute emergency stop"""
         print(f"\n{Colors.FAIL}{Colors.BOLD}⚠️  EMERGENCY STOP INITIATED{Colors.ENDC}")
-
+        
         if CONTROLS_AVAILABLE:
             try:
                 controls = get_hard_controls()
@@ -372,13 +372,13 @@ class NIJAControlCenter:
                 print(f"{Colors.FAIL}✗ Error disabling trading: {e}{Colors.ENDC}")
         else:
             print(f"{Colors.WARNING}Controls not available{Colors.ENDC}")
-
+        
         input("\nPress Enter to continue...")
 
     def pause_trading(self):
         """Pause trading"""
         print(f"\n{Colors.WARNING}⏸️  Pausing trading...{Colors.ENDC}")
-
+        
         if CONTROLS_AVAILABLE:
             try:
                 controls = get_hard_controls()
@@ -389,13 +389,13 @@ class NIJAControlCenter:
                 print(f"{Colors.OKGREEN}✓ Trading paused{Colors.ENDC}")
             except Exception as e:
                 print(f"{Colors.FAIL}✗ Error: {e}{Colors.ENDC}")
-
+        
         input("\nPress Enter to continue...")
 
     def start_trading(self):
         """Start/resume trading"""
         print(f"\n{Colors.OKGREEN}▶️  Starting trading...{Colors.ENDC}")
-
+        
         if CONTROLS_AVAILABLE:
             try:
                 controls = get_hard_controls()
@@ -406,39 +406,39 @@ class NIJAControlCenter:
                 print(f"{Colors.OKGREEN}✓ Trading enabled{Colors.ENDC}")
             except Exception as e:
                 print(f"{Colors.FAIL}✗ Error: {e}{Colors.ENDC}")
-
+        
         input("\nPress Enter to continue...")
 
     def show_user_status(self):
         """Show detailed user status using existing tool"""
         print(f"\n{Colors.OKCYAN}📊 Running user status summary...{Colors.ENDC}\n")
-
+        
         try:
             subprocess.run([sys.executable, "user_status_summary.py", "--detailed"])
         except Exception as e:
             print(f"{Colors.FAIL}Error running user status: {e}{Colors.ENDC}")
-
+        
         input("\nPress Enter to continue...")
 
     def run_dashboard(self):
         """Run the main dashboard loop"""
         self.running = True
-
+        
         while self.running:
             try:
                 self.clear_screen()
                 self.print_header()
-
+                
                 # Get and display data
                 overview = self.get_platform_overview()
                 summaries = self.get_user_summaries()
                 alerts = self.get_recent_alerts()
-
+                
                 self.display_overview(overview)
                 self.display_users(summaries)
                 self.display_alerts(alerts)
                 self.display_menu()
-
+                
                 # Wait for user input or timeout
                 import select
                 if sys.platform != 'win32':
@@ -451,7 +451,7 @@ class NIJAControlCenter:
                 else:
                     # Windows - just sleep and auto-refresh
                     time.sleep(self.refresh_interval)
-
+                    
             except KeyboardInterrupt:
                 print(f"\n\n{Colors.WARNING}Interrupted by user{Colors.ENDC}")
                 break
@@ -459,7 +459,7 @@ class NIJAControlCenter:
                 logger.error(f"Error in dashboard loop: {e}")
                 print(f"\n{Colors.FAIL}Error: {e}{Colors.ENDC}")
                 time.sleep(5)
-
+        
         print(f"\n{Colors.OKGREEN}Control Center closed.{Colors.ENDC}\n")
 
 
@@ -483,29 +483,29 @@ Examples:
   python nija_control_center.py --snapshot
         """
     )
-
+    
     parser.add_argument('--refresh-interval', type=int, default=10,
                         help='Auto-refresh interval in seconds (default: 10)')
     parser.add_argument('--detailed', action='store_true',
                         help='Show detailed information for each user')
     parser.add_argument('--snapshot', action='store_true',
                         help='Show one-time snapshot and exit')
-
+    
     args = parser.parse_args()
-
+    
     # Initialize database if available
     if DATABASE_AVAILABLE:
         try:
             init_database()
         except Exception as e:
             logger.warning(f"Could not initialize database: {e}")
-
+    
     # Create and run control center
     control_center = NIJAControlCenter(
         refresh_interval=args.refresh_interval,
         detailed=args.detailed
     )
-
+    
     if args.snapshot:
         # Just show once and exit
         control_center.clear_screen()

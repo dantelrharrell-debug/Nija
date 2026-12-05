@@ -2527,3 +2527,4 @@ class TradingStrategy:
         """True when the heartbeat trade completed successfully."""
         with self._heartbeat_trade_lock:
             return self._heartbeat_trade_success
+

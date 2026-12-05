@@ -450,3 +450,4 @@ __all__ = [
     "_heartbeat_required_notional", "_funded_heartbeat_candidates",
     "_wrap_selector", "_patch_trading_strategy",
 ]
+

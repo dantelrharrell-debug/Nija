@@ -35,7 +35,7 @@ case $choice in
     echo -e "\n${BLUE}════════════════════════════════════════════════════════════${NC}"
     echo -e "${BLUE}STEP 1: Restart Redis Service${NC}"
     echo -e "${BLUE}════════════════════════════════════════════════════════════${NC}\n"
-
+    
     echo -e "${GREEN}✅ Instructions:${NC}"
     echo "   1. Open Railway dashboard: https://railway.app"
     echo "   2. Select your project"
@@ -50,12 +50,12 @@ case $choice in
     echo "   - Restart forces it to reconnect and clear stale state"
     echo ""
     ;;
-
+    
   2)
     echo -e "\n${BLUE}════════════════════════════════════════════════════════════${NC}"
     echo -e "${BLUE}STEP 2: Enable TCP Proxy for Redis${NC}"
     echo -e "${BLUE}════════════════════════════════════════════════════════════${NC}\n"
-
+    
     echo -e "${GREEN}✅ Instructions:${NC}"
     echo "   1. Open Railway dashboard: https://railway.app"
     echo "   2. Select your project"
@@ -71,12 +71,12 @@ case $choice in
     echo "   may not support custom networking. Try the emergency bypass instead."
     echo ""
     ;;
-
+    
   3)
     echo -e "\n${BLUE}════════════════════════════════════════════════════════════${NC}"
     echo -e "${BLUE}STEP 3: Update NIJA_REDIS_URL${NC}"
     echo -e "${BLUE}════════════════════════════════════════════════════════════${NC}\n"
-
+    
     echo -e "${GREEN}✅ Instructions:${NC}"
     echo ""
     echo "   A. GET INFO FROM REDIS SERVICE:"
@@ -105,12 +105,12 @@ case $choice in
     echo "   • The internal Railway endpoint stays redis:// on port 6379"
     echo ""
     ;;
-
+    
   4)
     echo -e "\n${BLUE}════════════════════════════════════════════════════════════${NC}"
     echo -e "${BLUE}STEP 4: Fail Over to Alternate Redis Endpoint${NC}"
     echo -e "${BLUE}════════════════════════════════════════════════════════════${NC}\n"
-
+    
     echo -e "${YELLOW}Use this when the current proxy endpoint is down or unstable.${NC}"
     echo ""
     echo -e "${GREEN}✅ Instructions:${NC}"
@@ -132,12 +132,12 @@ case $choice in
      echo "   • Do NOT bypass distributed lock enforcement in live mode."
      echo ""
     ;;
-
+    
   5)
     echo -e "\n${BLUE}════════════════════════════════════════════════════════════${NC}"
     echo -e "${BLUE}DIAGNOSTIC INFORMATION${NC}"
     echo -e "${BLUE}════════════════════════════════════════════════════════════${NC}\n"
-
+    
     echo -e "${GREEN}Current Environment:${NC}"
     if command -v python3 &> /dev/null; then
       python3 -c "
@@ -170,7 +170,7 @@ if url:
     echo "   bash scripts/redis_connectivity_check.sh"
     echo ""
     ;;
-
+    
   *)
     echo -e "${RED}❌ Invalid choice${NC}"
     exit 1

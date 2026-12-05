@@ -11,7 +11,7 @@ Problem Solved:
 
 Risk Formula:
     Max Position Size = (Account Balance × Max Risk %) / Stop Loss %
-
+    
 Example:
     Account: $100
     Max Risk: 5%
@@ -36,7 +36,7 @@ logger = logging.getLogger("nija.risk_containment")
 class RiskContainmentConfig:
     """
     Configuration for risk containment by tier.
-
+    
     Attributes:
         tier_name: Name of the tier
         max_risk_per_trade_pct: Maximum risk per trade as % of account (3-5%)
@@ -66,7 +66,7 @@ RISK_CONTAINMENT_CONFIGS = {
         max_stop_loss_pct=0.10,        # 10% max (tight for safety)
         volatility_multiplier=0.8      # Tighten by 20% in volatility
     ),
-
+    
     # SAVER: Tight risk control, slightly more room
     # Max risk: 4% (still conservative)
     'SAVER': RiskContainmentConfig(
@@ -77,7 +77,7 @@ RISK_CONTAINMENT_CONFIGS = {
         max_stop_loss_pct=0.12,        # 12% max
         volatility_multiplier=0.85
     ),
-
+    
     # INVESTOR: Moderate risk control
     # Max risk: 5% (balanced)
     'INVESTOR': RiskContainmentConfig(
@@ -88,7 +88,7 @@ RISK_CONTAINMENT_CONFIGS = {
         max_stop_loss_pct=0.15,        # 15% max
         volatility_multiplier=0.9
     ),
-
+    
     # INCOME: Standard risk control
     # Max risk: 5%
     'INCOME': RiskContainmentConfig(
@@ -99,7 +99,7 @@ RISK_CONTAINMENT_CONFIGS = {
         max_stop_loss_pct=0.15,        # 15% max
         volatility_multiplier=0.9
     ),
-
+    
     # LIVABLE: Standard risk control with more room
     # Max risk: 5%
     'LIVABLE': RiskContainmentConfig(
@@ -110,7 +110,7 @@ RISK_CONTAINMENT_CONFIGS = {
         max_stop_loss_pct=0.20,        # 20% max
         volatility_multiplier=0.95
     ),
-
+    
     # BALLER: Professional risk control
     # Max risk: 5% but with wider stops
     'BALLER': RiskContainmentConfig(
@@ -128,7 +128,7 @@ RISK_CONTAINMENT_CONFIGS = {
 class RiskCalculation:
     """
     Result of risk-adjusted position sizing calculation.
-
+    
     Attributes:
         tier_name: Tier name
         account_balance: Account balance
@@ -153,7 +153,7 @@ class RiskCalculation:
     actual_risk_pct: float
     size_reduced: bool
     reduction_reason: Optional[str]
-
+    
     def __repr__(self):
         return (f"RiskCalculation(tier={self.tier_name}, "
                 f"requested=${self.requested_position_size:.2f}, "
@@ -165,17 +165,17 @@ class RiskContainmentLayer:
     """
     Risk containment layer that ensures position concentration is paired
     with strict stop-loss risk controls.
-
+    
     Key Function:
         Adjusts position sizes to ensure max risk per trade is 3-5% of account,
         regardless of tier concentration strategy.
-
+    
     Safety Rules:
     1. Max risk per trade: 3-5% of account (tier-dependent)
     2. Stop loss validation: 2-25% range (tier-dependent)
     3. Volatility adjustment: Tighten stops in high volatility
     4. Position size adjustment: Reduce size if risk exceeds max
-
+    
     Example:
         STARTER tier wants 80% position ($80 on $100 account)
         Stop loss: 10%
@@ -184,12 +184,12 @@ class RiskContainmentLayer:
         Adjusted position size: $100 × 3% / 10% = $30 ✅
         Actual risk: $30 × 10% = $3 (3%) ✅
     """
-
+    
     def __init__(self):
         """Initialize the risk containment layer"""
         self.configs = RISK_CONTAINMENT_CONFIGS
         logger.info("🛡️ Risk Containment Layer initialized - Stop-loss risk control active")
-
+    
     def calculate_risk_adjusted_position_size(
         self,
         balance: float,
@@ -200,53 +200,53 @@ class RiskContainmentLayer:
     ) -> RiskCalculation:
         """
         Calculate risk-adjusted position size with stop-loss control.
-
+        
         Args:
             balance: Account balance
             tier_name: Tier name (STARTER, SAVER, etc.)
             requested_size: Requested position size in USD
             stop_loss_pct: Stop loss as decimal (0.05 = 5%)
             volatility_pct: Current volatility as decimal (optional)
-
+            
         Returns:
             RiskCalculation with adjusted position size
         """
         # Get tier config
         config = self.configs.get(tier_name, self.configs['INCOME'])
-
+        
         # Use default stop loss if not provided
         if stop_loss_pct is None:
             stop_loss_pct = config.default_stop_loss_pct
-
+        
         # Validate stop loss range
         stop_loss_pct = max(config.min_stop_loss_pct, min(stop_loss_pct, config.max_stop_loss_pct))
-
+        
         # Adjust stop loss for volatility if provided
         if volatility_pct is not None and volatility_pct > 0.02:  # High volatility > 2%
             stop_loss_pct = stop_loss_pct * config.volatility_multiplier
             logger.debug(f"Volatility adjustment: stop loss tightened to {stop_loss_pct*100:.1f}%")
-
+        
         # Calculate max risk in dollars
         max_risk_dollars = balance * config.max_risk_per_trade_pct
-
+        
         # Calculate max position size based on risk
         max_position_size = max_risk_dollars / stop_loss_pct if stop_loss_pct > 0 else requested_size
-
+        
         # Check if requested size exceeds risk-adjusted max
         size_reduced = requested_size > max_position_size
         risk_adjusted_size = min(requested_size, max_position_size)
-
+        
         # Calculate actual risk with adjusted size
         actual_risk_dollars = risk_adjusted_size * stop_loss_pct
         actual_risk_pct = actual_risk_dollars / balance if balance > 0 else 0
-
+        
         # Determine reduction reason
         reduction_reason = None
         if size_reduced:
             reduction_reason = (f"Risk exceeds max {config.max_risk_per_trade_pct*100:.1f}% - "
                               f"reduced from ${requested_size:.2f} to ${risk_adjusted_size:.2f}")
             logger.warning(f"⚠️ RISK CONTAINMENT: {reduction_reason}")
-
+        
         return RiskCalculation(
             tier_name=tier_name,
             account_balance=balance,
@@ -260,7 +260,7 @@ class RiskContainmentLayer:
             size_reduced=size_reduced,
             reduction_reason=reduction_reason
         )
-
+    
     def calculate_stop_loss_price(
         self,
         entry_price: float,
@@ -269,12 +269,12 @@ class RiskContainmentLayer:
     ) -> float:
         """
         Calculate stop loss price based on entry price and stop %.
-
+        
         Args:
             entry_price: Entry price
             signal_type: LONG or SHORT
             stop_loss_pct: Stop loss as decimal (0.05 = 5%)
-
+            
         Returns:
             Stop loss price
         """
@@ -282,9 +282,9 @@ class RiskContainmentLayer:
             stop_price = entry_price * (1 - stop_loss_pct)
         else:  # SHORT
             stop_price = entry_price * (1 + stop_loss_pct)
-
+        
         return stop_price
-
+    
     def validate_risk_reward(
         self,
         risk_pct: float,
@@ -293,29 +293,29 @@ class RiskContainmentLayer:
     ) -> Tuple[bool, str]:
         """
         Validate risk/reward ratio meets minimum threshold.
-
+        
         Args:
             risk_pct: Risk as decimal (0.05 = 5%)
             reward_pct: Potential reward as decimal (0.10 = 10%)
             min_risk_reward_ratio: Minimum R:R ratio (default 2:1)
-
+            
         Returns:
             Tuple of (is_valid, message)
         """
         if risk_pct <= 0:
             return (False, "Invalid risk percentage")
-
+        
         risk_reward_ratio = reward_pct / risk_pct
-
+        
         if risk_reward_ratio < min_risk_reward_ratio:
             return (False, f"Risk/Reward {risk_reward_ratio:.2f}:1 below minimum {min_risk_reward_ratio:.2f}:1")
-
+        
         return (True, f"Risk/Reward {risk_reward_ratio:.2f}:1 acceptable")
-
+    
     def get_tier_risk_limits(self, tier_name: str) -> Dict:
         """Get risk limits for a tier"""
         config = self.configs.get(tier_name, self.configs['INCOME'])
-
+        
         return {
             'tier': tier_name,
             'max_risk_per_trade_pct': config.max_risk_per_trade_pct * 100,
@@ -323,7 +323,7 @@ class RiskContainmentLayer:
             'min_stop_loss_pct': config.min_stop_loss_pct * 100,
             'max_stop_loss_pct': config.max_stop_loss_pct * 100
         }
-
+    
     def log_risk_summary(self, calculation: RiskCalculation) -> None:
         """Log risk calculation summary"""
         logger.info("="*70)
@@ -333,10 +333,10 @@ class RiskContainmentLayer:
         logger.info(f"Stop Loss: {calculation.stop_loss_pct*100:.2f}%")
         logger.info(f"Max Risk Allowed: {calculation.max_risk_pct*100:.1f}% (${calculation.max_risk_dollars:.2f})")
         logger.info("-"*70)
-
+        
         if calculation.size_reduced:
             logger.info(f"⚠️ SIZE REDUCED: {calculation.reduction_reason}")
-
+        
         logger.info(f"Adjusted Size: ${calculation.risk_adjusted_size:.2f}")
         logger.info(f"Actual Risk: {calculation.actual_risk_pct*100:.2f}% (${calculation.actual_risk_dollars:.2f})")
         logger.info("="*70)
@@ -360,17 +360,17 @@ def get_risk_containment_layer() -> RiskContainmentLayer:
 # CONVENIENCE FUNCTIONS
 # ============================================================================
 
-def apply_risk_containment(balance: float, tier_name: str,
+def apply_risk_containment(balance: float, tier_name: str, 
                           requested_size: float, stop_loss_pct: float) -> float:
     """
     Apply risk containment and return adjusted position size.
-
+    
     Args:
         balance: Account balance
         tier_name: Tier name
         requested_size: Requested position size
         stop_loss_pct: Stop loss as decimal
-
+        
     Returns:
         Risk-adjusted position size
     """
@@ -385,28 +385,28 @@ if __name__ == "__main__":
     # Demo: Risk containment for STARTER tier
     import logging
     logging.basicConfig(level=logging.INFO)
-
+    
     layer = RiskContainmentLayer()
-
+    
     print("\n" + "="*100)
     print("RISK CONTAINMENT LAYER - Demo")
     print("="*100 + "\n")
-
+    
     # Example: STARTER tier with 80% concentration
     print("EXAMPLE: STARTER tier wants 80% position (DANGEROUS without risk control)")
     print("-" * 100)
-
+    
     balance = 100.0
     tier = 'STARTER'
     requested_size = 80.0  # 80% concentration
     stop_loss_pct = 0.10   # 10% stop loss
-
+    
     print(f"Account Balance: ${balance:.2f}")
     print(f"Tier: {tier}")
     print(f"Requested Position: ${requested_size:.2f} ({requested_size/balance*100:.0f}%)")
     print(f"Stop Loss: {stop_loss_pct*100:.0f}%")
     print(f"\nWithout risk control: {requested_size} × {stop_loss_pct*100:.0f}% = ${requested_size*stop_loss_pct:.2f} risk ({requested_size*stop_loss_pct/balance*100:.0f}% of account) ❌")
-
+    
     # Apply risk containment
     calculation = layer.calculate_risk_adjusted_position_size(
         balance=balance,
@@ -414,32 +414,32 @@ if __name__ == "__main__":
         requested_size=requested_size,
         stop_loss_pct=stop_loss_pct
     )
-
+    
     print(f"\n{'='*100}")
     print("RISK CONTAINMENT APPLIED:")
     print(f"{'='*100}")
     print(f"Max Risk Allowed: {calculation.max_risk_pct*100:.0f}% (${calculation.max_risk_dollars:.2f})")
     print(f"Risk-Adjusted Size: ${calculation.risk_adjusted_size:.2f} ({calculation.risk_adjusted_size/balance*100:.0f}%)")
     print(f"Actual Risk: {calculation.actual_risk_pct*100:.1f}% (${calculation.actual_risk_dollars:.2f}) ✅")
-
+    
     if calculation.size_reduced:
         print(f"\n⚠️  Position size reduced by ${calculation.requested_position_size - calculation.risk_adjusted_size:.2f}")
         print(f"   Reason: {calculation.reduction_reason}")
-
+    
     # Test all tiers
     print("\n\n" + "="*100)
     print("RISK LIMITS BY TIER")
     print("="*100 + "\n")
-
+    
     print(f"{'Tier':>12} | {'Max Risk':>10} | {'Default Stop':>14} | {'Stop Range':>15}")
     print("-" * 100)
-
+    
     for tier_name in ['STARTER', 'SAVER', 'INVESTOR', 'INCOME', 'LIVABLE', 'BALLER']:
         limits = layer.get_tier_risk_limits(tier_name)
         print(f"{tier_name:>12} | {limits['max_risk_per_trade_pct']:>9.1f}% | "
               f"{limits['default_stop_loss_pct']:>13.1f}% | "
               f"{limits['min_stop_loss_pct']:>5.1f}% - {limits['max_stop_loss_pct']:>5.1f}%")
-
+    
     print("\n" + "="*100)
     print("✅ Risk containment ensures concentration is paired with safety")
     print("="*100 + "\n")

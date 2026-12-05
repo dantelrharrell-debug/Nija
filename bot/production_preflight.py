@@ -295,7 +295,7 @@ def _step1_redis_ping() -> "redis.Redis":  # type: ignore[name-defined]
     max_retries = 10
     base_delay = 1.0
     last_exc = None
-
+    
     for attempt in range(max_retries):
         try:
             client, used_url = connect_redis_with_fallback(
@@ -304,7 +304,7 @@ def _step1_redis_ping() -> "redis.Redis":  # type: ignore[name-defined]
                 delay_s=1.0,
                 log=log.info,
             )
-
+            
             # Test PING
             try:
                 pong = client.ping()
@@ -325,7 +325,7 @@ def _step1_redis_ping() -> "redis.Redis":  # type: ignore[name-defined]
                 else:
                     log.error("PING failed after %d attempts", max_retries)
                     raise
-
+                    
         except Exception as exc:
             last_exc = exc
             if _is_nonrecoverable_redis_error(exc):
@@ -340,7 +340,7 @@ def _step1_redis_ping() -> "redis.Redis":  # type: ignore[name-defined]
                 time.sleep(delay)
             else:
                 log.error("Redis connection failed after %d attempts", max_retries)
-
+    
     # All retries exhausted
     _fail(f"❌ Redis connection failed after {max_retries} attempts: {last_exc}")
     sys.exit(1)

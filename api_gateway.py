@@ -468,17 +468,17 @@ async def get_positions(
         positions = []
         nija_managed_count = 0
         existing_holdings_count = 0
-
+        
         for pos in positions_data:
             position_source = pos.get('position_source', 'unknown')
             managed_by_nija = is_nija_managed(pos)
-
+            
             # Track counts
             if managed_by_nija:
                 nija_managed_count += 1
             else:
                 existing_holdings_count += 1
-
+            
             positions.append(Position(
                 pair=pos.get('pair', 'UNKNOWN'),
                 side=pos.get('side', 'long'),

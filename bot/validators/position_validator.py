@@ -18,7 +18,7 @@ logger = logging.getLogger("nija.validators.position")
 
 class PositionValidator:
     """Validates position state and broker reconciliation"""
-
+    
     def __init__(
         self,
         max_position_size_pct: float = 50.0,
@@ -26,7 +26,7 @@ class PositionValidator:
     ):
         """
         Initialize position validator
-
+        
         Args:
             max_position_size_pct: Maximum position size as % of account
             max_position_drift_pct: Maximum acceptable drift between local and broker positions
@@ -34,7 +34,7 @@ class PositionValidator:
         self.max_position_size_pct = max_position_size_pct
         self.max_position_drift_pct = max_position_drift_pct
         self.last_reconciliation: Dict[str, datetime] = {}
-
+    
     def validate_position_size(
         self,
         symbol: str,
@@ -46,7 +46,7 @@ class PositionValidator:
     ) -> ValidationResult:
         """
         Validate position size against account balance
-
+        
         Args:
             symbol: Trading symbol
             size: Position size
@@ -54,7 +54,7 @@ class PositionValidator:
             current_price: Current price
             broker: Broker name
             account_id: Account identifier
-
+            
         Returns:
             ValidationResult
         """
@@ -70,10 +70,10 @@ class PositionValidator:
                 can_proceed=False,
                 recommended_action="Verify account balance"
             )
-
+        
         position_value = size * current_price
         position_pct = (position_value / account_balance) * 100
-
+        
         if position_pct > self.max_position_size_pct:
             return ValidationResult(
                 level=ValidationLevel.ERROR,
@@ -91,7 +91,7 @@ class PositionValidator:
                 },
                 recommended_action="Reduce position size to comply with risk limits"
             )
-
+        
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.RISK,
@@ -102,7 +102,7 @@ class PositionValidator:
             account_id=account_id,
             metrics={'position_pct': position_pct}
         )
-
+    
     def validate_position_reconciliation(
         self,
         symbol: str,
@@ -113,20 +113,20 @@ class PositionValidator:
     ) -> ValidationResult:
         """
         Validate local position matches broker position
-
+        
         Args:
             symbol: Trading symbol
             local_size: Local position size
             broker_size: Broker-reported position size
             broker: Broker name
             account_id: Account identifier
-
+            
         Returns:
             ValidationResult
         """
         key = f"{broker}:{account_id}:{symbol}"
         self.last_reconciliation[key] = datetime.utcnow()
-
+        
         # Calculate drift
         if broker_size == 0:
             if local_size != 0:
@@ -144,7 +144,7 @@ class PositionValidator:
                 )
         else:
             drift_pct = abs((local_size - broker_size) / broker_size) * 100
-
+            
             if drift_pct > self.max_position_drift_pct:
                 return ValidationResult(
                     level=ValidationLevel.ERROR,
@@ -162,7 +162,7 @@ class PositionValidator:
                     },
                     recommended_action="Reconcile position state with broker"
                 )
-
+        
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.POSITION_RECONCILIATION,
@@ -173,7 +173,7 @@ class PositionValidator:
             account_id=account_id,
             metrics={'local_size': local_size, 'broker_size': broker_size}
         )
-
+    
     def validate_unrealized_pnl(
         self,
         symbol: str,
@@ -187,7 +187,7 @@ class PositionValidator:
     ) -> ValidationResult:
         """
         Validate unrealized P&L calculation
-
+        
         Args:
             symbol: Trading symbol
             entry_price: Entry price
@@ -197,7 +197,7 @@ class PositionValidator:
             calculated_pnl: Calculated P&L to validate
             broker: Broker name
             account_id: Account identifier
-
+            
         Returns:
             ValidationResult
         """
@@ -206,11 +206,11 @@ class PositionValidator:
             expected_pnl = (current_price - entry_price) * size
         else:  # sell/short
             expected_pnl = (entry_price - current_price) * size
-
+        
         # Check if calculation matches
         pnl_diff = abs(calculated_pnl - expected_pnl)
         pnl_diff_pct = abs(pnl_diff / max(abs(expected_pnl), 0.01)) * 100
-
+        
         if pnl_diff_pct > 10:  # More than 10% difference
             return ValidationResult(
                 level=ValidationLevel.WARNING,
@@ -228,7 +228,7 @@ class PositionValidator:
                 },
                 recommended_action="Verify P&L calculation logic"
             )
-
+        
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.POST_TRADE,
@@ -239,7 +239,7 @@ class PositionValidator:
             account_id=account_id,
             metrics={'pnl': calculated_pnl}
         )
-
+    
     def validate_position_state_machine(
         self,
         symbol: str,
@@ -250,14 +250,14 @@ class PositionValidator:
     ) -> ValidationResult:
         """
         Validate position state transitions
-
+        
         Args:
             symbol: Trading symbol
             current_state: Current state
             new_state: New state to transition to
             broker: Broker name
             account_id: Account identifier
-
+            
         Returns:
             ValidationResult
         """
@@ -271,9 +271,9 @@ class PositionValidator:
             'closed': ['none'],
             'failed': ['none']
         }
-
+        
         allowed_states = valid_transitions.get(current_state, [])
-
+        
         if new_state not in allowed_states:
             return ValidationResult(
                 level=ValidationLevel.ERROR,
@@ -291,7 +291,7 @@ class PositionValidator:
                 },
                 recommended_action="Review position state logic"
             )
-
+        
         return ValidationResult(
             level=ValidationLevel.PASS,
             category=ValidationCategory.POSITION_RECONCILIATION,

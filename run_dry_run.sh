@@ -1,7 +1,7 @@
 #!/bin/bash
-#
+# 
 # NIJA Dry-Run Mode Launcher
-#
+# 
 # This script runs the bot in full dry-run (paper) mode with all exchanges enabled.
 # Perfect for:
 #   • Testing strategy logic safely
@@ -122,7 +122,7 @@ if [ "$DURATION_MINUTES" -gt 0 ]; then
     TIMEOUT_SECONDS=$((DURATION_MINUTES * 60))
     echo "⏱️  Will run for ${DURATION_MINUTES} minutes (${TIMEOUT_SECONDS} seconds)"
     echo ""
-
+    
     # Run with timeout
     timeout ${TIMEOUT_SECONDS}s bash start.sh || {
         exit_code=$?

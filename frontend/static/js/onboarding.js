@@ -1,6 +1,6 @@
 /**
  * NIJA Education Mode & Onboarding
- *
+ * 
  * Implements the three-layer onboarding UX:
  * 1. Education Mode (default) - Learn with simulated money
  * 2. Optional upgrade path - Explicit opt-in
@@ -78,7 +78,7 @@ async function loadUserMode() {
         }
 
         const data = await response.json();
-
+        
         onboardingState.mode = data.mode;
         onboardingState.progress = data.progress;
         onboardingState.readyForUpgrade = data.ready_for_upgrade;
@@ -193,7 +193,7 @@ function displayEducationProgress(progress) {
     // Update progress bar
     const progressBar = document.getElementById('education-progress-bar');
     const progressText = document.getElementById('education-progress-text');
-
+    
     if (progressBar && progressText) {
         const percentage = progress.progress_percentage || 0;
         progressBar.style.width = `${percentage}%`;
@@ -239,7 +239,7 @@ function continueToDashboard() {
  */
 async function showEducationProgress() {
     await updateEducationProgress();
-
+    
     // Re-show the education step with updated progress
     document.getElementById('onboarding-education').classList.remove('hidden');
     document.getElementById('onboarding-screen').classList.remove('hidden');
@@ -340,7 +340,7 @@ async function proceedToLiveTrading() {
 
         // Show success and navigate to broker connection
         alert('Consent recorded successfully. Please connect your broker account to enable live trading.');
-
+        
         // Navigate to broker setup
         hideAllScreens();
         document.getElementById('dashboard-screen').classList.remove('hidden');
@@ -404,12 +404,12 @@ if (typeof window !== 'undefined') {
     const originalHandleLogin = window.handleLogin;
     window.handleLogin = async function(event) {
         event.preventDefault();
-
+        
         // Call original login and wait for it to complete
         if (originalHandleLogin) {
             await originalHandleLogin.call(this, event);
         }
-
+        
         // Initialize onboarding after login completes
         await initializeOnboarding();
     };
@@ -417,12 +417,12 @@ if (typeof window !== 'undefined') {
     const originalHandleRegister = window.handleRegister;
     window.handleRegister = async function(event) {
         event.preventDefault();
-
+        
         // Call original register and wait for it to complete
         if (originalHandleRegister) {
             await originalHandleRegister.call(this, event);
         }
-
+        
         // Initialize onboarding after registration completes
         await initializeOnboarding();
     };

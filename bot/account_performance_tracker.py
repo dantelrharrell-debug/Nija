@@ -45,7 +45,7 @@ class TradeRecord:
     exit_time: datetime
     hold_time_seconds: float
     is_win: bool
-
+    
     def to_dict(self) -> Dict:
         """Convert to dictionary for serialization"""
         return {
@@ -72,46 +72,46 @@ class TradeRecord:
 class AccountPerformanceMetrics:
     """Performance metrics for a single account"""
     account_id: str
-
+    
     # Trade statistics
     total_trades: int = 0
     winning_trades: int = 0
     losing_trades: int = 0
     win_rate: float = 0.0
-
+    
     # P&L statistics
     total_pnl: float = 0.0
     total_fees: float = 0.0
     net_pnl: float = 0.0
-
+    
     # Win/Loss statistics
     average_win: float = 0.0
     average_loss: float = 0.0
     largest_win: float = 0.0
     largest_loss: float = 0.0
-
+    
     # Expectancy (most important metric)
     expectancy: float = 0.0  # Expected return per dollar risked
     expectancy_per_trade: float = 0.0  # Expected return per trade in USD
-
+    
     # Drawdown tracking
     peak_balance: float = 0.0
     current_balance: float = 0.0
     current_drawdown: float = 0.0  # Current drawdown from peak
     max_drawdown: float = 0.0  # Maximum drawdown ever experienced
     max_drawdown_pct: float = 0.0
-
+    
     # Consecutive statistics
     current_streak: int = 0  # Positive for wins, negative for losses
     max_win_streak: int = 0
     max_loss_streak: int = 0
-
+    
     # Profit factor
     profit_factor: float = 0.0  # Total wins / Total losses
-
+    
     # Risk metrics
     sharpe_ratio: float = 0.0  # Risk-adjusted returns
-
+    
     def to_dict(self) -> Dict:
         """Convert to dictionary"""
         return {
@@ -145,7 +145,7 @@ class AccountPerformanceMetrics:
 class AccountPerformanceTracker:
     """
     Track performance metrics separately per account
-
+    
     CRITICAL: Never aggregate metrics across accounts.
     Each account has its own:
     - Trade history
@@ -153,37 +153,37 @@ class AccountPerformanceTracker:
     - Drawdown tracking
     - Performance metrics
     """
-
+    
     def __init__(self, data_dir: str = "./data"):
         """Initialize account performance tracker"""
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(exist_ok=True, parents=True)
-
+        
         # Separate data per account
         self.trade_history_by_account: Dict[str, List[TradeRecord]] = defaultdict(list)
         self.metrics_by_account: Dict[str, AccountPerformanceMetrics] = {}
-
+        
         # Track balance history per account for drawdown calculation
         self.balance_history_by_account: Dict[str, List[Tuple[datetime, float]]] = defaultdict(list)
-
+        
         # Configuration
         self.max_trade_history_per_account = 1000  # Keep last 1000 trades per account
-
+        
         logger.info("✅ Account Performance Tracker initialized")
         logger.info("   ⚠️ CRITICAL: Metrics are NEVER aggregated across accounts")
-
+        
         # Load existing state
         self._load_state()
-
+    
     def record_trade(self, trade: TradeRecord) -> None:
         """
         Record a trade for an account
-
+        
         Args:
             trade: TradeRecord to record
         """
         account_id = trade.account_id
-
+        
         # Add to trade history exactly once per account/trade_id.  Replayed
         # fills or repeated startup/test runs must not inflate expectancy and
         # drawdown inputs, because duplicated trade records can distort account
@@ -197,40 +197,40 @@ class AccountPerformanceTracker:
             self.trade_history_by_account[account_id].append(trade)
         else:
             self.trade_history_by_account[account_id][existing_index] = trade
-
+        
         # Trim history if too long
         if len(self.trade_history_by_account[account_id]) > self.max_trade_history_per_account:
             self.trade_history_by_account[account_id] = self.trade_history_by_account[account_id][-self.max_trade_history_per_account:]
-
+        
         logger.info(
             f"📊 Recorded trade for {account_id}: {trade.symbol} {trade.side} "
             f"{'WIN' if trade.is_win else 'LOSS'} ${trade.net_pnl:.2f}"
         )
-
+        
         # Recalculate metrics for this account only
         self._calculate_metrics(account_id)
-
+        
         # Save state
         self._save_state()
-
+    
     def update_balance(self, account_id: str, balance: float) -> None:
         """
         Update account balance and track drawdown
-
+        
         Args:
             account_id: Account ID
             balance: Current account balance
         """
         # Record balance history
         self.balance_history_by_account[account_id].append((datetime.now(), balance))
-
+        
         # Update metrics
         if account_id not in self.metrics_by_account:
             self.metrics_by_account[account_id] = AccountPerformanceMetrics(account_id=account_id)
-
+        
         metrics = self.metrics_by_account[account_id]
         metrics.current_balance = balance
-
+        
         # Update peak balance
         if balance > metrics.peak_balance:
             metrics.peak_balance = balance
@@ -240,73 +240,73 @@ class AccountPerformanceTracker:
             if metrics.peak_balance > 0:
                 metrics.current_drawdown = metrics.peak_balance - balance
                 current_dd_pct = (metrics.current_drawdown / metrics.peak_balance) * 100
-
+                
                 # Update max drawdown
                 if metrics.current_drawdown > metrics.max_drawdown:
                     metrics.max_drawdown = metrics.current_drawdown
                     metrics.max_drawdown_pct = current_dd_pct
-
+        
         # Trim balance history (keep last 1000 entries)
         if len(self.balance_history_by_account[account_id]) > 1000:
             self.balance_history_by_account[account_id] = self.balance_history_by_account[account_id][-1000:]
-
+        
         self._save_state()
-
+    
     def _calculate_metrics(self, account_id: str) -> None:
         """
         Calculate performance metrics for a specific account
-
+        
         Args:
             account_id: Account ID to calculate metrics for
         """
         trades = self.trade_history_by_account[account_id]
-
+        
         if not trades:
             # No trades yet - initialize empty metrics
             self.metrics_by_account[account_id] = AccountPerformanceMetrics(account_id=account_id)
             return
-
+        
         # Initialize metrics
         metrics = AccountPerformanceMetrics(account_id=account_id)
-
+        
         # Calculate basic stats
         metrics.total_trades = len(trades)
         metrics.winning_trades = sum(1 for t in trades if t.is_win)
         metrics.losing_trades = metrics.total_trades - metrics.winning_trades
         metrics.win_rate = (metrics.winning_trades / metrics.total_trades * 100) if metrics.total_trades > 0 else 0.0
-
+        
         # Calculate P&L
         metrics.total_pnl = sum(t.pnl for t in trades)
         metrics.total_fees = sum(t.fees for t in trades)
         metrics.net_pnl = sum(t.net_pnl for t in trades)
-
+        
         # Calculate win/loss statistics
         wins = [t.net_pnl for t in trades if t.is_win]
         losses = [abs(t.net_pnl) for t in trades if not t.is_win]
-
+        
         metrics.average_win = sum(wins) / len(wins) if wins else 0.0
         metrics.average_loss = sum(losses) / len(losses) if losses else 0.0
         metrics.largest_win = max(wins) if wins else 0.0
         metrics.largest_loss = max(losses) if losses else 0.0
-
+        
         # Calculate expectancy (CRITICAL METRIC)
         # Expectancy = (Win Rate * Avg Win) - (Loss Rate * Avg Loss)
         loss_rate = 1.0 - (metrics.win_rate / 100.0)
         metrics.expectancy = (metrics.win_rate / 100.0 * metrics.average_win) - (loss_rate * metrics.average_loss)
-
+        
         # Expectancy per trade (in USD)
         metrics.expectancy_per_trade = metrics.net_pnl / metrics.total_trades if metrics.total_trades > 0 else 0.0
-
+        
         # Calculate profit factor
         total_wins = sum(wins) if wins else 0.0
         total_losses = sum(losses) if losses else 1.0  # Avoid division by zero
         metrics.profit_factor = total_wins / total_losses if total_losses > 0 else 0.0
-
+        
         # Calculate streaks
         current_streak = 0
         max_win_streak = 0
         max_loss_streak = 0
-
+        
         for trade in trades:
             if trade.is_win:
                 if current_streak >= 0:
@@ -320,11 +320,11 @@ class AccountPerformanceTracker:
                 else:
                     current_streak = -1
                 max_loss_streak = max(max_loss_streak, abs(current_streak))
-
+        
         metrics.current_streak = current_streak
         metrics.max_win_streak = max_win_streak
         metrics.max_loss_streak = max_loss_streak
-
+        
         # Calculate Sharpe ratio (simplified - uses trade returns)
         if metrics.total_trades > 1:
             returns = [t.net_pnl for t in trades]
@@ -332,65 +332,65 @@ class AccountPerformanceTracker:
             variance = sum((r - mean_return) ** 2 for r in returns) / (len(returns) - 1)
             std_dev = variance ** 0.5
             metrics.sharpe_ratio = (mean_return / std_dev) if std_dev > 0 else 0.0
-
+        
         # Store updated metrics
         self.metrics_by_account[account_id] = metrics
-
+        
         logger.debug(
             f"📊 Calculated metrics for {account_id}: "
             f"{metrics.total_trades} trades, {metrics.win_rate:.1f}% WR, "
             f"${metrics.expectancy_per_trade:.2f} expectancy per trade"
         )
-
+    
     def get_metrics(self, account_id: str) -> AccountPerformanceMetrics:
         """
         Get performance metrics for an account
-
+        
         Args:
             account_id: Account ID
-
+            
         Returns:
             AccountPerformanceMetrics object
         """
         if account_id not in self.metrics_by_account:
             # Calculate if not already done
             self._calculate_metrics(account_id)
-
+        
         return self.metrics_by_account[account_id]
-
+    
     def get_trade_history(self, account_id: str, limit: Optional[int] = None) -> List[TradeRecord]:
         """
         Get trade history for an account
-
+        
         Args:
             account_id: Account ID
             limit: Maximum number of trades to return (most recent first)
-
+            
         Returns:
             List of TradeRecord objects
         """
         trades = self.trade_history_by_account[account_id]
-
+        
         if limit:
             return trades[-limit:]
         return trades
-
+    
     def get_all_accounts(self) -> List[str]:
         """
         Get list of all tracked accounts
-
+        
         Returns:
             List of account IDs
         """
         return list(set(self.trade_history_by_account.keys()) | set(self.metrics_by_account.keys()))
-
+    
     def get_all_metrics(self) -> Dict[str, AccountPerformanceMetrics]:
         """
         Get metrics for all accounts
-
+        
         WARNING: This returns metrics for each account separately.
         DO NOT aggregate these metrics!
-
+        
         Returns:
             Dictionary mapping account_id to AccountPerformanceMetrics
         """
@@ -398,42 +398,42 @@ class AccountPerformanceTracker:
         for account_id in self.get_all_accounts():
             all_metrics[account_id] = self.get_metrics(account_id)
         return all_metrics
-
+    
     def verify_no_aggregation(self) -> Dict[str, str]:
         """
         Verify that accounts are properly separated (no cross-contamination)
-
+        
         Returns:
             Dictionary with verification results
         """
         results = {}
-
+        
         all_accounts = self.get_all_accounts()
-
+        
         # Check that each account's trades only belong to that account
         for account_id in all_accounts:
             trades = self.trade_history_by_account[account_id]
-
+            
             # Verify all trades belong to this account
             invalid_trades = [t for t in trades if t.account_id != account_id]
-
+            
             if invalid_trades:
                 results[account_id] = f"❌ CONTAMINATION: {len(invalid_trades)} trades belong to other accounts!"
             else:
                 results[account_id] = f"✅ Clean: All {len(trades)} trades belong to {account_id}"
-
+        
         return results
-
+    
     def print_account_summary(self, account_id: str) -> None:
         """
         Print detailed summary for an account
-
+        
         Args:
             account_id: Account ID to print summary for
         """
         metrics = self.get_metrics(account_id)
         trades = self.get_trade_history(account_id)
-
+        
         print(f"\n{'='*70}")
         print(f"PERFORMANCE SUMMARY: {account_id}")
         print(f"{'='*70}")
@@ -465,14 +465,14 @@ class AccountPerformanceTracker:
         print(f"   Max Win Streak:    {metrics.max_win_streak}")
         print(f"   Max Loss Streak:   {metrics.max_loss_streak}")
         print(f"{'='*70}\n")
-
+    
     def _save_state(self) -> None:
         """Save tracker state to file (per account)"""
         try:
             # Save each account separately
             for account_id in self.get_all_accounts():
                 account_file = self.data_dir / f"performance_{account_id}.json"
-
+                
                 state = {
                     'account_id': account_id,
                     'trade_history': [t.to_dict() for t in self.trade_history_by_account[account_id]],
@@ -483,31 +483,31 @@ class AccountPerformanceTracker:
                     ],
                     'timestamp': datetime.now().isoformat()
                 }
-
+                
                 with open(account_file, 'w') as f:
                     json.dump(state, f, indent=2, default=str)
-
+            
             logger.debug(f"💾 Saved performance state for {len(self.get_all_accounts())} accounts")
-
+            
         except Exception as e:
             logger.error(f"Failed to save performance tracker state: {e}")
-
+    
     def _load_state(self) -> None:
         """Load tracker state from files"""
         try:
             # Load all performance files
             performance_files = list(self.data_dir.glob("performance_*.json"))
-
+            
             if not performance_files:
                 logger.info("No saved performance state found (first run)")
                 return
-
+            
             for perf_file in performance_files:
                 with open(perf_file, 'r') as f:
                     state = json.load(f)
-
+                
                 account_id = state['account_id']
-
+                
                 # Restore trade history with trade_id idempotency.  Older
                 # state files may already contain duplicates from replayed
                 # fills; keep the latest record for each account/trade_id.
@@ -532,18 +532,18 @@ class AccountPerformanceTracker:
                         is_win=t['is_win'],
                     )
                 self.trade_history_by_account[account_id] = list(restored_by_trade_id.values())
-
+                
                 # Restore balance history
                 self.balance_history_by_account[account_id] = [
                     (datetime.fromisoformat(item['timestamp']), item['balance'])
                     for item in state.get('balance_history', [])
                 ]
-
+                
                 # Recalculate metrics
                 self._calculate_metrics(account_id)
-
+            
             logger.info(f"✅ Loaded performance state for {len(performance_files)} accounts")
-
+            
         except Exception as e:
             logger.error(f"Failed to load performance tracker state: {e}")
 

@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 class RiskManagedTradingEngine:
     """
     Trading engine with full risk management integration.
-
+    
     Implements all 7 features:
     1. Minimum Notional Guard
     2. Fee-Aware Position Sizing
@@ -51,7 +51,7 @@ class RiskManagedTradingEngine:
     6. Per-User Performance Attribution
     7. High Signal-to-Noise Alerting
     """
-
+    
     def __init__(
         self,
         user_id: str = "default",
@@ -60,7 +60,7 @@ class RiskManagedTradingEngine:
     ):
         """
         Initialize risk-managed trading engine.
-
+        
         Args:
             user_id: User identifier
             broker: Broker name
@@ -68,7 +68,7 @@ class RiskManagedTradingEngine:
         """
         self.user_id = user_id
         self.broker = broker
-
+        
         # Initialize components
         self.notional_guard = get_notional_guard(
             min_notional_usd=5.0,
@@ -90,11 +90,11 @@ class RiskManagedTradingEngine:
         )
         self.pnl_tracker = get_user_pnl_tracker()
         self.monitor = MonitoringSystem()
-
+        
         logger.info(
             f"✅ Risk-Managed Trading Engine initialized for {user_id} on {broker}"
         )
-
+    
     def validate_order(
         self,
         symbol: str,
@@ -104,13 +104,13 @@ class RiskManagedTradingEngine:
     ) -> Tuple[bool, str, Dict[str, Any]]:
         """
         Complete order validation using all risk management features.
-
+        
         Args:
             symbol: Trading symbol
             size: Order size in base currency
             price: Order price
             balance: Account balance
-
+        
         Returns:
             Tuple of (is_valid, message, details)
         """
@@ -123,13 +123,13 @@ class RiskManagedTradingEngine:
             'checks_passed': [],
             'checks_failed': []
         }
-
+        
         # ===== CHECK 1: Kill Switch =====
         if self.kill_switch.is_active():
             details['checks_failed'].append('kill_switch')
             return False, "🚨 Kill switch active - no new entries allowed", details
         details['checks_passed'].append('kill_switch')
-
+        
         # ===== CHECK 2: Minimum Notional =====
         is_valid, error, notional_details = self.notional_guard.validate_order_notional(
             size=size,
@@ -138,14 +138,14 @@ class RiskManagedTradingEngine:
             balance=balance,
             symbol=symbol
         )
-
+        
         if not is_valid:
             details['checks_failed'].append('minimum_notional')
             details['notional_details'] = notional_details
             return False, f"❌ {error}", details
         details['checks_passed'].append('minimum_notional')
         details['notional_details'] = notional_details
-
+        
         # ===== CHECK 3: Fee-to-Position Ratio =====
         try:
             from validation_models import ValidationLevel
@@ -155,7 +155,7 @@ class RiskManagedTradingEngine:
                 ERROR = "ERROR"
                 WARNING = "WARNING"
                 PASS = "PASS"
-
+        
         fee_result = self.fee_validator.validate_fee_to_position_ratio(
             position_size=size,
             entry_price=price,
@@ -164,14 +164,14 @@ class RiskManagedTradingEngine:
             symbol=symbol,
             account_id=self.user_id
         )
-
+        
         if fee_result.level == ValidationLevel.ERROR:
             details['checks_failed'].append('fee_ratio')
             details['fee_details'] = fee_result.metrics
             return False, f"❌ {fee_result.message}", details
         details['checks_passed'].append('fee_ratio')
         details['fee_details'] = fee_result.metrics
-
+        
         # ===== CHECK 4: Capital Reservation =====
         order_value = size * price
         can_open, msg, cap_details = can_open_position(
@@ -179,17 +179,17 @@ class RiskManagedTradingEngine:
             new_position_size=order_value,
             account_id=self.user_id
         )
-
+        
         if not can_open:
             details['checks_failed'].append('capital_reservation')
             details['capital_details'] = cap_details
             return False, f"❌ {msg}", details
         details['checks_passed'].append('capital_reservation')
         details['capital_details'] = cap_details
-
+        
         # All checks passed
         return True, "✅ Order validation passed", details
-
+    
     def execute_entry(
         self,
         symbol: str,
@@ -199,27 +199,27 @@ class RiskManagedTradingEngine:
     ) -> Tuple[bool, str, Optional[str]]:
         """
         Execute entry order with risk management.
-
+        
         Args:
             symbol: Trading symbol
             size: Order size
             price: Entry price
             balance: Account balance
-
+        
         Returns:
             Tuple of (success, message, position_id)
         """
         # Validate order
         is_valid, msg, details = self.validate_order(symbol, size, price, balance)
-
+        
         if not is_valid:
             logger.error(f"Order validation failed: {msg}")
             return False, msg, None
-
+        
         # Reserve capital
         position_id = f"{self.user_id}_{symbol}_{int(price)}_{int(size * 1000)}"
         order_value = size * price
-
+        
         reserved = reserve_capital(
             position_id=position_id,
             amount=order_value,
@@ -227,10 +227,10 @@ class RiskManagedTradingEngine:
             account_id=self.user_id,
             broker=self.broker
         )
-
+        
         if not reserved:
             return False, "Failed to reserve capital", None
-
+        
         # Record entry trade
         self.pnl_tracker.record_trade(
             user_id=self.user_id,
@@ -241,14 +241,14 @@ class RiskManagedTradingEngine:
             size_usd=order_value,
             broker=self.broker
         )
-
+        
         logger.info(
             f"✅ Entry executed: {symbol} {size} @ ${price:.2f} "
             f"(${order_value:.2f}) - Position ID: {position_id}"
         )
-
+        
         return True, "Entry successful", position_id
-
+    
     def execute_exit(
         self,
         position_id: str,
@@ -260,7 +260,7 @@ class RiskManagedTradingEngine:
     ) -> Tuple[bool, str, Dict]:
         """
         Execute exit order with P&L tracking.
-
+        
         Args:
             position_id: Position identifier
             symbol: Trading symbol
@@ -268,14 +268,14 @@ class RiskManagedTradingEngine:
             entry_price: Entry price
             exit_price: Exit price
             balance: Current account balance
-
+        
         Returns:
             Tuple of (success, message, pnl_details)
         """
         # Calculate P&L
         order_value = size * exit_price
         gross_pnl = (exit_price - entry_price) * size
-
+        
         # Calculate fees
         total_fees = self.fee_validator.calculate_total_fees(
             entry_size=size,
@@ -283,14 +283,14 @@ class RiskManagedTradingEngine:
             exit_price=exit_price,
             broker=self.broker
         )
-
+        
         net_pnl = gross_pnl - total_fees
         pnl_pct = (net_pnl / (size * entry_price)) * 100
-
+        
         # Record exit trade
         entry_time = None  # Would be retrieved from position tracker
         exit_time = None   # Current time
-
+        
         self.pnl_tracker.record_trade(
             user_id=self.user_id,
             symbol=symbol,
@@ -303,24 +303,24 @@ class RiskManagedTradingEngine:
             broker=self.broker,
             fee_usd=total_fees
         )
-
+        
         # Release capital
         released = release_capital(position_id)
-
+        
         # Check auto-triggers
         is_winner = net_pnl > 0
         triggered = self.auto_trigger.auto_trigger_if_needed(
             current_balance=balance,
             last_trade_result=is_winner
         )
-
+        
         if triggered:
             # Log critical alert (monitoring system doesn't have trigger_alert method yet)
             logger.critical(
                 f"🚨 KILL_SWITCH_ACTIVATED: Auto-trigger activated - "
                 f"Balance: ${balance:.2f}, P&L: ${net_pnl:.2f}"
             )
-
+        
         pnl_details = {
             'gross_pnl': gross_pnl,
             'fees': total_fees,
@@ -328,15 +328,15 @@ class RiskManagedTradingEngine:
             'pnl_pct': pnl_pct,
             'released_capital': released
         }
-
+        
         logger.info(
             f"✅ Exit executed: {symbol} {size} @ ${exit_price:.2f} "
             f"| Net P&L: ${net_pnl:+.2f} ({pnl_pct:+.2f}%) "
             f"| Fees: ${total_fees:.2f}"
         )
-
+        
         return True, "Exit successful", pnl_details
-
+    
     def reconcile_positions(
         self,
         exchange_balances: Dict[str, float],
@@ -345,19 +345,19 @@ class RiskManagedTradingEngine:
     ) -> int:
         """
         Reconcile positions with exchange.
-
+        
         Args:
             exchange_balances: Balances from exchange
             internal_positions: Internal position tracker
             prices: Current prices
-
+        
         Returns:
             Number of discrepancies found
         """
         if not self.watchdog.should_reconcile():
             logger.debug("Skipping reconciliation - too soon")
             return 0
-
+        
         discrepancies = self.watchdog.reconcile_balances(
             exchange_balances=exchange_balances,
             internal_positions=internal_positions,
@@ -365,27 +365,27 @@ class RiskManagedTradingEngine:
             account_id=self.user_id,
             broker=self.broker
         )
-
+        
         if discrepancies:
             # Log alert (monitoring system doesn't have trigger_alert method yet)
             logger.warning(
                 f"⚠️ RECONCILIATION_ISSUE: Found {len(discrepancies)} discrepancies"
             )
-
+        
         return len(discrepancies)
-
+    
     def get_performance_summary(self) -> Dict:
         """Get user performance summary"""
         stats = self.pnl_tracker.get_stats(self.user_id)
-
+        
         # Add capital reservation info
         cap_summary = self.capital_manager.get_reservation_summary()
         stats['capital_reserved'] = cap_summary.get('total_reserved', 0.0)
         stats['open_positions_count'] = cap_summary.get('open_positions', 0)
-
+        
         # Add kill switch status
         stats['kill_switch_active'] = self.kill_switch.is_active()
-
+        
         return stats
 
 
@@ -393,22 +393,22 @@ class RiskManagedTradingEngine:
 
 def example_trading_flow():
     """Example of complete trading flow with risk management"""
-
+    
     print("\n" + "=" * 60)
     print("NIJA Risk-Managed Trading Flow Example")
     print("=" * 60 + "\n")
-
+    
     # Initialize engine
     engine = RiskManagedTradingEngine(
         user_id="trader_001",
         broker="coinbase",
         enable_auto_triggers=True
     )
-
+    
     # Starting balance
     balance = 100.0
     print(f"Starting Balance: ${balance:.2f}\n")
-
+    
     # ===== TRADE 1: Successful Entry =====
     print("--- Trade 1: Enter BTC Position ---")
     success, msg, pos_id = engine.execute_entry(
@@ -420,7 +420,7 @@ def example_trading_flow():
     print(f"Result: {msg}")
     if success:
         print(f"Position ID: {pos_id}\n")
-
+    
     # ===== TRADE 2: Failed Entry (below minimum) =====
     print("--- Trade 2: Try Small Position (Should Fail) ---")
     success, msg, pos_id = engine.execute_entry(
@@ -430,7 +430,7 @@ def example_trading_flow():
         balance=balance
     )
     print(f"Result: {msg}\n")
-
+    
     # ===== TRADE 3: Exit Position =====
     print("--- Trade 3: Exit BTC Position ---")
     balance = 102.0  # Assume price moved up
@@ -445,7 +445,7 @@ def example_trading_flow():
     print(f"Result: {msg}")
     if success:
         print(f"P&L Details: {pnl}\n")
-
+    
     # ===== RECONCILIATION =====
     print("--- Reconciliation Check ---")
     discrepancies = engine.reconcile_positions(
@@ -454,7 +454,7 @@ def example_trading_flow():
         prices={'BTC': 52000.0, 'USD': 1.0}
     )
     print(f"Discrepancies found: {discrepancies}\n")
-
+    
     # ===== PERFORMANCE SUMMARY =====
     print("--- Performance Summary ---")
     summary = engine.get_performance_summary()
@@ -463,7 +463,7 @@ def example_trading_flow():
     print(f"Net P&L: ${summary.get('net_pnl_after_fees', 0):.2f}")
     print(f"Total Fees: ${summary['total_fees']:.2f}")
     print(f"Kill Switch Active: {summary['kill_switch_active']}")
-
+    
     print("\n" + "=" * 60)
     print("Example Complete!")
     print("=" * 60 + "\n")

@@ -33,7 +33,7 @@ class FeeStructure:
     maker_fee_pct: float
     taker_fee_pct: float
     exchange_name: str
-
+    
 
 @dataclass
 class ProfitabilityRequirements:
@@ -72,14 +72,14 @@ class ProfitabilityAssertionError(Exception):
 class ProfitabilityAssertion:
     """
     Validates that trading configurations are profitable after fees.
-
+    
     This is the PRIMARY guard rail preventing unprofitable trading.
     """
-
+    
     def __init__(self, requirements: Optional[ProfitabilityRequirements] = None):
         """
         Initialize profitability assertion checker.
-
+        
         Args:
             requirements: Profitability requirements (uses defaults if None)
         """
@@ -89,7 +89,7 @@ class ProfitabilityAssertion:
             f"Min Net Profit: {self.requirements.min_net_profit_after_fees}%, "
             f"Min R/R: {self.requirements.min_risk_reward_ratio}:1"
         )
-
+    
     def assert_profit_targets_profitable(
         self,
         profit_targets: List[float],
@@ -98,15 +98,15 @@ class ProfitabilityAssertion:
     ) -> Dict:
         """
         Assert that profit targets result in net gains after fees.
-
+        
         Args:
             profit_targets: List of profit target percentages (e.g., [2.5, 2.0, 1.6])
             exchange: Exchange name ('coinbase', 'kraken', etc.)
             assume_taker: If True, assumes taker fees (conservative)
-
+            
         Returns:
             Dictionary with validation results
-
+            
         Raises:
             ProfitabilityAssertionError: If any profit target is unprofitable
         """
@@ -115,19 +115,19 @@ class ProfitabilityAssertion:
             fee_structure = EXCHANGE_FEES['coinbase']
         else:
             fee_structure = EXCHANGE_FEES[exchange.lower()]
-
+        
         # Use taker fee (conservative) or maker fee
         fee_pct = fee_structure.taker_fee_pct if assume_taker else fee_structure.maker_fee_pct
-
+        
         # Round-trip fees (entry + exit)
         total_fee_pct = fee_pct * 2
-
+        
         failing_targets = []
         passing_targets = []
-
+        
         for target_pct in profit_targets:
             net_profit_pct = target_pct - total_fee_pct
-
+            
             if net_profit_pct < self.requirements.min_net_profit_after_fees:
                 failing_targets.append({
                     'target': target_pct,
@@ -142,14 +142,14 @@ class ProfitabilityAssertion:
                     'net_profit': net_profit_pct,
                     'status': 'PASS'
                 })
-
+        
         # Log results
         logger.info(f"📊 Profit Target Validation - {fee_structure.exchange_name}:")
         logger.info(f"   Fee Structure: {fee_pct}% per trade, {total_fee_pct}% round-trip")
         logger.info(f"   Targets Tested: {len(profit_targets)}")
         logger.info(f"   ✅ Passing: {len(passing_targets)}")
         logger.info(f"   ❌ Failing: {len(failing_targets)}")
-
+        
         if failing_targets:
             # Log each failing target
             for target in failing_targets:
@@ -158,7 +158,7 @@ class ProfitabilityAssertion:
                     f"→ Net {target['net_profit']:+.2f}% after fees "
                     f"(Required: ≥{self.requirements.min_net_profit_after_fees}%)"
                 )
-
+            
             # CRITICAL ERROR - Raise exception
             raise ProfitabilityAssertionError(
                 f"PROFITABILITY ASSERTION FAILED: {len(failing_targets)} profit target(s) "
@@ -166,9 +166,9 @@ class ProfitabilityAssertion:
                 f"Targets must yield ≥{self.requirements.min_net_profit_after_fees}% after fees. "
                 f"Failing targets: {[t['target'] for t in failing_targets]}"
             )
-
+        
         logger.info(f"   ✅ All profit targets meet criteria after fees")
-
+        
         return {
             'exchange': fee_structure.exchange_name,
             'fee_pct': fee_pct,
@@ -177,7 +177,7 @@ class ProfitabilityAssertion:
             'failing_targets': failing_targets,
             'all_profitable': len(failing_targets) == 0
         }
-
+    
     def assert_risk_reward_acceptable(
         self,
         stop_loss_pct: float,
@@ -187,16 +187,16 @@ class ProfitabilityAssertion:
     ) -> Dict:
         """
         Assert that risk/reward ratio is acceptable after fees.
-
+        
         Args:
             stop_loss_pct: Stop loss percentage (positive number, e.g., 1.25 for -1.25%)
             profit_target_pct: Profit target percentage (e.g., 2.5 for +2.5%)
             exchange: Exchange name
             assume_taker: If True, assumes taker fees
-
+            
         Returns:
             Dictionary with R/R analysis
-
+            
         Raises:
             ProfitabilityAssertionError: If R/R ratio is unacceptable
         """
@@ -204,26 +204,26 @@ class ProfitabilityAssertion:
             fee_structure = EXCHANGE_FEES['coinbase']
         else:
             fee_structure = EXCHANGE_FEES[exchange.lower()]
-
+        
         fee_pct = fee_structure.taker_fee_pct if assume_taker else fee_structure.maker_fee_pct
         total_fee_pct = fee_pct * 2
-
+        
         # Calculate net profit/loss after fees
         net_profit = profit_target_pct - total_fee_pct
         net_loss = stop_loss_pct + total_fee_pct  # Loss is worse with fees
-
+        
         # Calculate R/R ratio (reward:risk)
         if net_loss > 0:
             rr_ratio = net_profit / net_loss
         else:
             rr_ratio = float('inf')  # No risk = infinite R/R
-
+        
         # Check minimum requirements
         is_acceptable = (
             rr_ratio >= self.requirements.min_risk_reward_ratio and
             net_profit >= self.requirements.min_net_profit_after_fees
         )
-
+        
         logger.info(
             f"📊 Risk/Reward Analysis - {fee_structure.exchange_name}:"
         )
@@ -234,7 +234,7 @@ class ProfitabilityAssertion:
         logger.info(f"   Net Risk: -{net_loss:.2f}%")
         logger.info(f"   R/R Ratio: {rr_ratio:.2f}:1")
         logger.info(f"   Required R/R: ≥{self.requirements.min_risk_reward_ratio}:1")
-
+        
         if not is_acceptable:
             logger.error(
                 f"   ❌ UNACCEPTABLE RISK/REWARD: {rr_ratio:.2f}:1 "
@@ -245,9 +245,9 @@ class ProfitabilityAssertion:
                 f"is below minimum {self.requirements.min_risk_reward_ratio}:1 "
                 f"for {fee_structure.exchange_name}"
             )
-
+        
         logger.info(f"   ✅ Risk/Reward ratio is acceptable")
-
+        
         return {
             'exchange': fee_structure.exchange_name,
             'gross_profit_target': profit_target_pct,
@@ -258,7 +258,7 @@ class ProfitabilityAssertion:
             'rr_ratio': rr_ratio,
             'is_acceptable': is_acceptable
         }
-
+    
     def calculate_breakeven_win_rate(
         self,
         stop_loss_pct: float,
@@ -268,15 +268,15 @@ class ProfitabilityAssertion:
     ) -> Dict:
         """
         Calculate the win rate needed to break even.
-
+        
         Formula: Breakeven WR = Risk / (Risk + Reward)
-
+        
         Args:
             stop_loss_pct: Stop loss percentage
             profit_target_pct: Profit target percentage
             exchange: Exchange name
             assume_taker: If True, assumes taker fees
-
+            
         Returns:
             Dictionary with breakeven analysis
         """
@@ -284,28 +284,28 @@ class ProfitabilityAssertion:
             fee_structure = EXCHANGE_FEES['coinbase']
         else:
             fee_structure = EXCHANGE_FEES[exchange.lower()]
-
+        
         fee_pct = fee_structure.taker_fee_pct if assume_taker else fee_structure.maker_fee_pct
         total_fee_pct = fee_pct * 2
-
+        
         # Net after fees
         net_profit = profit_target_pct - total_fee_pct
         net_loss = stop_loss_pct + total_fee_pct
-
+        
         # Breakeven win rate formula
         if (net_loss + net_profit) > 0:
             breakeven_wr = (net_loss / (net_loss + net_profit)) * 100
         else:
             breakeven_wr = 100.0  # Impossible to break even
-
+        
         is_achievable = breakeven_wr <= self.requirements.min_win_rate_for_breakeven
-
+        
         logger.info(f"📊 Breakeven Analysis - {fee_structure.exchange_name}:")
         logger.info(f"   Net Reward: +{net_profit:.2f}%")
         logger.info(f"   Net Risk: -{net_loss:.2f}%")
         logger.info(f"   Breakeven Win Rate: {breakeven_wr:.1f}%")
         logger.info(f"   Achievable: {'✅ Yes' if is_achievable else '❌ No'}")
-
+        
         return {
             'exchange': fee_structure.exchange_name,
             'net_profit': net_profit,
@@ -313,7 +313,7 @@ class ProfitabilityAssertion:
             'breakeven_win_rate': breakeven_wr,
             'is_achievable': is_achievable
         }
-
+    
     def validate_strategy_config(
         self,
         config: Dict,
@@ -321,33 +321,33 @@ class ProfitabilityAssertion:
     ) -> Dict:
         """
         Validate complete strategy configuration for profitability.
-
+        
         Args:
             config: Strategy configuration dictionary with:
                 - profit_targets: List of profit target percentages
                 - stop_loss: Stop loss percentage
                 - primary_target: Primary profit target percentage
             exchange: Exchange name
-
+            
         Returns:
             Complete validation results
-
+            
         Raises:
             ProfitabilityAssertionError: If configuration is unprofitable
         """
         logger.info("=" * 70)
         logger.info("🛡️ PROFITABILITY ASSERTION - STRATEGY VALIDATION")
         logger.info("=" * 70)
-
+        
         results = {}
-
+        
         # 1. Validate profit targets
         if 'profit_targets' in config:
             results['profit_targets'] = self.assert_profit_targets_profitable(
                 config['profit_targets'],
                 exchange=exchange
             )
-
+        
         # 2. Validate risk/reward ratio
         if 'stop_loss' in config and 'primary_target' in config:
             results['risk_reward'] = self.assert_risk_reward_acceptable(
@@ -355,19 +355,19 @@ class ProfitabilityAssertion:
                 config['primary_target'],
                 exchange=exchange
             )
-
+            
             # 3. Calculate breakeven win rate
             results['breakeven'] = self.calculate_breakeven_win_rate(
                 config['stop_loss'],
                 config['primary_target'],
                 exchange=exchange
             )
-
+        
         logger.info("=" * 70)
         logger.info("✅ Strategy configuration meets profitability criteria")
         logger.info("   (based on assumed win-rate conditions)")
         logger.info("=" * 70)
-
+        
         return results
 
 
@@ -390,24 +390,24 @@ def assert_strategy_is_profitable(
 ) -> None:
     """
     Convenience function to assert strategy profitability.
-
+    
     USE THIS IN STRATEGY INITIALIZATION to prevent unprofitable configs.
-
+    
     Args:
         profit_targets: List of profit target percentages
         stop_loss_pct: Stop loss percentage
         primary_target_pct: Primary profit target percentage
         exchange: Exchange name
-
+        
     Raises:
         ProfitabilityAssertionError: If strategy is unprofitable
     """
     assertion = get_profitability_assertion()
-
+    
     config = {
         'profit_targets': profit_targets,
         'stop_loss': stop_loss_pct,
         'primary_target': primary_target_pct
     }
-
+    
     assertion.validate_strategy_config(config, exchange=exchange)

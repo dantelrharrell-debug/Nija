@@ -143,15 +143,15 @@ WHITELISTED_ASSETS_COINBASE = (
 def get_whitelisted_symbols(broker: str = "coinbase") -> List[str]:
     """
     Get whitelisted symbols for specific broker.
-
+    
     Args:
         broker: Broker name ("coinbase", "kraken", etc.)
-
+        
     Returns:
         List of whitelisted symbols in broker-specific format
     """
     broker = broker.lower()
-
+    
     if broker == "kraken":
         return WHITELISTED_ASSETS_KRAKEN
     elif broker == "coinbase":
@@ -164,27 +164,27 @@ def get_whitelisted_symbols(broker: str = "coinbase") -> List[str]:
 def is_whitelisted_symbol(symbol: str, broker: str = "coinbase") -> bool:
     """
     Check if a symbol is whitelisted for trading.
-
+    
     Args:
         symbol: Symbol to check (e.g., "BTC-USD")
         broker: Broker name for format checking
-
+        
     Returns:
         True if symbol is whitelisted, False otherwise
     """
     whitelisted = get_whitelisted_symbols(broker)
-
+    
     # Check direct match
     if symbol in whitelisted:
         return True
-
+    
     # Check normalized match (handle different formats)
     normalized_symbol = symbol.upper().replace("-", "").replace("/", "")
     for allowed in whitelisted:
         normalized_allowed = allowed.upper().replace("-", "").replace("/", "")
         if normalized_symbol == normalized_allowed:
             return True
-
+    
     return False
 
 
@@ -201,18 +201,18 @@ A_PLUS_CRITERIA = {
     "rsi_9_oversold": 30,      # RSI_9 must be below 30 for oversold
     "rsi_14_oversold": 35,     # RSI_14 must be below 35 for oversold
     "rsi_divergence_required": False,  # Divergence not required but adds to score
-
+    
     # Trend requirements
     "min_adx": 25,             # ADX must be above 25 (strong trend)
     "require_ema_alignment": True,  # Price must align with EMAs
-
+    
     # Volume requirements
     "min_volume_multiplier": 1.0,  # Volume must be 100%+ of average
-
+    
     # Volatility requirements
     "min_atr_pct": 0.015,      # ATR must be at least 1.5% (sufficient movement)
     "max_atr_pct": 0.10,       # ATR must not exceed 10% (too volatile)
-
+    
     # Market structure
     "require_clean_chart": True,  # No choppy/ranging conditions
     "block_news_events": False,   # Trade through news (setups override)
@@ -224,11 +224,11 @@ EXIT_CRITERIA = {
     "quick_profit_target_pct": 2.0,    # 2% quick profit target
     "standard_profit_target_pct": 5.0,  # 5% standard profit target
     "extended_profit_target_pct": 10.0, # 10% extended profit target
-
+    
     # Stop losses
     "initial_stop_loss_pct": 2.5,   # 2.5% initial stop loss
     "trailing_stop_pct": 1.5,        # 1.5% trailing stop (activated after profit)
-
+    
     # Time-based exits
     "max_hold_time_hours": 48,       # Exit if position held > 48 hours
     "min_hold_time_minutes": 15,     # Don't exit before 15 minutes (avoid chop)
@@ -250,10 +250,10 @@ GROWTH_PATH = {
 def get_next_milestone(current_balance: float) -> Optional[Dict]:
     """
     Get the next growth milestone.
-
+    
     Args:
         current_balance: Current account balance
-
+        
     Returns:
         Dict with milestone info or None if at final milestone
     """
@@ -273,7 +273,7 @@ def get_next_milestone(current_balance: float) -> Optional[Dict]:
                 "profit_needed": profit_needed,
                 "percent_gain": percent_gain,
             }
-
+    
     return None  # At or past final milestone
 
 
@@ -284,7 +284,7 @@ def get_next_milestone(current_balance: float) -> Optional[Dict]:
 def get_env_config() -> Dict[str, str]:
     """
     Get environment variable configuration for PLATFORM_ONLY mode.
-
+    
     Returns:
         Dict of environment variable names and values
     """
@@ -342,17 +342,17 @@ if __name__ == "__main__":
     print("\nEnvironment Configuration:")
     for key, value in get_env_config().items():
         print(f"  {key}={value}")
-
+    
     print("\nWhitelisted Assets:")
     for symbol in WHITELISTED_ASSETS:
         print(f"  ✓ {symbol}")
-
+    
     print("\nA+ Setup Criteria:")
     print(f"  • Min Entry Score: {MIN_ENTRY_SCORE}/10")
     print(f"  • Min ADX: {A_PLUS_CRITERIA['min_adx']}")
     print(f"  • Min Volume: {A_PLUS_CRITERIA['min_volume_multiplier']*100}% of average")
     print(f"  • Clean chart required: {A_PLUS_CRITERIA['require_clean_chart']}")
-
+    
     print("\nGrowth Path:")
     for name, value in GROWTH_PATH.items():
         print(f"  {name}: ${value}")

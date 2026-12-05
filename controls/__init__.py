@@ -68,13 +68,13 @@ class HardControls:
     MAX_POSITION_PCT = 0.10   # 10% maximum per trade
     MAX_DAILY_TRADES = 50     # Maximum trades per day per user
     ERROR_THRESHOLD = 5       # Max API errors before auto-disable
-
+    
     # ABSOLUTE MAXIMUM POSITION SIZE (UNBYPASABLE)
     # This is a fail-safe that cannot be overridden under any circumstances
     # Even if other checks fail, this prevents catastrophic position sizes
     ABSOLUTE_MAX_POSITION_PCT = 0.15  # 15% absolute hard cap
     ABSOLUTE_MAX_POSITION_USD = 10000.0  # $10,000 absolute hard cap
-
+    
     # Position validation tracking for audit trail
     _position_validations: List[Dict[str, any]] = []
 
@@ -202,12 +202,12 @@ class HardControls:
     ) -> tuple[bool, Optional[str]]:
         """
         Validate position size against hard limits with UNBYPASABLE fail-safe.
-
+        
         This method enforces THREE layers of protection:
         1. Standard limits (2-10%)
         2. Absolute percentage cap (15%)
         3. Absolute USD cap ($10,000)
-
+        
         ALL THREE must pass. No exceptions, no overrides.
 
         Args:
@@ -244,7 +244,7 @@ class HardControls:
             self._log_position_validation(user_id, symbol, position_size_usd,
                                           account_balance, False, rejection_reason)
             return False, rejection_reason
-
+        
         # LAYER 3: ABSOLUTE PERCENTAGE CAP (UNBYPASABLE)
         if position_pct > self.ABSOLUTE_MAX_POSITION_PCT:
             rejection_reason = (f"🚨 ABSOLUTE MAXIMUM EXCEEDED: {position_pct*100:.2f}% "
@@ -255,7 +255,7 @@ class HardControls:
                                           account_balance, False, rejection_reason,
                                           enforced_limit="ABSOLUTE_MAX_POSITION_PCT")
             return False, rejection_reason
-
+        
         # LAYER 4: ABSOLUTE USD CAP (UNBYPASABLE)
         if position_size_usd > self.ABSOLUTE_MAX_POSITION_USD:
             rejection_reason = (f"🚨 ABSOLUTE USD MAXIMUM EXCEEDED: ${position_size_usd:.2f} "
@@ -271,7 +271,7 @@ class HardControls:
         self._log_position_validation(user_id, symbol, position_size_usd,
                                       account_balance, True, None)
         return True, None
-
+    
     def _log_position_validation(
         self,
         user_id: str,
@@ -284,7 +284,7 @@ class HardControls:
     ) -> None:
         """
         Log position validation to audit trail.
-
+        
         Args:
             user_id: User identifier
             symbol: Trading symbol
@@ -305,12 +305,12 @@ class HardControls:
             'rejection_reason': rejection_reason,
             'enforced_limit': enforced_limit,
         }
-
+        
         # Add to internal tracking (limited to last 1000 validations)
         self._position_validations.append(validation_record)
         if len(self._position_validations) > 1000:
             self._position_validations.pop(0)
-
+        
         # Log to audit logger if available
         try:
             from bot.trading_audit_logger import get_audit_logger
@@ -429,7 +429,7 @@ class HardControls:
         except ImportError:
             # App Store mode module not available - continue with other checks
             pass
-
+        
         # CRITICAL LAYER 2: Check LIVE CAPITAL VERIFIED (master kill-switch)
         # Re-read dynamically so that setting the env var (or loading .env) after
         # module import is honoured without requiring a full restart.
@@ -559,7 +559,7 @@ class HardControls:
             )
 
         self.daily_loss_trackers[user_id].record_loss(loss_usd)
-
+    
     def get_position_validation_history(
         self,
         user_id: Optional[str] = None,
@@ -567,11 +567,11 @@ class HardControls:
     ) -> List[Dict[str, any]]:
         """
         Get recent position validation history for audit purposes.
-
+        
         Args:
             user_id: Filter by user ID (None for all users)
             limit: Maximum number of records to return
-
+        
         Returns:
             List of validation records
         """
@@ -580,17 +580,17 @@ class HardControls:
             filtered = [v for v in self._position_validations if v['user_id'] == user_id]
         else:
             filtered = self._position_validations
-
+        
         # Return most recent records
         return filtered[-limit:] if len(filtered) > limit else filtered
-
+    
     def get_rejection_stats(self, user_id: Optional[str] = None) -> Dict[str, any]:
         """
         Get statistics on position validation rejections.
-
+        
         Args:
             user_id: Filter by user ID (None for all users)
-
+        
         Returns:
             Dict with rejection statistics
         """
@@ -599,7 +599,7 @@ class HardControls:
             validations = [v for v in self._position_validations if v['user_id'] == user_id]
         else:
             validations = self._position_validations
-
+        
         if not validations:
             return {
                 'total_validations': 0,
@@ -608,10 +608,10 @@ class HardControls:
                 'rejection_rate': 0.0,
                 'rejection_reasons': {},
             }
-
+        
         approved = sum(1 for v in validations if v['approved'])
         rejected = sum(1 for v in validations if not v['approved'])
-
+        
         # Count rejection reasons
         rejection_reasons = {}
         for v in validations:
@@ -619,7 +619,7 @@ class HardControls:
                 # Extract key reason (first few words)
                 reason_key = v['rejection_reason'].split(':')[0]
                 rejection_reasons[reason_key] = rejection_reasons.get(reason_key, 0) + 1
-
+        
         return {
             'total_validations': len(validations),
             'approved': approved,

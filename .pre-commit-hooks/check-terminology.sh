@@ -19,7 +19,7 @@ PROHIBITED_PATTERNS=(
     'logger\.(info|warning|error|debug|critical).*primary\s+(platform|broker)'
     'logger\.(info|warning|error|debug|critical).*lead(s|ing)?\s+(account|user)'
     'logger\.(info|warning|error|debug|critical).*follower'
-
+    
     # Specific prohibited phrases
     'logger\.(info|warning|error|debug|critical).*generate.*signal'
     'logger\.(info|warning|error|debug|critical).*receive.*trade'
@@ -52,20 +52,20 @@ for file in $FILES_TO_CHECK; do
     if [ ! -f "$file" ]; then
         continue
     fi
-
+    
     # Skip test files and diagnostic scripts (they may reference old terminology)
     if [[ "$file" == test_* ]] || [[ "$file" == diagnose_* ]] || [[ "$file" == **/test_* ]] || [[ "$file" == archive/* ]]; then
         continue
     fi
-
+    
     # Get the staged content
     STAGED_CONTENT=$(git show ":$file")
-
+    
     # Check each prohibited pattern
     for pattern in "${PROHIBITED_PATTERNS[@]}"; do
         # Search for pattern in file
         MATCHES=$(echo "$STAGED_CONTENT" | grep -n -E "$pattern" || true)
-
+        
         if [ -n "$MATCHES" ]; then
             # Check if it's an allowed exception
             IS_ALLOWED=0
@@ -76,7 +76,7 @@ for file in $FILES_TO_CHECK; do
                     break
                 fi
             done
-
+            
             if [ $IS_ALLOWED -eq 0 ]; then
                 VIOLATIONS_FOUND=1
                 VIOLATION_DETAILS="${VIOLATION_DETAILS}\n${YELLOW}File: $file${NC}\n"

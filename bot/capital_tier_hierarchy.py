@@ -56,7 +56,7 @@ class CapitalTier(Enum):
 class TierPositionRules:
     """
     Position architecture rules for each tier.
-
+    
     Attributes:
         tier_name: Name of the tier
         balance_min: Minimum balance for this tier
@@ -75,7 +75,7 @@ class TierPositionRules:
     target_position_pct: float  # Target % per position
     concentration_strategy: str  # CONCENTRATED, MODERATE, DIVERSIFIED
     exposure_compression_factor: float  # Higher = more concentrated
-
+    
     def calculate_optimal_position_count(self, balance: float) -> int:
         """
         Calculate optimal number of positions based on balance within tier.
@@ -83,18 +83,18 @@ class TierPositionRules:
         """
         if balance < self.balance_min:
             return 1
-
+        
         # Calculate tier progression (0.0 to 1.0)
         if self.balance_max == float('inf'):
             tier_progress = min((balance - self.balance_min) / 50000, 1.0)  # Cap at 50k for BALLER
         else:
             tier_progress = (balance - self.balance_min) / (self.balance_max - self.balance_min)
-
+        
         # Scale from 1 position to max_positions based on progression
         optimal_count = max(1, int(1 + (self.max_positions - 1) * tier_progress))
-
+        
         return min(optimal_count, self.max_positions)
-
+    
     def calculate_position_size_pct(self, balance: float, position_count: int) -> float:
         """
         Calculate target position size as % of balance.
@@ -102,10 +102,10 @@ class TierPositionRules:
         """
         if position_count <= 0:
             return 0.0
-
+        
         # Base allocation: divide capital by position count
         base_pct = 1.0 / position_count
-
+        
         # Apply concentration strategy
         if self.concentration_strategy == "CONCENTRATED":
             # Small accounts: use MORE than equal weight (concentrate capital)
@@ -117,18 +117,18 @@ class TierPositionRules:
         else:  # DIVERSIFIED
             # Large accounts: standard equal weighting
             concentration_multiplier = 1.0
-
+        
         target_pct = base_pct * concentration_multiplier
-
+        
         # Ensure minimum position size is met
         min_pct_needed = self.min_position_size_usd / balance if balance > 0 else 0
         target_pct = max(target_pct, min_pct_needed)
-
+        
         # Cap at reasonable maximum (never more than 80% in one position)
         target_pct = min(target_pct, 0.80)
-
+        
         return target_pct
-
+    
     def validate_position_size(
         self, size_usd: float, balance: float, is_micro_cap: bool = False
     ) -> Tuple[bool, str]:
@@ -184,7 +184,7 @@ TIER_POSITION_RULES: Dict[CapitalTier, TierPositionRules] = {
         concentration_strategy="CONCENTRATED",
         exposure_compression_factor=1.0  # Maximum concentration
     ),
-
+    
     # SAVER ($100-249): HIGH CONCENTRATION
     # Problem: $150 split into 50 positions = $3 each = Below minimums
     # Solution: 2-3 positions MAX, 40-50% each = $50-75 positions
@@ -198,7 +198,7 @@ TIER_POSITION_RULES: Dict[CapitalTier, TierPositionRules] = {
         concentration_strategy="CONCENTRATED",
         exposure_compression_factor=0.9
     ),
-
+    
     # INVESTOR ($250-999): MODERATE CONCENTRATION
     # Transition tier: Begin diversification but still concentrated
     # 3-5 positions, 20-33% each
@@ -212,7 +212,7 @@ TIER_POSITION_RULES: Dict[CapitalTier, TierPositionRules] = {
         concentration_strategy="MODERATE",
         exposure_compression_factor=0.7
     ),
-
+    
     # INCOME ($1k-4,999): BALANCED DIVERSIFICATION
     # First tier where NIJA operates as designed
     # 5-7 positions, 14-20% each
@@ -226,7 +226,7 @@ TIER_POSITION_RULES: Dict[CapitalTier, TierPositionRules] = {
         concentration_strategy="MODERATE",
         exposure_compression_factor=0.5
     ),
-
+    
     # LIVABLE ($5k-24,999): FULL DIVERSIFICATION
     # Pro-style scaling with multiple positions
     # 6-10 positions, 10-16% each
@@ -240,7 +240,7 @@ TIER_POSITION_RULES: Dict[CapitalTier, TierPositionRules] = {
         concentration_strategy="DIVERSIFIED",
         exposure_compression_factor=0.3
     ),
-
+    
     # BALLER ($25k+): INSTITUTIONAL DIVERSIFICATION
     # Full capital deployment with risk management
     # 8-15 positions, 6-12% each
@@ -260,22 +260,22 @@ TIER_POSITION_RULES: Dict[CapitalTier, TierPositionRules] = {
 class CapitalTierHierarchy:
     """
     Capital Tier Hierarchy Manager
-
+    
     Provides tier-aware position management for $50 → $250k scaling:
     - Determines current tier from balance
     - Enforces position count limits
     - Calculates optimal position sizes
     - Validates entry attempts against tier rules
     """
-
+    
     def __init__(self):
         """Initialize the capital tier hierarchy"""
         self.current_tier: Optional[CapitalTier] = None
         self.current_rules: Optional[TierPositionRules] = None
         self.last_balance: float = 0.0
-
+        
         logger.info("📊 Capital Tier Hierarchy initialized - Position architecture active")
-
+    
     def get_tier_from_balance(self, balance: float, is_platform: bool = False) -> CapitalTier:
         """
         Determine capital tier from current balance.
@@ -298,14 +298,14 @@ class CapitalTierHierarchy:
         for tier, rules in TIER_POSITION_RULES.items():
             if rules.balance_min <= balance <= rules.balance_max:
                 return tier
-
+        
         # Fallback: if balance is below all tiers, use STARTER
         if balance < TIER_POSITION_RULES[CapitalTier.STARTER].balance_min:
             return CapitalTier.STARTER
-
+        
         # If balance exceeds all tiers, use BALLER
         return CapitalTier.BALLER
-
+    
     def update_balance(self, balance: float, is_platform: bool = False) -> None:
         """
         Update current balance and tier.
@@ -319,90 +319,90 @@ class CapitalTierHierarchy:
         self.last_balance = balance
         self.current_tier = self.get_tier_from_balance(balance, is_platform=is_platform)
         self.current_rules = TIER_POSITION_RULES[self.current_tier]
-
+        
         # Log tier changes
         if previous_tier and previous_tier != self.current_tier:
             logger.info(f"🎉 TIER CHANGE: {previous_tier.value} → {self.current_tier.value} (balance: ${balance:.2f})")
         elif not previous_tier:
             logger.info(f"📊 Initial tier: {self.current_tier.value} (balance: ${balance:.2f})")
-
+    
     def get_max_positions(self, balance: float, is_platform: bool = False) -> int:
         """
         Get HARD LIMIT on maximum concurrent positions for current balance.
-
+        
         Args:
             balance: Current account balance
             is_platform: If True, forces BALLER tier (platform account override)
-
+            
         Returns:
             Maximum number of concurrent positions allowed
         """
         tier = self.get_tier_from_balance(balance, is_platform=is_platform)
         rules = TIER_POSITION_RULES[tier]
         return rules.max_positions
-
+    
     def get_optimal_position_count(self, balance: float, is_platform: bool = False) -> int:
         """
         Get OPTIMAL number of positions for current balance.
         This may be less than max_positions for small balances within a tier.
-
+        
         Args:
             balance: Current account balance
             is_platform: If True, forces BALLER tier (platform account override)
-
+            
         Returns:
             Optimal number of concurrent positions
         """
         tier = self.get_tier_from_balance(balance, is_platform=is_platform)
         rules = TIER_POSITION_RULES[tier]
         return rules.calculate_optimal_position_count(balance)
-
+    
     def calculate_target_position_size(self, balance: float, current_position_count: int) -> float:
         """
         Calculate target position size in USD for next position.
-
+        
         Args:
             balance: Current account balance
             current_position_count: Number of currently open positions
-
+            
         Returns:
             Target position size in USD
         """
         tier = self.get_tier_from_balance(balance)
         rules = TIER_POSITION_RULES[tier]
-
+        
         # If we're at max positions, return 0 (can't open more)
         if current_position_count >= rules.max_positions:
             return 0.0
-
+        
         # Calculate positions we plan to have (current + 1)
         planned_positions = current_position_count + 1
-
+        
         # Get target % for this position
         target_pct = rules.calculate_position_size_pct(balance, planned_positions)
-
+        
         # Calculate USD size
         target_size = balance * target_pct
-
+        
         # Ensure minimum
         target_size = max(target_size, rules.min_position_size_usd)
-
+        
         return target_size
-
-    def validate_new_position(self, balance: float, current_position_count: int,
+    
+    def validate_new_position(self, balance: float, current_position_count: int, 
                             proposed_size_usd: float, is_platform: bool = False) -> Tuple[bool, str, str]:
         """
         Validate if a new position can be opened.
-
+        
         Args:
             balance: Current account balance
             current_position_count: Number of currently open positions
             proposed_size_usd: Proposed size of new position in USD
             is_platform: If True, forces BALLER tier (platform account override)
-
+            
         Returns:
             Tuple of (is_valid, rejection_code, rejection_message)
-
+            
         Rejection codes:
             - TIER_MAX_POSITIONS: At maximum position count for tier
             - INSUFFICIENT_CAPITAL: Not enough capital for minimum position size
@@ -411,7 +411,7 @@ class CapitalTierHierarchy:
         """
         tier = self.get_tier_from_balance(balance, is_platform=is_platform)
         rules = TIER_POSITION_RULES[tier]
-
+        
         # Check 1: Position count limit
         if current_position_count >= rules.max_positions:
             return (
@@ -419,7 +419,7 @@ class CapitalTierHierarchy:
                 "TIER_MAX_POSITIONS",
                 f"REJECTED: Tier {tier.value} allows maximum {rules.max_positions} positions (current: {current_position_count})"
             )
-
+        
         # Check 2: Minimum capital available
         available_capital = balance * 0.80  # Only use up to 80% of balance
         if available_capital < rules.min_position_size_usd:
@@ -428,7 +428,7 @@ class CapitalTierHierarchy:
                 "INSUFFICIENT_CAPITAL",
                 f"REJECTED: Available capital ${available_capital:.2f} below tier minimum ${rules.min_position_size_usd:.2f}"
             )
-
+        
         # Check 3: Position size validation
         is_valid, size_message = rules.validate_position_size(proposed_size_usd, balance)
         if not is_valid:
@@ -436,24 +436,24 @@ class CapitalTierHierarchy:
                 return (False, "POSITION_TOO_SMALL", f"REJECTED: {size_message}")
             else:
                 return (False, "POSITION_TOO_LARGE", f"REJECTED: {size_message}")
-
+        
         # All checks passed
         return (True, "APPROVED", f"APPROVED: Position ${proposed_size_usd:.2f} for tier {tier.value}")
-
+    
     def get_tier_info(self, balance: float) -> Dict:
         """
         Get comprehensive tier information for current balance.
-
+        
         Args:
             balance: Current account balance
-
+            
         Returns:
             Dictionary with tier information and limits
         """
         tier = self.get_tier_from_balance(balance)
         rules = TIER_POSITION_RULES[tier]
         optimal_count = rules.calculate_optimal_position_count(balance)
-
+        
         return {
             'tier': tier.value,
             'balance': balance,
@@ -465,11 +465,11 @@ class CapitalTierHierarchy:
             'concentration_strategy': rules.concentration_strategy,
             'compression_factor': rules.exposure_compression_factor
         }
-
+    
     def log_tier_summary(self, balance: float, current_positions: int) -> None:
         """Log comprehensive tier summary"""
         info = self.get_tier_info(balance)
-
+        
         logger.info("="*70)
         logger.info(f"CAPITAL TIER: {info['tier']}")
         logger.info(f"Balance: ${balance:.2f} (${info['balance_range'][0]:.0f} - ${info['balance_range'][1]:.0f})")
@@ -521,15 +521,15 @@ if __name__ == "__main__":
     # Demo: Show tier progression from $50 to $250k
     import logging
     logging.basicConfig(level=logging.INFO)
-
+    
     hierarchy = CapitalTierHierarchy()
-
+    
     test_balances = [50, 75, 100, 150, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000]
-
+    
     print("\n" + "="*100)
     print("NIJA CAPITAL TIER HIERARCHY - Position Architecture Demo ($50 → $250k)")
     print("="*100 + "\n")
-
+    
     for balance in test_balances:
         info = hierarchy.get_tier_info(balance)
         print(f"Balance: ${balance:>8,.0f} | Tier: {info['tier']:>8} | "
@@ -538,7 +538,7 @@ if __name__ == "__main__":
               f"Min Size: ${info['min_position_size']:>5.0f} | "
               f"Target: {info['target_position_pct']:>5.1f}% | "
               f"Strategy: {info['concentration_strategy']:>13}")
-
+    
     print("\n" + "="*100)
     print("Key Insight: Position count and size scale with capital tier")
     print("Small accounts: CONCENTRATED (few large positions)")

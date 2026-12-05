@@ -23,7 +23,7 @@ class FeatureFlag(Enum):
     REVERSAL_EXHAUSTION_ENABLED = "reversal_exhaustion_enabled"
     BREAK_RETEST_ENABLED = "break_retest_enabled"
     LIQUIDITY_FVG_RETRACE_ENABLED = "liquidity_fvg_retrace_enabled"
-
+    
     # Safety killswitches (always ON)
     PROFITABILITY_ASSERTION = "profitability_assertion"
     STOP_LOSS_VALIDATION = "stop_loss_validation"
@@ -32,21 +32,21 @@ class FeatureFlag(Enum):
 class FeatureFlagManager:
     """
     Manages feature flags for safe progressive rollout.
-
+    
     Feature flags can be controlled via:
     1. Environment variables (highest priority)
     2. Configuration file
     3. Default values (most conservative)
     """
-
+    
     def __init__(self):
         """Initialize feature flag manager"""
         self.flags: Dict[FeatureFlag, bool] = {}
         self._load_flags()
-
+        
     def _load_flags(self):
         """Load feature flags from environment and config"""
-
+        
         # Default values (all new features OFF by default)
         defaults = {
             FeatureFlag.ENTRY_QUALITY_AUDIT: False,
@@ -62,22 +62,22 @@ class FeatureFlagManager:
             FeatureFlag.REVERSAL_EXHAUSTION_ENABLED: False,
             FeatureFlag.BREAK_RETEST_ENABLED: False,
             FeatureFlag.LIQUIDITY_FVG_RETRACE_ENABLED: False,
-
+            
             # Safety features ALWAYS ON (cannot be disabled)
             FeatureFlag.PROFITABILITY_ASSERTION: True,
             FeatureFlag.STOP_LOSS_VALIDATION: True,
         }
-
+        
         # Load from environment variables
         for flag in FeatureFlag:
             env_var = f"FEATURE_{flag.value.upper()}"
             env_value = os.getenv(env_var)
-
+            
             if env_value is not None:
                 self.flags[flag] = env_value.lower() in ('true', '1', 'yes', 'on')
             else:
                 self.flags[flag] = defaults[flag]
-
+        
         # Log flag states
         logger.info("🚩 Feature Flags Loaded:")
         for flag, enabled in self.flags.items():
@@ -85,41 +85,41 @@ class FeatureFlagManager:
             if flag in [FeatureFlag.PROFITABILITY_ASSERTION, FeatureFlag.STOP_LOSS_VALIDATION]:
                 status += " (LOCKED)"
             logger.info(f"  {flag.value}: {status}")
-
+    
     def is_enabled(self, flag: FeatureFlag) -> bool:
         """
         Check if a feature flag is enabled.
-
+        
         Args:
             flag: Feature flag to check
-
+            
         Returns:
             True if feature is enabled
         """
         # Safety features cannot be disabled
         if flag in [FeatureFlag.PROFITABILITY_ASSERTION, FeatureFlag.STOP_LOSS_VALIDATION]:
             return True
-
+        
         return self.flags.get(flag, False)
-
+    
     def enable(self, flag: FeatureFlag) -> None:
         """Enable a feature flag (runtime control)"""
         if flag in [FeatureFlag.PROFITABILITY_ASSERTION, FeatureFlag.STOP_LOSS_VALIDATION]:
             logger.warning(f"Cannot disable safety feature: {flag.value}")
             return
-
+        
         self.flags[flag] = True
         logger.info(f"✅ Feature enabled: {flag.value}")
-
+    
     def disable(self, flag: FeatureFlag) -> None:
         """Disable a feature flag (emergency killswitch)"""
         if flag in [FeatureFlag.PROFITABILITY_ASSERTION, FeatureFlag.STOP_LOSS_VALIDATION]:
             logger.warning(f"Cannot disable safety feature: {flag.value}")
             return
-
+        
         self.flags[flag] = False
         logger.warning(f"❌ Feature disabled: {flag.value}")
-
+    
     def get_all_flags(self) -> Dict[str, bool]:
         """Get all flag states"""
         return {flag.value: enabled for flag, enabled in self.flags.items()}

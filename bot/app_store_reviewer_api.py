@@ -27,7 +27,7 @@ logger = logging.getLogger("nija.app_store_reviewer_api")
 def get_reviewer_welcome_message() -> Dict[str, Any]:
     """
     Get welcome message for Apple reviewers.
-
+    
     Returns:
         Dict: Welcome message and navigation info
     """
@@ -53,14 +53,14 @@ def get_reviewer_welcome_message() -> Dict[str, Any]:
 def get_reviewer_dashboard_data() -> Dict[str, Any]:
     """
     Get dashboard data for Apple reviewers.
-
+    
     Returns:
         Dict: Dashboard data (read-only snapshot)
     """
     try:
         # Try to get real data if available
         from bot.dashboard_server import _get_account_manager
-
+        
         manager = _get_account_manager()
         if manager:
             # Get real account summary
@@ -72,7 +72,7 @@ def get_reviewer_dashboard_data() -> Dict[str, Any]:
                         balances[broker_type.value] = balance
                     except Exception as e:
                         logger.debug(f"Could not fetch {broker_type.value} balance: {e}")
-
+            
             return {
                 'status': 'success',
                 'mode': 'App Store Review' if _is_app_store_mode() else 'Live',
@@ -82,7 +82,7 @@ def get_reviewer_dashboard_data() -> Dict[str, Any]:
             }
     except Exception as e:
         logger.debug(f"Could not get real dashboard data: {e}")
-
+    
     # Fallback to simulated data for demonstration
     return {
         'status': 'success',
@@ -109,7 +109,7 @@ def get_reviewer_dashboard_data() -> Dict[str, Any]:
 def get_reviewer_account_info() -> Dict[str, Any]:
     """
     Get account information for Apple reviewers.
-
+    
     Returns:
         Dict: Account information (read-only)
     """
@@ -141,7 +141,7 @@ def get_reviewer_account_info() -> Dict[str, Any]:
 def get_reviewer_trading_history() -> Dict[str, Any]:
     """
     Get trading history for Apple reviewers.
-
+    
     Returns:
         Dict: Trading history (simulated for review)
     """
@@ -177,7 +177,7 @@ def get_reviewer_trading_history() -> Dict[str, Any]:
             'status': 'filled',
         },
     ]
-
+    
     return {
         'status': 'success',
         'trades': sample_trades,
@@ -191,7 +191,7 @@ def get_reviewer_trading_history() -> Dict[str, Any]:
 def get_reviewer_performance_metrics() -> Dict[str, Any]:
     """
     Get performance metrics for Apple reviewers.
-
+    
     Returns:
         Dict: Performance metrics (simulated for review)
     """
@@ -232,7 +232,7 @@ def get_reviewer_performance_metrics() -> Dict[str, Any]:
 def get_reviewer_risk_disclosures() -> Dict[str, Any]:
     """
     Get risk disclosures for Apple reviewers.
-
+    
     Returns:
         Dict: Risk disclosures and legal information
     """
@@ -299,7 +299,7 @@ def get_reviewer_simulation_demo() -> Dict[str, Any]:
     """
     Get simulation demo for Apple reviewers.
     Shows how the bot would behave without executing real trades.
-
+    
     Returns:
         Dict: Simulation demo data
     """
@@ -343,7 +343,7 @@ def get_reviewer_simulation_demo() -> Dict[str, Any]:
 def get_app_store_mode_status() -> Dict[str, Any]:
     """
     Get App Store mode status.
-
+    
     Returns:
         Dict: App Store mode status
     """
@@ -361,7 +361,7 @@ def get_app_store_mode_status() -> Dict[str, Any]:
 def get_reviewer_info() -> Dict[str, Any]:
     """
     Get information specifically for Apple reviewers.
-
+    
     Returns:
         Dict: Reviewer information
     """
@@ -383,7 +383,7 @@ def get_reviewer_info() -> Dict[str, Any]:
 def _is_app_store_mode() -> bool:
     """
     Check if App Store mode is enabled.
-
+    
     Returns:
         bool: True if App Store mode is active
     """

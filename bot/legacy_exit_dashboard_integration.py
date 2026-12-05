@@ -31,24 +31,24 @@ legacy_exit_bp = Blueprint('legacy_exit', __name__, url_prefix='/api/legacy-exit
 def get_legacy_exit_protocol(broker_name: str = 'coinbase', dry_run: bool = True):
     """
     Get or create legacy exit protocol instance.
-
+    
     Args:
         broker_name: Broker name (default: coinbase)
         dry_run: Run in dry-run mode (default: True)
-
+        
     Returns:
         LegacyPositionExitProtocol instance
     """
     try:
         from bot.legacy_position_exit_protocol import LegacyPositionExitProtocol
         from bot.broker_integration import get_broker
-
+        
         broker = get_broker(broker_name)
         protocol = LegacyPositionExitProtocol(
             broker_integration=broker,
             dry_run=dry_run
         )
-
+        
         return protocol
     except Exception as e:
         logger.error(f"Failed to initialize legacy exit protocol: {e}")
@@ -59,9 +59,9 @@ def get_legacy_exit_protocol(broker_name: str = 'coinbase', dry_run: bool = True
 def get_metrics():
     """
     GET /api/legacy-exit/metrics
-
+    
     Get cleanup metrics for dashboard display.
-
+    
     Response:
     {
         "success": true,
@@ -82,16 +82,16 @@ def get_metrics():
     """
     try:
         broker_name = request.args.get('broker', 'coinbase')
-
+        
         protocol = get_legacy_exit_protocol(broker_name, dry_run=True)
         if not protocol:
             return jsonify({
                 'success': False,
                 'error': 'Failed to initialize protocol'
             }), 500
-
+        
         metrics = protocol.get_metrics()
-
+        
         return jsonify({
             'success': True,
             'data': {
@@ -111,7 +111,7 @@ def get_metrics():
             },
             'timestamp': datetime.now().isoformat()
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting legacy exit metrics: {e}")
         return jsonify({
@@ -124,9 +124,9 @@ def get_metrics():
 def get_status():
     """
     GET /api/legacy-exit/status
-
+    
     Get current clean state status.
-
+    
     Response:
     {
         "success": true,
@@ -142,17 +142,17 @@ def get_status():
     """
     try:
         broker_name = request.args.get('broker', 'coinbase')
-
+        
         protocol = get_legacy_exit_protocol(broker_name, dry_run=True)
         if not protocol:
             return jsonify({
                 'success': False,
                 'error': 'Failed to initialize protocol'
             }), 500
-
+        
         # Verify state
         state = protocol.verify_only()
-
+        
         return jsonify({
             'success': True,
             'data': {
@@ -164,7 +164,7 @@ def get_status():
             },
             'timestamp': datetime.now().isoformat()
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting legacy exit status: {e}")
         return jsonify({
@@ -177,9 +177,9 @@ def get_status():
 def verify():
     """
     GET /api/legacy-exit/verify
-
+    
     Run verification check (non-destructive).
-
+    
     Response:
     {
         "success": true,
@@ -195,17 +195,17 @@ def verify():
     try:
         broker_name = request.args.get('broker', 'coinbase')
         account_id = request.args.get('account_id')
-
+        
         protocol = get_legacy_exit_protocol(broker_name, dry_run=True)
         if not protocol:
             return jsonify({
                 'success': False,
                 'error': 'Failed to initialize protocol'
             }), 500
-
+        
         state = protocol.verify_only(account_id)
         metrics = protocol.get_metrics()
-
+        
         return jsonify({
             'success': True,
             'data': {
@@ -216,7 +216,7 @@ def verify():
             },
             'timestamp': datetime.now().isoformat()
         })
-
+        
     except Exception as e:
         logger.error(f"Error verifying legacy exit state: {e}")
         return jsonify({
@@ -229,16 +229,16 @@ def verify():
 def run_protocol():
     """
     POST /api/legacy-exit/run
-
+    
     Run the full cleanup protocol.
-
+    
     Request Body:
     {
         "dry_run": true,
         "account_id": null,
         "broker": "coinbase"
     }
-
+    
     Response:
     {
         "success": true,
@@ -255,22 +255,22 @@ def run_protocol():
         dry_run = data.get('dry_run', True)
         account_id = data.get('account_id')
         broker_name = data.get('broker', 'coinbase')
-
+        
         protocol = get_legacy_exit_protocol(broker_name, dry_run=dry_run)
         if not protocol:
             return jsonify({
                 'success': False,
                 'error': 'Failed to initialize protocol'
             }), 500
-
+        
         results = protocol.run_full_protocol(account_id)
-
+        
         return jsonify({
             'success': True,
             'data': results,
             'timestamp': datetime.now().isoformat()
         })
-
+        
     except Exception as e:
         logger.error(f"Error running legacy exit protocol: {e}")
         return jsonify({
@@ -282,7 +282,7 @@ def run_protocol():
 def register_legacy_exit_routes(app):
     """
     Register legacy exit protocol routes with Flask app.
-
+    
     Args:
         app: Flask application instance
     """
@@ -298,9 +298,9 @@ def register_legacy_exit_routes(app):
 def get_capital_lock_status():
     """
     GET /api/legacy-exit/capital-lock/status
-
+    
     Get capital minimum lock status (LAYER 3: Dashboard Display)
-
+    
     Response:
     {
         "success": true,
@@ -329,33 +329,33 @@ def get_capital_lock_status():
     try:
         from bot.capital_minimum_lock import CapitalMinimumLock
         from bot.broker_integration import get_broker
-
+        
         account_id = request.args.get('account_id')
         broker_name = request.args.get('broker', 'coinbase')
-
+        
         broker = get_broker(broker_name)
         capital_lock = CapitalMinimumLock(broker)
-
+        
         # Layer 3: Get dashboard flag
         dashboard_flag = capital_lock.get_dashboard_flag(account_id)
-
+        
         # Add enforcement explanation
         dashboard_flag['enforcement'] = {
             'layer1': 'Thread creation prevented' if not dashboard_flag['can_trade_independently'] else 'Thread creation allowed',
-            'layer2': 'Copy trades allowed, independent blocked' if dashboard_flag['trading_mode'] == 'COPY_ONLY' else
+            'layer2': 'Copy trades allowed, independent blocked' if dashboard_flag['trading_mode'] == 'COPY_ONLY' else 
                      ('All trades blocked' if dashboard_flag['trading_mode'] == 'DISABLED' else 'All trades allowed'),
             'layer3': 'Displaying restriction in UI'
         }
-
+        
         # Add downgrade log
         dashboard_flag['recent_downgrades'] = capital_lock.get_downgrade_log()[-5:]
-
+        
         return jsonify({
             'success': True,
             'data': dashboard_flag,
             'timestamp': datetime.now().isoformat()
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting capital lock status: {e}")
         return jsonify({
@@ -368,25 +368,25 @@ def get_capital_lock_status():
 def get_enforcement_summary():
     """
     GET /api/legacy-exit/capital-lock/enforcement
-
+    
     Get three-layer enforcement summary.
     """
     try:
         from bot.capital_minimum_lock import CapitalMinimumLock
         from bot.broker_integration import get_broker
-
+        
         broker_name = request.args.get('broker', 'coinbase')
         broker = get_broker(broker_name)
         capital_lock = CapitalMinimumLock(broker)
-
+        
         summary = capital_lock.get_enforcement_summary()
-
+        
         return jsonify({
             'success': True,
             'data': summary,
             'timestamp': datetime.now().isoformat()
         })
-
+        
     except Exception as e:
         logger.error(f"Error getting enforcement summary: {e}")
         return jsonify({
@@ -398,10 +398,10 @@ def get_enforcement_summary():
 def add_legacy_metrics_to_dashboard(dashboard_data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Add legacy exit metrics to existing dashboard data.
-
+    
     Args:
         dashboard_data: Existing dashboard data dictionary
-
+        
     Returns:
         Updated dashboard data with legacy exit metrics
     """
@@ -409,9 +409,9 @@ def add_legacy_metrics_to_dashboard(dashboard_data: Dict[str, Any]) -> Dict[str,
         protocol = get_legacy_exit_protocol(dry_run=True)
         if not protocol:
             return dashboard_data
-
+        
         metrics = protocol.get_metrics()
-
+        
         # Add legacy exit section
         dashboard_data['legacy_exit'] = {
             'cleanup_progress_pct': metrics.cleanup_progress_pct,
@@ -421,9 +421,9 @@ def add_legacy_metrics_to_dashboard(dashboard_data: Dict[str, Any]) -> Dict[str,
             'state': protocol.state.account_state,
             'platform_clean': protocol.is_platform_clean()
         }
-
+        
         return dashboard_data
-
+        
     except Exception as e:
         logger.error(f"Error adding legacy metrics to dashboard: {e}")
         return dashboard_data
@@ -433,7 +433,7 @@ def add_legacy_metrics_to_dashboard(dashboard_data: Dict[str, Any]) -> Dict[str,
 def enhanced_dashboard_overview():
     """
     Enhanced dashboard overview with legacy exit metrics.
-
+    
     Returns:
         Complete dashboard data including legacy exit metrics
     """
@@ -443,8 +443,8 @@ def enhanced_dashboard_overview():
         'portfolio': {},
         'risk': {}
     }
-
+    
     # Add legacy exit metrics
     dashboard_data = add_legacy_metrics_to_dashboard(dashboard_data)
-
+    
     return dashboard_data

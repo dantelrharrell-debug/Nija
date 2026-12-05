@@ -397,7 +397,7 @@ def get_yaml_user_config_loader(hard_fail: bool = None) -> YamlUserConfigLoader:
             hard_fail = is_production_environment()
             if hard_fail:
                 logger.info("🔒 Production environment detected - enforcing strict user credential validation")
-
+        
         _yaml_user_config_loader = YamlUserConfigLoader()
         _yaml_user_config_loader.load_all_users(hard_fail=hard_fail)
     return _yaml_user_config_loader

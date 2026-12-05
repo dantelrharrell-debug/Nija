@@ -26,21 +26,21 @@ from bot.kill_switch import get_kill_switch
 def activate(reason: str):
     """Activate kill switch"""
     kill_switch = get_kill_switch()
-
+    
     if kill_switch.is_active():
         print("\n⚠️  KILL SWITCH ALREADY ACTIVE")
         print_status(kill_switch)
         return
-
+    
     print("\n" + "=" * 70)
     print("🚨 ACTIVATING EMERGENCY KILL SWITCH 🚨")
     print("=" * 70)
     print(f"Reason: {reason}")
     print(f"Time: {datetime.utcnow().isoformat()}")
     print("=" * 70)
-
+    
     kill_switch.activate(reason, source="CLI")
-
+    
     print("\n✅ KILL SWITCH ACTIVATED")
     print("=" * 70)
     print("ALL TRADING OPERATIONS HAVE BEEN HALTED")
@@ -56,26 +56,26 @@ def activate(reason: str):
 def deactivate(reason: str):
     """Deactivate kill switch"""
     kill_switch = get_kill_switch()
-
+    
     if not kill_switch.is_active():
         print("\n✅ Kill switch is already inactive")
         return
-
+    
     print("\n" + "=" * 70)
     print("⚠️  DEACTIVATING KILL SWITCH")
     print("=" * 70)
     print(f"Reason: {reason}")
     print(f"Time: {datetime.utcnow().isoformat()}")
     print("=" * 70)
-
+    
     # Confirm deactivation
     confirm = input("\nAre you sure you want to resume trading? (yes/no): ")
     if confirm.lower() != 'yes':
         print("\n❌ Deactivation cancelled")
         return
-
+    
     kill_switch.deactivate(reason)
-
+    
     print("\n✅ KILL SWITCH DEACTIVATED")
     print("=" * 70)
     print("⚠️  TRADING CAN NOW RESUME")
@@ -89,9 +89,9 @@ def print_status(kill_switch=None):
     """Print kill switch status"""
     if kill_switch is None:
         kill_switch = get_kill_switch()
-
+    
     status = kill_switch.get_status()
-
+    
     print("\n" + "=" * 70)
     print("🔴 KILL SWITCH STATUS")
     print("=" * 70)
@@ -100,7 +100,7 @@ def print_status(kill_switch=None):
     print(f"Kill file path: {status['kill_file_path']}")
     print(f"Total activations: {kill_switch.get_activation_count()}")
     print("=" * 70)
-
+    
     if status['recent_history']:
         print("\nRecent History:")
         print("-" * 70)
@@ -108,7 +108,7 @@ def print_status(kill_switch=None):
             timestamp = event.get('timestamp', 'unknown')
             reason = event.get('reason', 'No reason provided')
             source = event.get('source', 'unknown')
-
+            
             if 'source' in event:  # Activation event
                 print(f"  🚨 ACTIVATED - {timestamp}")
                 print(f"     Source: {source}")
@@ -117,7 +117,7 @@ def print_status(kill_switch=None):
                 print(f"  🟢 DEACTIVATED - {timestamp}")
                 print(f"     Reason: {reason}")
             print()
-
+    
     print("=" * 70)
 
 
@@ -126,22 +126,22 @@ def main():
         description='NIJA Emergency Kill Switch Control',
         epilog='For emergency halt: python emergency_kill_switch.py activate emergency'
     )
-
+    
     parser.add_argument(
         'command',
         choices=['activate', 'deactivate', 'status'],
         help='Command to execute'
     )
-
+    
     parser.add_argument(
         'reason',
         nargs='?',
         default='Emergency activation',
         help='Reason for activation/deactivation'
     )
-
+    
     args = parser.parse_args()
-
+    
     try:
         if args.command == 'activate':
             activate(args.reason)
@@ -149,9 +149,9 @@ def main():
             deactivate(args.reason)
         elif args.command == 'status':
             print_status()
-
+        
         return 0
-
+        
     except KeyboardInterrupt:
         print("\n\n⚠️  Operation cancelled by user")
         return 1

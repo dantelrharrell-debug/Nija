@@ -28,35 +28,35 @@ class AppStoreMode(Enum):
 class AppStoreSafetyLayer:
     """
     Safety layer that hard-blocks live execution when APP_STORE_MODE is enabled.
-
+    
     This is a critical security feature for App Store compliance:
     - Prevents any real money trades during Apple review
     - Allows reviewers to see full UI and functionality
     - Enables simulation and read-only API access
     - Provides clear messaging about the block
     """
-
+    
     def __init__(self):
         """Initialize App Store mode from environment."""
         self.mode = self._check_app_store_mode()
         self._log_initialization()
-
+    
     def _check_app_store_mode(self) -> AppStoreMode:
         """
         Check if APP_STORE_MODE is enabled in environment.
-
+        
         Returns:
             AppStoreMode: ENABLED if app store mode is active, DISABLED otherwise
         """
         # Check environment variable (must be explicitly set to 'true')
         mode_str = os.getenv('APP_STORE_MODE', 'false').lower().strip()
-
+        
         # Only accept explicit 'true', '1', 'yes', or 'enabled'
         if mode_str in ['true', '1', 'yes', 'enabled']:
             return AppStoreMode.ENABLED
-
+        
         return AppStoreMode.DISABLED
-
+    
     def _log_initialization(self):
         """Log initialization status with clear visual indicators."""
         if self.is_enabled():
@@ -70,23 +70,23 @@ class AppStoreSafetyLayer:
             logger.warning("=" * 80)
         else:
             logger.info("🍎 APP Store Mode: DISABLED (live execution allowed)")
-
+    
     def is_enabled(self) -> bool:
         """
         Check if App Store mode is currently enabled.
-
+        
         Returns:
             bool: True if App Store mode is active (live execution blocked)
         """
         return self.mode == AppStoreMode.ENABLED
-
+    
     def check_execution_allowed(self) -> Tuple[bool, Optional[str]]:
         """
         Check if live trade execution is allowed.
-
+        
         This is the PRIMARY safety check that should be called before ANY
         order placement to an exchange.
-
+        
         Returns:
             (allowed, reason): Tuple of (bool, str or None)
                 - allowed: True if execution can proceed, False if blocked
@@ -98,26 +98,26 @@ class AppStoreSafetyLayer:
                 "This is for Apple App Review compliance. "
                 "Set APP_STORE_MODE=false in .env to enable live trading."
             )
-
+        
         return True, None
-
-    def block_execution_with_log(self,
+    
+    def block_execution_with_log(self, 
                                  operation: str,
                                  symbol: Optional[str] = None,
                                  side: Optional[str] = None,
                                  size: Optional[float] = None) -> Dict[str, Any]:
         """
         Block an execution attempt and log the details.
-
+        
         This should be called when an execution is attempted but blocked
         by App Store mode. It logs the attempt and returns a safe response.
-
+        
         Args:
             operation: Name of the operation (e.g., "place_market_order")
             symbol: Trading symbol if applicable
             side: Order side (buy/sell) if applicable
             size: Order size if applicable
-
+        
         Returns:
             Dict: Safe response indicating the block
         """
@@ -134,7 +134,7 @@ class AppStoreSafetyLayer:
         logger.warning("   Reason: App Store review mode active")
         logger.warning("   Action: Returning simulated success response")
         logger.warning("=" * 80)
-
+        
         # Return a simulated success response
         # This allows the UI to function but prevents real execution
         return {
@@ -147,11 +147,11 @@ class AppStoreSafetyLayer:
             'size': size,
             'blocked': True,
         }
-
+    
     def get_status(self) -> Dict[str, Any]:
         """
         Get current App Store mode status for API/dashboard display.
-
+        
         Returns:
             Dict: Status information
         """
@@ -167,11 +167,11 @@ class AppStoreSafetyLayer:
                 else 'Normal mode - live execution allowed'
             ),
         }
-
+    
     def get_reviewer_info(self) -> Dict[str, Any]:
         """
         Get information for Apple reviewers about available functionality.
-
+        
         Returns:
             Dict: Information for reviewers
         """
@@ -210,7 +210,7 @@ _app_store_mode = AppStoreSafetyLayer()
 def get_app_store_mode() -> AppStoreSafetyLayer:
     """
     Get the global App Store mode instance.
-
+    
     Returns:
         AppStoreSafetyLayer: Global instance
     """
@@ -220,7 +220,7 @@ def get_app_store_mode() -> AppStoreSafetyLayer:
 def is_app_store_mode_enabled() -> bool:
     """
     Quick check if App Store mode is enabled.
-
+    
     Returns:
         bool: True if App Store mode is active
     """
@@ -230,7 +230,7 @@ def is_app_store_mode_enabled() -> bool:
 def check_execution_allowed() -> Tuple[bool, Optional[str]]:
     """
     Quick check if live execution is allowed.
-
+    
     Returns:
         (allowed, reason): Tuple of (bool, str or None)
     """

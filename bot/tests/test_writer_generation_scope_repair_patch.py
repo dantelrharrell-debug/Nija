@@ -148,3 +148,4 @@ def test_tracker_respects_nija_lease_generation_key_override(monkeypatch):
     assert requested == ["nija:custom:gen"], (
         f"Expected ['nija:custom:gen'] but got {requested!r}"
     )
+

@@ -104,17 +104,17 @@ class PositionSizingResult:
 class CapitalScalingIntegration:
     """
     Unified Capital Scaling Integration
-
+    
     Coordinates between:
     - Capital Scaling Engine (compounding, drawdown protection)
     - Autonomous Scaling Engine (volatility, regime adjustments)
     - Performance Attribution (tracking sources of returns)
     - Performance Metrics (investor-grade metrics)
-
+    
     Provides a single interface for position sizing that incorporates
     all capital management and risk adjustment logic.
     """
-
+    
     def __init__(
         self,
         initial_capital: float,
@@ -126,7 +126,7 @@ class CapitalScalingIntegration:
     ):
         """
         Initialize capital scaling integration
-
+        
         Args:
             initial_capital: Starting capital
             current_capital: Current capital (defaults to initial_capital)
@@ -138,11 +138,11 @@ class CapitalScalingIntegration:
         self.initial_capital = initial_capital
         self.current_capital = current_capital or initial_capital
         self.base_position_pct = base_position_pct
-
+        
         logger.info("=" * 70)
         logger.info("🚀 INITIALIZING CAPITAL SCALING INTEGRATION")
         logger.info("=" * 70)
-
+        
         # Initialize capital scaling engine
         logger.info("📊 Initializing Capital Scaling Engine...")
         self.capital_engine = get_capital_engine(
@@ -152,14 +152,14 @@ class CapitalScalingIntegration:
             enable_protection=True,
             enable_milestones=True
         )
-
+        
         # Initialize autonomous scaling if enabled
         self.autonomous_engine: Optional[AutonomousScalingEngine] = None
         if enable_autonomous_scaling:
             try:
                 logger.info("🤖 Initializing Autonomous Scaling Engine...")
                 from bot.autonomous_scaling_engine import get_autonomous_engine
-
+                
                 self.autonomous_engine = get_autonomous_engine(
                     base_capital=initial_capital,
                     current_capital=self.current_capital,
@@ -168,7 +168,7 @@ class CapitalScalingIntegration:
                 )
             except Exception as e:
                 logger.warning(f"⚠️ Could not initialize autonomous scaling: {e}")
-
+        
         # Initialize performance attribution if enabled
         self.attribution: Optional[PerformanceAttribution] = None
         if enable_attribution:
@@ -177,7 +177,7 @@ class CapitalScalingIntegration:
                 self.attribution = get_performance_attribution()
             except Exception as e:
                 logger.warning(f"⚠️ Could not initialize attribution: {e}")
-
+        
         # Initialize performance metrics
         try:
             logger.info("📊 Initializing Performance Metrics...")
@@ -187,12 +187,12 @@ class CapitalScalingIntegration:
         except Exception as e:
             logger.warning(f"⚠️ Could not initialize metrics calculator: {e}")
             self.metrics_calculator = None
-
+        
         # Trade tracking
         self.trade_count = 0
         self.winning_trades = 0
         self.losing_trades = 0
-
+        
         logger.info("=" * 70)
         logger.info("✅ CAPITAL SCALING INTEGRATION READY")
         logger.info("=" * 70)
@@ -203,20 +203,20 @@ class CapitalScalingIntegration:
         logger.info(f"   Autonomous Scaling:     {'ENABLED' if self.autonomous_engine else 'DISABLED'}")
         logger.info(f"   Attribution:            {'ENABLED' if self.attribution else 'DISABLED'}")
         logger.info("=" * 70)
-
+    
     def calculate_position_size(
         self,
         params: PositionSizingParams
     ) -> PositionSizingResult:
         """
         Calculate optimal position size with all scaling factors
-
+        
         **CRITICAL: Respects frozen risk limits - position size will NEVER exceed
         params.max_position_pct regardless of scaling factors**
-
+        
         Args:
             params: PositionSizingParams with all required inputs
-
+        
         Returns:
             PositionSizingResult with position size and scaling breakdown
         """
@@ -231,14 +231,14 @@ class CapitalScalingIntegration:
                 can_trade=False,
                 reason=reason
             )
-
+        
         # FROZEN RISK LIMIT - Calculate absolute maximum position size
         # This limit CANNOT be exceeded regardless of any scaling factors
         frozen_max_position_usd = params.available_balance * params.max_position_pct
-
+        
         # Start with base position size
         base_size_usd = params.available_balance * self.base_position_pct
-
+        
         scaling_factors = {
             'base': 1.0,
             'signal_strength': params.signal_strength,
@@ -249,33 +249,33 @@ class CapitalScalingIntegration:
             'frozen_limit_applied': False,  # Track if we hit the frozen limit
             'global_cap_applied': False,    # Track if GLOBAL_MAX_POSITION_PCT was applied
         }
-
+        
         # Apply capital scaling engine adjustments
         capital_scaled_size = self.capital_engine.get_optimal_position_size(
             available_balance=params.available_balance
         )
         scaling_factors['compounding'] = capital_scaled_size / base_size_usd if base_size_usd > 0 else 1.0
-
+        
         # Apply autonomous scaling adjustments if available
         if self.autonomous_engine:
             try:
                 # Update market regime
                 self.autonomous_engine.update_market_regime(MarketRegime(params.market_regime))
-
+                
                 # Get autonomous position size
                 auto_size = self.autonomous_engine.get_optimal_position_size(
                     available_balance=params.available_balance,
                     expected_return=params.expected_return,
                     volatility=params.volatility
                 )
-
+                
                 # Extract additional scaling factors
                 status = self.autonomous_engine.get_status()
                 if 'volatility_multiplier' in status:
                     scaling_factors['volatility_adjustment'] = status['volatility_multiplier']
                 if 'regime_multiplier' in status:
                     scaling_factors['regime_adjustment'] = status['regime_multiplier']
-
+                
                 # Use the more conservative of the two sizes
                 final_size_usd = min(capital_scaled_size, auto_size)
             except Exception as e:
@@ -283,10 +283,10 @@ class CapitalScalingIntegration:
                 final_size_usd = capital_scaled_size
         else:
             final_size_usd = capital_scaled_size
-
+        
         # Apply signal strength adjustment
         final_size_usd *= params.signal_strength
-
+        
         # 🔒 ENFORCE FROZEN RISK LIMIT - This is the hard cap that cannot be exceeded
         if final_size_usd > frozen_max_position_usd:
             logger.info(
@@ -308,13 +308,13 @@ class CapitalScalingIntegration:
             )
             final_size_usd = global_max_usd
             scaling_factors['global_cap_applied'] = True
-
+        
         # Calculate position size in base currency units
         position_size_base = final_size_usd / params.current_price if params.current_price > 0 else 0.0
-
+        
         # Calculate percentage of capital
         position_pct = (final_size_usd / params.available_balance * 100) if params.available_balance > 0 else 0.0
-
+        
         return PositionSizingResult(
             position_size_usd=final_size_usd,
             position_size_base=position_size_base,
@@ -323,7 +323,7 @@ class CapitalScalingIntegration:
             can_trade=True,
             reason="Position sized with all scaling factors (frozen limits respected)"
         )
-
+    
     def record_trade(
         self,
         trade_id: str,
@@ -341,7 +341,7 @@ class CapitalScalingIntegration:
     ):
         """
         Record a completed trade and update all systems
-
+        
         Args:
             trade_id: Unique trade ID
             symbol: Trading symbol
@@ -358,14 +358,14 @@ class CapitalScalingIntegration:
         """
         is_win = pnl > fees
         net_pnl = pnl - fees
-
+        
         # Update trade counts
         self.trade_count += 1
         if is_win:
             self.winning_trades += 1
         else:
             self.losing_trades += 1
-
+        
         # Update capital scaling engine
         self.capital_engine.record_trade(
             profit=pnl,
@@ -373,10 +373,10 @@ class CapitalScalingIntegration:
             is_win=is_win,
             new_capital=new_capital
         )
-
+        
         # Update current capital
         self.current_capital = new_capital
-
+        
         # Update performance attribution if enabled
         if self.attribution and exit_price is not None:
             try:
@@ -395,7 +395,7 @@ class CapitalScalingIntegration:
                 )
             except Exception as e:
                 logger.warning(f"⚠️ Error recording attribution: {e}")
-
+        
         # Update performance metrics if enabled
         if self.metrics_calculator:
             try:
@@ -412,35 +412,35 @@ class CapitalScalingIntegration:
                     winning_trades=self.winning_trades,
                     losing_trades=self.losing_trades
                 )
-
+                
                 self.metrics_calculator.record_snapshot(snapshot)
             except Exception as e:
                 logger.warning(f"⚠️ Error recording metrics: {e}")
-
+        
         logger.info(
             f"📊 Trade recorded: {trade_id} | "
             f"{'WIN ✅' if is_win else 'LOSS ❌'} | "
             f"PnL: ${net_pnl:.2f} | "
             f"Capital: ${new_capital:.2f}"
         )
-
+    
     def update_capital(self, new_capital: float):
         """
         Update current capital across all systems
-
+        
         Args:
             new_capital: New capital amount
         """
         self.current_capital = new_capital
         self.capital_engine.update_capital(new_capital)
-
+        
         if self.autonomous_engine:
             self.autonomous_engine.update_capital(new_capital)
-
+    
     def get_status(self) -> Dict:
         """
         Get comprehensive status from all systems
-
+        
         Returns:
             Dictionary with complete status
         """
@@ -454,11 +454,11 @@ class CapitalScalingIntegration:
             'losing_trades': self.losing_trades,
             'win_rate': (self.winning_trades / self.trade_count * 100) if self.trade_count > 0 else 0.0
         }
-
+        
         # Add capital engine status
         capital_status = self.capital_engine.get_capital_status()
         status['capital_engine'] = capital_status
-
+        
         # Add autonomous engine status if available
         if self.autonomous_engine:
             try:
@@ -466,7 +466,7 @@ class CapitalScalingIntegration:
                 status['autonomous_engine'] = auto_status
             except Exception as e:
                 logger.warning(f"⚠️ Error getting autonomous status: {e}")
-
+        
         # Add performance metrics if available
         if self.metrics_calculator:
             try:
@@ -481,13 +481,13 @@ class CapitalScalingIntegration:
                 }
             except Exception as e:
                 logger.warning(f"⚠️ Error getting performance metrics: {e}")
-
+        
         return status
-
+    
     def generate_comprehensive_report(self) -> str:
         """
         Generate comprehensive report from all systems
-
+        
         Returns:
             Formatted report string
         """
@@ -498,10 +498,10 @@ class CapitalScalingIntegration:
             f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
             ""
         ]
-
+        
         # Get status
         status = self.get_status()
-
+        
         # Overall performance
         report.extend([
             "📊 OVERALL PERFORMANCE",
@@ -513,10 +513,10 @@ class CapitalScalingIntegration:
             f"  Win Rate:             {status['win_rate']:>12.1f}%",
             ""
         ])
-
+        
         # Capital engine report
         report.append(self.capital_engine.get_comprehensive_report())
-
+        
         # Performance metrics if available
         if 'performance_metrics' in status:
             pm = status['performance_metrics']
@@ -531,13 +531,13 @@ class CapitalScalingIntegration:
                 f"  Annualized Return:    {pm['annualized_return_pct']:>12.2f}%",
                 ""
             ])
-
+        
         # Attribution report if available
         if self.attribution:
             report.append(self.attribution.generate_attribution_report())
-
+        
         report.append("=" * 90 + "\n")
-
+        
         return "\n".join(report)
 
 
@@ -553,47 +553,47 @@ def get_capital_scaling_integration(
 ) -> CapitalScalingIntegration:
     """
     Get or create the capital scaling integration singleton
-
+    
     Args:
         initial_capital: Starting capital (only used on first creation)
         current_capital: Current capital (optional)
         base_position_pct: Base position size percentage (default: 5%)
         reset: Force reset and create new instance
-
+    
     Returns:
         CapitalScalingIntegration instance
     """
     global _capital_scaling_integration
-
+    
     if _capital_scaling_integration is None or reset:
         _capital_scaling_integration = CapitalScalingIntegration(
             initial_capital=initial_capital,
             current_capital=current_capital,
             base_position_pct=base_position_pct
         )
-
+    
     return _capital_scaling_integration
 
 
 if __name__ == "__main__":
     # Test/demonstration
     import logging
-
+    
     logging.basicConfig(
         level=logging.INFO,
         format='%(levelname)s - %(message)s'
     )
-
+    
     # Create integration
     integration = get_capital_scaling_integration(
         initial_capital=10000.0,
         base_position_pct=0.05
     )
-
+    
     print("\n" + "=" * 90)
     print("TESTING CAPITAL SCALING INTEGRATION")
     print("=" * 90 + "\n")
-
+    
     # Test position sizing
     params = PositionSizingParams(
         available_balance=10000.0,
@@ -604,9 +604,9 @@ if __name__ == "__main__":
         market_regime="bull_trending",
         strategy_name="APEX_V71"
     )
-
+    
     result = integration.calculate_position_size(params)
-
+    
     print("📊 Position Sizing Result:")
     print(f"  Position Size (USD): ${result.position_size_usd:,.2f}")
     print(f"  Position Size (Base): {result.position_size_base:.6f}")
@@ -616,14 +616,14 @@ if __name__ == "__main__":
     print("\n  Scaling Factors:")
     for factor, value in result.scaling_factors.items():
         print(f"    {factor}: {value:.4f}")
-
+    
     # Simulate some trades
     print("\n" + "=" * 90)
     print("SIMULATING TRADES")
     print("=" * 90 + "\n")
-
+    
     capital = 10000.0
-
+    
     # Winning trade
     print("📈 Recording winning trade...")
     integration.record_trade(
@@ -641,7 +641,7 @@ if __name__ == "__main__":
         new_capital=capital + 98.0
     )
     capital += 98.0
-
+    
     # Losing trade
     print("📉 Recording losing trade...")
     integration.record_trade(
@@ -659,6 +659,6 @@ if __name__ == "__main__":
         new_capital=capital - 51.5
     )
     capital -= 51.5
-
+    
     # Generate comprehensive report
     print("\n" + integration.generate_comprehensive_report())

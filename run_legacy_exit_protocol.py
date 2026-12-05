@@ -268,7 +268,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__
     )
-
+    
     parser.add_argument('--broker', default='coinbase',
                        choices=['coinbase', 'kraken', 'alpaca'],
                        help='Broker name (default: coinbase)')
@@ -287,9 +287,9 @@ def main():
                        help='Run specific phase only (default: all)')
     parser.add_argument('--verify-only', action='store_true',
                        help='Only run Phase 4 verification')
-
+    
     args = parser.parse_args()
-
+    
     # Import modules
     try:
         from bot.position_tracker import PositionTracker
@@ -299,7 +299,7 @@ def main():
         logger.error(f"Failed to import required modules: {e}")
         logger.error("Make sure you're running from the repository root")
         return 1
-
+    
     # Initialize components
     logger.info("=" * 80)
     logger.info("🎯 LEGACY POSITION EXIT PROTOCOL")
@@ -313,14 +313,14 @@ def main():
     if args.dry_run:
         logger.info("🔒 DRY RUN MODE: No trades will be executed")
     logger.info("=" * 80 + "\n")
-
+    
     try:
         # Initialize position tracker
         position_tracker = PositionTracker(storage_file="data/positions.json")
-
+        
         # Get broker integration
         broker = BrokerFactory.create_broker(args.broker)
-
+        
         # Initialize protocol
         protocol = LegacyPositionExitProtocol(
             position_tracker=position_tracker,
@@ -330,35 +330,35 @@ def main():
             stale_order_minutes=args.stale_minutes,
             data_dir="./data"
         )
-
+        
         # Execute protocol based on args
         if args.verify_only:
             # Only run verification
             logger.info("Running verification only...\n")
             state, diagnostics = protocol.verify_clean_state(user_id=args.user_id)
-
+            
             if state == AccountState.CLEAN:
                 logger.info("✅ Account is CLEAN")
                 return 0
             else:
                 logger.warning("⚠️  Account needs cleanup")
                 return 1
-
+        
         elif args.phase == 'all':
             # Run full protocol
             results = protocol.run_full_protocol(user_id=args.user_id)
-
+            
             if results.get('success'):
                 logger.info("✅ Protocol completed successfully")
                 return 0
             else:
                 logger.warning("⚠️  Protocol completed with issues")
                 return 1
-
+        
         else:
             # Run specific phase
             phase_num = int(args.phase)
-
+            
             # Get current data
             positions = broker.get_open_positions()
             account_balance = broker.get_account_balance()
@@ -366,17 +366,17 @@ def main():
                 account_balance_value = float(account_balance.get('total', 0.0))
             else:
                 account_balance_value = float(account_balance)
-
+            
             if phase_num == 1:
                 logger.info("Running Phase 1: Position Classification\n")
                 classified = protocol.classify_all_positions(positions, account_balance_value)
                 logger.info(f"✅ Classified {len(classified)} positions")
-
+                
             elif phase_num == 2:
                 logger.info("Running Phase 2: Order Cleanup\n")
                 classified = protocol.classify_all_positions(positions, account_balance_value)
                 exit_results = protocol.execute_controlled_exits(classified, account_balance_value)
-
+                
             elif phase_num == 3:
                 logger.info("Running Phase 3: Controlled Exits\n")
                 # Need classification first
@@ -384,20 +384,20 @@ def main():
                 exit_results = protocol.execute_controlled_exits(classified, account_balance_value)
                 successful = sum(1 for v in exit_results.values() if v)
                 logger.info(f"✅ Processed {len(exit_results)} positions ({successful} successful)")
-
+                
             elif phase_num == 4:
                 logger.info("Running Phase 4: Clean State Verification\n")
                 state, diagnostics = protocol.verify_clean_state(user_id=args.user_id)
-
+                
                 if state == AccountState.CLEAN:
                     logger.info("✅ Account is CLEAN")
                     return 0
                 else:
                     logger.warning("⚠️  Account needs cleanup")
                     return 1
-
+            
             return 0
-
+            
     except Exception as e:
         logger.error(f"❌ Error executing protocol: {e}")
         import traceback

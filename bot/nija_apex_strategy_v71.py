@@ -1046,7 +1046,7 @@ class NIJAApexStrategyV71:
 
         # Per-symbol cooldown tracking (re-entry cooldown from exit config)
         self._symbol_last_trade_time: dict = {}   # symbol → float (unix timestamp)
-
+        
         # Kraken-specific tuning parameters (Jan 30, 2026)
         # These can be adjusted via environment variables for safe tuning
         # Kraken-specific safety thresholds — loosened to fix 0-trade issue.
@@ -1059,7 +1059,7 @@ class NIJAApexStrategyV71:
             os.getenv('KRAKEN_CONFIDENCE_SOFT_MARGIN', str(KRAKEN_CONFIDENCE_SOFT_MARGIN))
         )
         self.kraken_min_atr_pct = float(os.getenv('KRAKEN_MIN_ATR_PCT', '0.4'))
-
+        
         # Track first trade for sanity check logging
         self.first_trade_attempted = False
 
@@ -1089,41 +1089,41 @@ class NIJAApexStrategyV71:
     def _validate_profitability_configuration(self):
         """
         Validate that strategy configuration is profitable after fees.
-
+        
         This is a CRITICAL GUARD RAIL that prevents deployment of unprofitable
         trading configurations. Validates:
         1. Profit targets exceed exchange fees by minimum margin
         2. Risk/reward ratios are favorable after fees
         3. Configuration would be profitable at reasonable win rates
-
+        
         Raises:
             ProfitabilityAssertionError: If configuration is unprofitable
         """
         if not PROFITABILITY_ASSERTION_AVAILABLE:
             logger.warning("⚠️ Profitability assertion unavailable - skipping validation")
             return
-
+        
         # Determine exchange from broker client
         broker_name = self._get_broker_name() if hasattr(self, 'broker_client') else 'coinbase'
         if broker_name == 'unknown':
             broker_name = 'coinbase'  # Default to Coinbase (most conservative)
-
+        
         # Extract profit targets from stepped exit levels
         profit_targets = sorted(self.stepped_exit_levels.keys())
         profit_targets_pct = [pt * 100 for pt in profit_targets]  # Convert to percentages
-
+        
         # Estimate stop loss percentage (tightened to 1.2% — Option B Apr 2026)
         stop_loss_pct = 1.2
-
+        
         # Use the highest profit target as primary target
         primary_target_pct = profit_targets_pct[-1] if profit_targets_pct else 6.0
-
+        
         try:
             logger.info("🛡️ Validating strategy profitability configuration...")
             logger.info(f"   Exchange: {broker_name.upper()}")
             logger.info(f"   Profit targets: {profit_targets_pct}")
             logger.info(f"   Estimated stop loss: {stop_loss_pct}%")
-
+            
             # Validate configuration
             assert_strategy_is_profitable(
                 profit_targets=profit_targets_pct,
@@ -1131,11 +1131,11 @@ class NIJAApexStrategyV71:
                 primary_target_pct=primary_target_pct,
                 exchange=broker_name
             )
-
+            
             logger.info("✅ PROFITABILITY VALIDATION PASSED")
             logger.info("   Strategy meets profitability criteria")
             logger.info("   (based on assumed win-rate conditions)")
-
+            
         except ProfitabilityAssertionError as e:
             logger.error("❌ PROFITABILITY VALIDATION FAILED")
             logger.error(f"   {str(e)}")
@@ -1353,11 +1353,11 @@ class NIJAApexStrategyV71:
     def _check_kraken_confidence(self, broker_name: str, validation: Dict) -> Optional[Dict]:
         """
         Check Kraken-specific confidence threshold.
-
+        
         Args:
             broker_name: Name of the broker
             validation: Validation result from _validate_trade_quality
-
+            
         Returns:
             None if check passes, or dict with 'action' and 'reason' if check fails
         """
@@ -1390,7 +1390,7 @@ class NIJAApexStrategyV71:
                                       eligibility: Dict, trend: str, reason: str) -> None:
         """
         Log comprehensive first trade sanity check details.
-
+        
         Args:
             symbol: Trading symbol
             direction: Trade direction ('LONG' or 'SHORT')
@@ -1432,17 +1432,17 @@ class NIJAApexStrategyV71:
             logger.info("=" * 80)
             self.first_trade_attempted = True
 
-    def verify_trade_eligibility(self, symbol: str, df: pd.DataFrame, indicators: Dict,
-                                 side: str, position_size: float, bid_price: float = None,
+    def verify_trade_eligibility(self, symbol: str, df: pd.DataFrame, indicators: Dict, 
+                                 side: str, position_size: float, bid_price: float = None, 
                                  ask_price: float = None) -> Dict:
         """
         Comprehensive trade eligibility verification combining RSI, volatility, and spread checks.
-
+        
         This is a unified pre-trade validation that ensures all critical conditions are met:
         - RSI is in acceptable range for the trade direction
         - Volatility (ATR) is sufficient for profitable trading
         - Spread is acceptable (if bid/ask prices provided)
-
+        
         Args:
             symbol: Trading pair symbol
             df: Price DataFrame
@@ -1451,7 +1451,7 @@ class NIJAApexStrategyV71:
             position_size: Position size in USD
             bid_price: Current bid price (optional)
             ask_price: Current ask price (optional)
-
+            
         Returns:
             Dictionary with:
                 - 'eligible': bool - whether trade meets all requirements
@@ -1462,12 +1462,12 @@ class NIJAApexStrategyV71:
         failures = []
         advisory_flags = []
         reduced_size_advisory = False
-
+        
         # Get current values
         current_price = df['close'].iloc[-1]
         rsi = scalar(indicators.get('rsi', pd.Series([50])).iloc[-1])
         atr = scalar(indicators.get('atr', pd.Series([0])).iloc[-1])
-
+        
         # Configurable thresholds (can be overridden via config in future)
         # AGGRESSIVE MODE: widened from 30/70 → 25/75 to allow entries in a broader RSI band
         general_rsi_min = 25
@@ -1475,7 +1475,7 @@ class NIJAApexStrategyV71:
         general_min_atr_pct = ELIGIBILITY_MIN_ATR_PCT
         general_max_spread_pct = ELIGIBILITY_MAX_SPREAD_PCT
         spread_soft_buffer_pct = max(0.0, ELIGIBILITY_SPREAD_SOFT_BUFFER_PCT)
-
+        
         # 1. RSI Range Check
         # NOTE: We use the same RSI range for both long and short to avoid extreme conditions
         # This prevents trading when RSI is in extreme overbought (>75) or oversold (<25) zones
@@ -1494,7 +1494,7 @@ class NIJAApexStrategyV71:
             checks['rsi'] = {'value': rsi, 'range': f'{rsi_min}-{rsi_max}', 'valid': rsi_valid}
             if not rsi_valid:
                 failures.append(f'RSI {rsi:.1f} outside safe range {rsi_min}-{rsi_max} (avoiding extremes)')
-
+        
         # 2. Volatility (ATR) Check
         # Ensure sufficient volatility for profitable trading.
         # Borderline volatility (0.25%–0.5%) is allowed with a reduced position size
@@ -1532,7 +1532,7 @@ class NIJAApexStrategyV71:
                 f'Low-volatility advisory: ATR {atr_pct:.2f}% < {borderline_min_atr_pct:.2f}% (reduced size)'
             )
             reduced_size_advisory = True
-
+        
         # 3. Spread Check (if bid/ask prices provided)
         if bid_price is not None and ask_price is not None and bid_price > 0 and ask_price > 0:
             mid_price = (bid_price + ask_price) / 2
@@ -1543,8 +1543,8 @@ class NIJAApexStrategyV71:
             spread_valid = spread_pct <= max_spread_pct
             spread_borderline = (not spread_valid) and (spread_pct <= spread_soft_limit)
             checks['spread'] = {
-                'spread_pct': spread_pct,
-                'max_allowed': max_spread_pct,
+                'spread_pct': spread_pct, 
+                'max_allowed': max_spread_pct, 
                 'soft_limit': spread_soft_limit,
                 'valid': spread_valid or spread_borderline,
                 'borderline': spread_borderline,
@@ -1557,7 +1557,7 @@ class NIJAApexStrategyV71:
                 )
         else:
             checks['spread'] = {'valid': True, 'note': 'Bid/ask prices not provided, skipping spread check'}
-
+        
         # 4. Broker-specific checks (Kraken safety)
         broker_name = self._get_broker_name()
         if broker_name == 'kraken':
@@ -1566,13 +1566,13 @@ class NIJAApexStrategyV71:
             kraken_max_rsi = self.kraken_max_rsi
             kraken_rsi_valid = kraken_min_rsi <= rsi <= kraken_max_rsi
             checks['kraken_rsi_safety'] = {
-                'value': rsi,
-                'safe_range': f'{kraken_min_rsi}-{kraken_max_rsi}',
+                'value': rsi, 
+                'safe_range': f'{kraken_min_rsi}-{kraken_max_rsi}', 
                 'valid': kraken_rsi_valid
             }
             if not kraken_rsi_valid:
                 failures.append(f'Kraken safety: RSI {rsi:.1f} outside safe range {kraken_min_rsi}-{kraken_max_rsi}')
-
+            
             # Apply stricter ATR requirement for Kraken
             kraken_min_atr = self.kraken_min_atr_pct
             kraken_atr_valid = atr_pct >= kraken_min_atr
@@ -1586,7 +1586,7 @@ class NIJAApexStrategyV71:
                     f'Kraken ATR advisory: ATR {atr_pct:.2f}% below {kraken_min_atr}% minimum'
                 )
                 reduced_size_advisory = True
-
+        
         # Determine eligibility
         eligible = len(failures) == 0
         # Collect borderline_volatility flag from the volatility check
@@ -4390,12 +4390,12 @@ class NIJAApexStrategyV71:
                             'reason': eligibility['reason'],
                             'filter_stage': 'trade_eligibility',
                         }
-
+                    
                     # Apply Kraken-specific confidence threshold if on Kraken
                     kraken_check = self._check_kraken_confidence(broker_name, validation)
                     if kraken_check:
                         return kraken_check
-
+                    
                     # 🔔 FIRST TRADE SANITY CHECK (Jan 30, 2026)
                     # Log comprehensive details before attempting first trade
                     self._log_first_trade_sanity_check(
@@ -5552,12 +5552,12 @@ class NIJAApexStrategyV71:
                             'reason': eligibility['reason'],
                             'filter_stage': 'trade_eligibility',
                         }
-
+                    
                     # Apply Kraken-specific confidence threshold if on Kraken
                     kraken_check = self._check_kraken_confidence(broker_name, validation)
                     if kraken_check:
                         return kraken_check
-
+                    
                     # 🔔 FIRST TRADE SANITY CHECK (Jan 30, 2026)
                     # Log comprehensive details before attempting first trade
                     self._log_first_trade_sanity_check(

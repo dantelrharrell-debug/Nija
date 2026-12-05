@@ -69,68 +69,68 @@ def print_section(text: str):
 def check_environment_variables() -> Dict[str, bool]:
     """
     Check if required environment variables are set.
-
+    
     Returns:
         Dict with variable names and whether they exist
     """
     print_section("STEP 1: Environment Variable Check")
-
+    
     required_vars = {
         'KRAKEN_PLATFORM_API_KEY': os.getenv('KRAKEN_PLATFORM_API_KEY'),
         'KRAKEN_PLATFORM_API_SECRET': os.getenv('KRAKEN_PLATFORM_API_SECRET'),
     }
-
+    
     results = {}
     for var_name, var_value in required_vars.items():
         exists = var_value is not None and len(var_value) > 0
         results[var_name] = exists
-
+        
         status = f"{Colors.GREEN}✅ SET{Colors.RESET}" if exists else f"{Colors.RED}❌ NOT SET{Colors.RESET}"
         value_preview = "***hidden***" if exists else "None"
         print(f"  {var_name}: {status} ({value_preview})")
-
+    
     all_set = all(results.values())
-
+    
     if all_set:
         print(f"\n{Colors.GREEN}✅ All required environment variables are set{Colors.RESET}")
     else:
         print(f"\n{Colors.RED}❌ Missing required environment variables{Colors.RESET}")
         print(f"{Colors.YELLOW}   Configure these in .env file or environment{Colors.RESET}")
-
+    
     return results
 
 
 def connect_to_kraken() -> Optional[object]:
     """
     Attempt to connect to Kraken broker.
-
+    
     Returns:
         Broker instance if successful, None if failed
     """
     print_section("STEP 2: Kraken Broker Connection")
-
+    
     try:
         # Import broker manager
         from broker_manager import KrakenBroker
-
+        
         print("Attempting to initialize Kraken broker...")
-
+        
         # Get API credentials from environment
         api_key = os.getenv('KRAKEN_PLATFORM_API_KEY')
         api_secret = os.getenv('KRAKEN_PLATFORM_API_SECRET')
-
+        
         if not api_key or not api_secret:
             print(f"{Colors.RED}❌ Cannot initialize: API credentials not found{Colors.RESET}")
             return None
-
+        
         # Initialize broker
         broker = KrakenBroker()
-
+        
         print(f"{Colors.YELLOW}⏳ Connecting to Kraken API...{Colors.RESET}")
-
+        
         # Attempt connection
         connection_success = broker.connect()
-
+        
         if connection_success:
             print(f"{Colors.GREEN}✅ Successfully connected to Kraken API{Colors.RESET}")
             print(f"   Account: platform")
@@ -140,7 +140,7 @@ def connect_to_kraken() -> Optional[object]:
             print(f"{Colors.RED}❌ Failed to connect to Kraken API{Colors.RESET}")
             print(f"   Reason: connect() returned False")
             return None
-
+            
     except ImportError as e:
         print(f"{Colors.RED}❌ Cannot import broker_manager: {e}{Colors.RESET}")
         print(f"{Colors.YELLOW}   Ensure bot/broker_manager.py exists{Colors.RESET}")
@@ -154,40 +154,40 @@ def connect_to_kraken() -> Optional[object]:
 def fetch_live_balance(broker) -> Optional[float]:
     """
     Fetch live balance from Kraken.
-
+    
     Args:
         broker: Connected broker instance
-
+        
     Returns:
         Balance in USD, or None if failed
     """
     print_section("STEP 3: Live Balance Fetch")
-
+    
     try:
         print("Fetching account balance from Kraken API...")
-
+        
         # Get balance
         balance = broker.get_account_balance(verbose=True)
-
+        
         if balance is None:
             print(f"{Colors.RED}❌ Failed to fetch balance{Colors.RESET}")
             return None
-
+        
         if balance < 0:
             print(f"{Colors.RED}❌ Invalid balance returned: {balance}{Colors.RESET}")
             return None
-
+        
         print(f"\n{Colors.GREEN}✅ Successfully fetched live balance{Colors.RESET}")
         print(f"   Balance: ${balance:,.2f} USD")
-
+        
         # Additional balance validation
         if balance > 0:
             print(f"   {Colors.GREEN}Status: FUNDED ACCOUNT{Colors.RESET}")
         else:
             print(f"   {Colors.YELLOW}Status: ZERO BALANCE (account exists but unfunded){Colors.RESET}")
-
+        
         return balance
-
+        
     except Exception as e:
         print(f"{Colors.RED}❌ Error fetching balance: {e}{Colors.RESET}")
         traceback.print_exc()
@@ -197,17 +197,17 @@ def fetch_live_balance(broker) -> Optional[float]:
 def test_api_capabilities(broker) -> Dict[str, bool]:
     """
     Test what API capabilities are available.
-
+    
     Args:
         broker: Connected broker instance
-
+        
     Returns:
         Dict of capability tests and results
     """
     print_section("STEP 4: API Capability Tests")
-
+    
     capabilities = {}
-
+    
     # Test 1: Can read balance
     try:
         balance = broker.get_account_balance(verbose=False)
@@ -216,7 +216,7 @@ def test_api_capabilities(broker) -> Dict[str, bool]:
     except Exception as e:
         capabilities['read_balance'] = False
         print(f"  Read Balance: {Colors.RED}❌ FAIL{Colors.RESET} - {e}")
-
+    
     # Test 2: Can read market data
     try:
         # Try to get price for BTC-USD
@@ -229,7 +229,7 @@ def test_api_capabilities(broker) -> Dict[str, bool]:
     except Exception as e:
         capabilities['read_market_data'] = False
         print(f"  Read Market Data: {Colors.RED}❌ FAIL{Colors.RESET} - {e}")
-
+    
     # Test 3: Can list assets (requires correct permissions)
     try:
         # This should work if API key has proper permissions
@@ -242,7 +242,7 @@ def test_api_capabilities(broker) -> Dict[str, bool]:
     except Exception as e:
         capabilities['list_assets'] = False
         print(f"  List Assets: {Colors.RED}❌ FAIL{Colors.RESET} - {e}")
-
+    
     return capabilities
 
 
@@ -254,50 +254,50 @@ def generate_verdict(
 ) -> str:
     """
     Generate final verdict: CONFIG-HARDENED or EXECUTION-HARDENED.
-
+    
     Args:
         env_vars: Environment variable check results
         broker: Broker instance (or None)
         balance: Account balance (or None)
         capabilities: API capability test results
-
+        
     Returns:
         Verdict string
     """
     print_section("FINAL VERDICT: Hardening Level Assessment")
-
+    
     # Score the system
     print("\nScoring Components:")
     print("-" * 80)
-
+    
     # Component 1: Environment Variables
     env_score = sum(env_vars.values()) / len(env_vars) if env_vars else 0.0
     env_status = "✅" if env_score >= 1.0 else "⚠️" if env_score > 0 else "❌"
     print(f"{env_status} Environment Variables: {env_score*100:.0f}% configured")
-
+    
     # Component 2: API Connection
     connection_score = 1.0 if broker is not None else 0.0
     connection_status = "✅" if connection_score > 0 else "❌"
     print(f"{connection_status} API Connection: {'Established' if connection_score > 0 else 'Failed'}")
-
+    
     # Component 3: Balance Access
     balance_score = 1.0 if balance is not None else 0.0
     balance_status = "✅" if balance_score > 0 else "❌"
     balance_str = f"${balance:,.2f}" if balance is not None else "N/A"
     print(f"{balance_status} Balance Access: {balance_str}")
-
+    
     # Component 4: API Capabilities
     cap_score = sum(capabilities.values()) / len(capabilities) if capabilities else 0.0
     cap_status = "✅" if cap_score >= 0.5 else "⚠️" if cap_score > 0 else "❌"
     print(f"{cap_status} API Capabilities: {cap_score*100:.0f}% functional")
-
+    
     # Calculate overall score
     overall_score = (env_score + connection_score + balance_score + cap_score) / 4.0
-
+    
     print("\n" + "=" * 80)
     print(f"Overall System Score: {overall_score*100:.1f}%")
     print("=" * 80)
-
+    
     # Determine verdict
     if overall_score >= 0.75:
         # All major components working
@@ -311,7 +311,7 @@ EXECUTION-HARDENED means:
   • Balance data accessible from live account
   • API capabilities verified and functional
   • System is PRODUCTION-READY for real trading
-
+  
 This is NOT a paper tiger. This is the real deal.
 NIJA can execute trades with real money on Kraken right now.
 """
@@ -326,7 +326,7 @@ PARTIALLY HARDENED means:
   • System has real credentials but incomplete functionality
   • May be able to trade but with limitations
   • Needs debugging/fixes before full production use
-
+  
 This is between config and execution hardening.
 Some real capability exists but not fully operational.
 """
@@ -341,17 +341,17 @@ CONFIG-HARDENED means:
   • BUT cannot execute real trades
   • Either missing API credentials, wrong permissions, or connection failures
   • This is a "paper tiger" - looks good but doesn't work
-
+  
 Need to fix:
   1. Verify API key and secret are correct
   2. Check API key permissions on Kraken
   3. Test network connectivity to Kraken
   4. Ensure account is funded
 """
-
+    
     print(f"\n{color}{Colors.BOLD}{icon}  VERDICT: {verdict}  {icon}{Colors.RESET}")
     print(f"{color}{explanation}{Colors.RESET}")
-
+    
     return verdict
 
 
@@ -361,27 +361,27 @@ def main():
     print(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}")
     print(f"Purpose: Determine if NIJA is CONFIG-HARDENED or EXECUTION-HARDENED")
     print(f"Target: Kraken Exchange (Production API)")
-
+    
     try:
         # Step 1: Check environment variables
         env_vars = check_environment_variables()
-
+        
         # Step 2: Connect to Kraken
         broker = connect_to_kraken()
-
+        
         # Step 3: Fetch live balance
         balance = None
         if broker:
             balance = fetch_live_balance(broker)
-
+        
         # Step 4: Test API capabilities
         capabilities = {}
         if broker:
             capabilities = test_api_capabilities(broker)
-
+        
         # Step 5: Generate verdict
         verdict = generate_verdict(env_vars, broker, balance, capabilities)
-
+        
         # Print raw output section
         print_section("RAW OUTPUT SUMMARY")
         print("This is the raw data that determines the verdict:")
@@ -392,7 +392,7 @@ def main():
         print(f"API Capabilities: {capabilities}")
         print(f"Final Verdict: {verdict}")
         print("-" * 80)
-
+        
         # Exit code based on verdict
         if verdict == "EXECUTION-HARDENED":
             print(f"\n{Colors.GREEN}✅ NIJA is EXECUTION-HARDENED and ready for production trading{Colors.RESET}")
@@ -403,7 +403,7 @@ def main():
         else:
             print(f"\n{Colors.RED}❌ NIJA is CONFIG-HARDENED only - cannot execute trades{Colors.RESET}")
             return 2
-
+            
     except KeyboardInterrupt:
         print(f"\n{Colors.YELLOW}Audit interrupted by user{Colors.RESET}")
         return 130

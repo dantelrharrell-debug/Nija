@@ -101,10 +101,10 @@ TIER_LIMITS = {
 def get_user_subscription_tier(user_id: str) -> SubscriptionTier:
     """
     Get user's current subscription tier.
-
+    
     Args:
         user_id: User identifier
-
+        
     Returns:
         SubscriptionTier: User's subscription tier
     """
@@ -128,7 +128,7 @@ def _get_request_user_id() -> Optional[str]:
 def require_subscription_tier(required_tier: SubscriptionTier):
     """
     Decorator to enforce minimum subscription tier for endpoint access.
-
+    
     Args:
         required_tier: Minimum required subscription tier
     """
@@ -137,13 +137,13 @@ def require_subscription_tier(required_tier: SubscriptionTier):
         def decorated_function(*args, **kwargs):
             if not hasattr(request, 'user_id'):
                 return jsonify({'error': 'Authentication required'}), 401
-
+            
             user_id = _get_request_user_id()
             if not user_id:
                 return jsonify({'error': 'Authentication required'}), 401
 
             user_tier = get_user_subscription_tier(user_id)
-
+            
             # Define tier hierarchy
             tier_hierarchy = {
                 SubscriptionTier.FREE: 0,
@@ -151,7 +151,7 @@ def require_subscription_tier(required_tier: SubscriptionTier):
                 SubscriptionTier.PRO: 2,
                 SubscriptionTier.ENTERPRISE: 3
             }
-
+            
             if tier_hierarchy.get(user_tier, 0) < tier_hierarchy.get(required_tier, 0):
                 return jsonify({
                     'error': 'Insufficient subscription tier',
@@ -159,13 +159,13 @@ def require_subscription_tier(required_tier: SubscriptionTier):
                     'current_tier': user_tier.value,
                     'message': f'This feature requires {required_tier.value} tier or higher'
                 }), 403
-
+            
             # Add tier info to request context
             setattr(request, 'subscription_tier', user_tier)
             setattr(request, 'tier_limits', TIER_LIMITS[user_tier])
-
+            
             return f(*args, **kwargs)
-
+        
         return decorated_function
     return decorator
 
@@ -173,7 +173,7 @@ def require_subscription_tier(required_tier: SubscriptionTier):
 def require_feature(feature_name: str):
     """
     Decorator to enforce feature access based on subscription tier.
-
+    
     Args:
         feature_name: Name of the feature to check
     """
@@ -182,14 +182,14 @@ def require_feature(feature_name: str):
         def decorated_function(*args, **kwargs):
             if not hasattr(request, 'user_id'):
                 return jsonify({'error': 'Authentication required'}), 401
-
+            
             user_id = _get_request_user_id()
             if not user_id:
                 return jsonify({'error': 'Authentication required'}), 401
 
             user_tier = get_user_subscription_tier(user_id)
             tier_features = TIER_LIMITS[user_tier]['features']
-
+            
             if feature_name not in tier_features:
                 return jsonify({
                     'error': 'Feature not available',
@@ -197,12 +197,12 @@ def require_feature(feature_name: str):
                     'current_tier': user_tier.value,
                     'message': f'This feature is not included in your {user_tier.value} subscription'
                 }), 403
-
+            
             setattr(request, 'subscription_tier', user_tier)
             setattr(request, 'tier_limits', TIER_LIMITS[user_tier])
-
+            
             return f(*args, **kwargs)
-
+        
         return decorated_function
     return decorator
 
@@ -216,9 +216,9 @@ def require_feature(feature_name: str):
 def start_trading():
     """
     Start automated trading for the user.
-
+    
     Requires: live_trading feature (Basic tier or higher)
-
+    
     Request body (optional):
         {
             "broker": "coinbase",  // Optional: specific broker to start
@@ -229,10 +229,10 @@ def start_trading():
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
     data = request.get_json() or {}
-
+    
     try:
         kill_switch = get_kill_switch()
-
+        
         # Check if trading is globally disabled
         is_trading_enabled = getattr(kill_switch, 'is_active', None)
         if callable(is_trading_enabled) and is_trading_enabled():
@@ -240,14 +240,14 @@ def start_trading():
                 'error': 'Trading is currently disabled globally',
                 'message': 'Trading has been disabled by system administrator'
             }), 503
-
+        
         # Enable trading for this user
         # TODO: Integrate with user-specific trading state
         broker = data.get('broker')
         risk_profile = data.get('risk_profile')
-
+        
         logger.info(f"Starting trading for user {user_id}, broker={broker}, risk_profile={risk_profile}")
-
+        
         return jsonify({
             'success': True,
             'message': 'Trading started successfully',
@@ -256,7 +256,7 @@ def start_trading():
             'risk_profile': risk_profile,
             'timestamp': datetime.utcnow().isoformat()
         })
-
+    
     except Exception as e:
         logger.error(f"Error starting trading for user {user_id}: {e}")
         return jsonify({'error': 'Failed to start trading', 'details': str(e)}), 500
@@ -267,9 +267,9 @@ def start_trading():
 def stop_trading():
     """
     Stop automated trading for the user.
-
+    
     Requires: live_trading feature (Basic tier or higher)
-
+    
     Request body (optional):
         {
             "broker": "coinbase",  // Optional: specific broker to stop
@@ -280,15 +280,15 @@ def stop_trading():
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
     data = request.get_json() or {}
-
+    
     try:
         broker = data.get('broker')
         close_positions = data.get('close_positions', False)
-
+        
         logger.info(f"Stopping trading for user {user_id}, broker={broker}, close_positions={close_positions}")
-
+        
         # TODO: Integrate with user-specific trading state
-
+        
         return jsonify({
             'success': True,
             'message': 'Trading stopped successfully',
@@ -297,7 +297,7 @@ def stop_trading():
             'positions_closed': close_positions,
             'timestamp': datetime.utcnow().isoformat()
         })
-
+    
     except Exception as e:
         logger.error(f"Error stopping trading for user {user_id}: {e}")
         return jsonify({'error': 'Failed to stop trading', 'details': str(e)}), 500
@@ -314,7 +314,7 @@ def get_trading_status():
     user_id = _get_request_user_id()
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
-
+    
     supplied = request.args.get('user_id')
     if supplied is not None and supplied != user_id:
         return jsonify({'error': "Cannot access another user's trading status"}), 403
@@ -335,11 +335,11 @@ def get_trading_status():
 def get_positions():
     """
     Get all active positions for the user.
-
+    
     Query params:
         broker: Optional broker filter
         limit: Max number of positions to return (default: 50)
-
+    
     Returns:
         {
             "positions": [...],
@@ -352,10 +352,10 @@ def get_positions():
         return jsonify({'error': 'Authentication required'}), 401
     broker = request.args.get('broker')
     limit = int(request.args.get('limit', 50))
-
+    
     try:
         # TODO: Fetch actual positions from database
-
+        
         return jsonify({
             'success': True,
             'positions': [],
@@ -364,7 +364,7 @@ def get_positions():
             'broker_filter': broker,
             'timestamp': datetime.utcnow().isoformat()
         })
-
+    
     except Exception as e:
         logger.error(f"Error fetching positions for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch positions', 'details': str(e)}), 500
@@ -375,26 +375,26 @@ def get_positions():
 def get_position_detail(position_id: str):
     """
     Get detailed information about a specific position.
-
+    
     Args:
         position_id: Position identifier
-
+    
     Returns:
         Detailed position information including P&L, entry/exit prices, etc.
     """
     user_id = _get_request_user_id()
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
-
+    
     try:
         # TODO: Fetch position details from database
-
+        
         return jsonify({
             'success': True,
             'position_id': position_id,
             'message': 'Position details endpoint - implementation pending'
         })
-
+    
     except Exception as e:
         logger.error(f"Error fetching position {position_id} for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch position details', 'details': str(e)}), 500
@@ -408,7 +408,7 @@ def get_position_detail(position_id: str):
 def get_subscription_info():
     """
     Get user's current subscription information.
-
+    
     Returns:
         {
             "tier": "pro",
@@ -422,14 +422,14 @@ def get_subscription_info():
     user_id = _get_request_user_id()
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
-
+    
     try:
         user_tier = get_user_subscription_tier(user_id)
         tier_limits = TIER_LIMITS[user_tier]
-
+        
         monetization_engine = MonetizationEngine()
         subscription = monetization_engine.get_subscription(user_id)
-
+        
         response = {
             'success': True,
             'tier': user_tier.value,
@@ -444,14 +444,14 @@ def get_subscription_info():
             },
             'education_access': tier_limits['education_access']
         }
-
+        
         if subscription:
             response['trial_end'] = subscription.trial_end.isoformat() if subscription.trial_end else None
             response['renewal_date'] = subscription.current_period_end.isoformat()
             response['days_until_renewal'] = subscription.days_until_renewal()
-
+        
         return jsonify(response)
-
+    
     except Exception as e:
         logger.error(f"Error fetching subscription info for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch subscription info', 'details': str(e)}), 500
@@ -461,7 +461,7 @@ def get_subscription_info():
 def get_available_tiers():
     """
     Get information about all available subscription tiers.
-
+    
     Returns:
         {
             "tiers": [
@@ -479,12 +479,12 @@ def get_available_tiers():
     """
     try:
         monetization_engine = MonetizationEngine()
-
+        
         tiers = []
         for tier in [SubscriptionTier.BASIC, SubscriptionTier.PRO, SubscriptionTier.ENTERPRISE]:
             tier_data = TIER_LIMITS[tier]
             pricing = monetization_engine.get_tier_pricing(tier)
-
+            
             tiers.append({
                 'tier': tier.value,
                 'name': tier.value.capitalize(),
@@ -499,12 +499,12 @@ def get_available_tiers():
                 },
                 'education_access': tier_data['education_access']
             })
-
+        
         return jsonify({
             'success': True,
             'tiers': tiers
         })
-
+    
     except Exception as e:
         logger.error(f"Error fetching tier information: {e}")
         return jsonify({'error': 'Failed to fetch tier information', 'details': str(e)}), 500
@@ -514,7 +514,7 @@ def get_available_tiers():
 def upgrade_subscription():
     """
     Upgrade user's subscription tier.
-
+    
     Request body:
         {
             "tier": "pro",
@@ -526,17 +526,17 @@ def upgrade_subscription():
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
     data = request.get_json()
-
+    
     if not data or 'tier' not in data:
         return jsonify({'error': 'tier is required'}), 400
-
+    
     try:
         tier = SubscriptionTier(data['tier'])
         interval = BillingInterval(data.get('interval', 'monthly'))
         payment_method_id = data.get('payment_method_id')
-
+        
         monetization_engine = MonetizationEngine()
-
+        
         # Create or update subscription
         success, error_message, subscription = monetization_engine.create_subscription(
             user_id=user_id,
@@ -547,15 +547,15 @@ def upgrade_subscription():
 
         if not success or subscription is None:
             return jsonify({'error': 'Failed to upgrade subscription', 'details': error_message or 'Unknown error'}), 500
-
+        
         logger.info(f"Upgraded subscription for user {user_id} to {tier.value}")
-
+        
         return jsonify({
             'success': True,
             'message': f'Successfully upgraded to {tier.value} tier',
             'subscription': subscription.to_dict()
         })
-
+    
     except ValueError as e:
         return jsonify({'error': 'Invalid tier or interval', 'details': str(e)}), 400
     except Exception as e:
@@ -572,13 +572,13 @@ def upgrade_subscription():
 def get_education_lessons():
     """
     Get list of available education lessons.
-
+    
     Requires: Pro tier or higher
-
+    
     Query params:
         category: Optional category filter (trading_basics, strategies, risk_management)
         completed: Filter by completion status (true/false)
-
+    
     Returns:
         {
             "lessons": [
@@ -598,10 +598,10 @@ def get_education_lessons():
         return jsonify({'error': 'Authentication required'}), 401
     category = request.args.get('category')
     completed = request.args.get('completed')
-
+    
     try:
         # TODO: Fetch lessons from education system
-
+        
         return jsonify({
             'success': True,
             'lessons': [],
@@ -609,7 +609,7 @@ def get_education_lessons():
             'completed_filter': completed,
             'message': 'Education lessons endpoint - implementation pending'
         })
-
+    
     except Exception as e:
         logger.error(f"Error fetching education lessons for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch lessons', 'details': str(e)}), 500
@@ -620,28 +620,28 @@ def get_education_lessons():
 def get_lesson_content(lesson_id: str):
     """
     Get detailed content for a specific lesson.
-
+    
     Requires: Pro tier or higher
-
+    
     Args:
         lesson_id: Lesson identifier
-
+    
     Returns:
         Detailed lesson content including text, videos, quizzes, etc.
     """
     user_id = _get_request_user_id()
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
-
+    
     try:
         # TODO: Fetch lesson content from education system
-
+        
         return jsonify({
             'success': True,
             'lesson_id': lesson_id,
             'message': 'Lesson content endpoint - implementation pending'
         })
-
+    
     except Exception as e:
         logger.error(f"Error fetching lesson {lesson_id} for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch lesson content', 'details': str(e)}), 500
@@ -652,9 +652,9 @@ def get_lesson_content(lesson_id: str):
 def get_education_progress():
     """
     Get user's education progress and achievements.
-
+    
     Requires: Pro tier or higher
-
+    
     Returns:
         {
             "completed_lessons": 5,
@@ -666,10 +666,10 @@ def get_education_progress():
     user_id = _get_request_user_id()
     if not user_id:
         return jsonify({'error': 'Authentication required'}), 401
-
+    
     try:
         # TODO: Fetch user progress from education system
-
+        
         return jsonify({
             'success': True,
             'completed_lessons': 0,
@@ -678,7 +678,7 @@ def get_education_progress():
             'achievements': [],
             'message': 'Education progress endpoint - implementation pending'
         })
-
+    
     except Exception as e:
         logger.error(f"Error fetching education progress for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch progress', 'details': str(e)}), 500
@@ -693,13 +693,13 @@ def get_education_progress():
 def get_performance_analytics():
     """
     Get trading performance analytics.
-
+    
     Requires: basic_analytics feature
-
+    
     Query params:
         period: Time period (today, week, month, year, all)
         broker: Optional broker filter
-
+    
     Returns:
         {
             "total_trades": 150,
@@ -714,10 +714,10 @@ def get_performance_analytics():
         return jsonify({'error': 'Authentication required'}), 401
     period = request.args.get('period', 'month')
     broker = request.args.get('broker')
-
+    
     try:
         # TODO: Fetch analytics from database
-
+        
         return jsonify({
             'success': True,
             'period': period,
@@ -727,7 +727,7 @@ def get_performance_analytics():
             'profit_usd': 0.0,
             'message': 'Performance analytics endpoint - implementation pending'
         })
-
+    
     except Exception as e:
         logger.error(f"Error fetching analytics for user {user_id}: {e}")
         return jsonify({'error': 'Failed to fetch analytics', 'details': str(e)}), 500
@@ -740,35 +740,35 @@ def get_performance_analytics():
 def setup_websocket_handlers(socketio: SocketIO):
     """
     Set up WebSocket event handlers for real-time updates.
-
+    
     Args:
         socketio: SocketIO instance
     """
-
+    
     @socketio.on('connect')
     def handle_connect():
         """Handle client connection."""
         logger.info(f"Client connected: {getattr(request, 'sid', 'unknown')}")
         emit('connected', {'message': 'Connected to NIJA trading server'})
-
+    
     @socketio.on('disconnect')
     def handle_disconnect():
         """Handle client disconnection."""
         logger.info(f"Client disconnected: {getattr(request, 'sid', 'unknown')}")
-
+    
     @socketio.on('subscribe_positions')
     def handle_subscribe_positions(data):
         """
         Subscribe to real-time position updates.
-
+        
         Requires: WebSocket access (Basic tier or higher)
         """
         user_id = data.get('user_id')
-
+        
         if not user_id:
             emit('error', {'message': 'user_id is required'})
             return
-
+        
         # Verify subscription tier allows WebSocket access
         user_tier = get_user_subscription_tier(user_id)
         if not TIER_LIMITS[user_tier]['websocket_access']:
@@ -777,25 +777,25 @@ def setup_websocket_handlers(socketio: SocketIO):
                 'current_tier': user_tier.value
             })
             return
-
+        
         room = f'positions_{user_id}'
         join_room(room)
         logger.info(f"User {user_id} subscribed to position updates")
         emit('subscribed', {'room': room, 'type': 'positions'})
-
+    
     @socketio.on('subscribe_trades')
     def handle_subscribe_trades(data):
         """
         Subscribe to real-time trade execution updates.
-
+        
         Requires: WebSocket access (Basic tier or higher)
         """
         user_id = data.get('user_id')
-
+        
         if not user_id:
             emit('error', {'message': 'user_id is required'})
             return
-
+        
         # Verify subscription tier
         user_tier = get_user_subscription_tier(user_id)
         if not TIER_LIMITS[user_tier]['websocket_access']:
@@ -804,12 +804,12 @@ def setup_websocket_handlers(socketio: SocketIO):
                 'current_tier': user_tier.value
             })
             return
-
+        
         room = f'trades_{user_id}'
         join_room(room)
         logger.info(f"User {user_id} subscribed to trade updates")
         emit('subscribed', {'room': room, 'type': 'trades'})
-
+    
     @socketio.on('unsubscribe')
     def handle_unsubscribe(data):
         """Unsubscribe from a room."""
@@ -826,7 +826,7 @@ def setup_websocket_handlers(socketio: SocketIO):
 def broadcast_position_update(user_id: str, position_data: Dict[str, Any], socketio: SocketIO):
     """
     Broadcast position update to subscribed clients.
-
+    
     Args:
         user_id: User identifier
         position_data: Position information to broadcast
@@ -840,7 +840,7 @@ def broadcast_position_update(user_id: str, position_data: Dict[str, Any], socke
 def broadcast_trade_execution(user_id: str, trade_data: Dict[str, Any], socketio: SocketIO):
     """
     Broadcast trade execution to subscribed clients.
-
+    
     Args:
         user_id: User identifier
         trade_data: Trade information to broadcast
@@ -858,17 +858,17 @@ def broadcast_trade_execution(user_id: str, trade_data: Dict[str, Any], socketio
 def register_unified_mobile_api(app: Flask, socketio: Optional[SocketIO] = None):
     """
     Register the unified mobile API blueprint and WebSocket handlers.
-
+    
     Args:
         app: Flask application instance
         socketio: Optional SocketIO instance for WebSocket support
     """
     app.register_blueprint(unified_mobile_api)
-
+    
     if socketio is not None:
         setup_websocket_handlers(socketio)
         logger.info("WebSocket handlers registered")
-
+    
     logger.info("Unified mobile API registered at /api/v1")
 
 

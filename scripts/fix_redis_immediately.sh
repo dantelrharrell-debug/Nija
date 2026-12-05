@@ -45,7 +45,7 @@ LOCK_WAIT=${NIJA_WRITER_LOCK_WAIT_S:-30}
 echo "⏱️  Lock acquire timeout: ${LOCK_WAIT}s (should be ≥20)"
 
 echo ""
-echo -e "${YELLOW}Step 3: Recommended actions${NC}"
+echo -e "${YELLOW}Step 3: Recommended actions${NC}"  
 echo "────────────────────────────────────────────────────────────────────────────"
 
 if [[ "$REDIS_URL_SOURCE" == *"internal"* ]] || [[ "$REDIS_URL_SOURCE" == *"railway.internal"* ]]; then

@@ -102,16 +102,16 @@ COMPLIANCE_DISCLAIMERS = {
 def create_lesson_map() -> List[Lesson]:
     """
     Create the complete lesson map with 40 micro-lessons across all categories.
-
+    
     Returns:
         List of Lesson objects in recommended order
     """
     lessons = []
-
+    
     # ========================================
     # CATEGORY 1: GETTING STARTED (8 lessons)
     # ========================================
-
+    
     lessons.append(Lesson(
         lesson_id="gs_001",
         title="Welcome to NIJA",
@@ -167,7 +167,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="gs_002",
         title="How Automated Trading Works",
@@ -218,7 +218,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="gs_003",
         title="Understanding Cryptocurrency Markets",
@@ -279,7 +279,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="gs_004",
         title="Exchange Connection Setup",
@@ -348,7 +348,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="gs_005",
         title="Your Trading Dashboard",
@@ -421,7 +421,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="gs_006",
         title="Trading Start Checklist",
@@ -493,7 +493,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="gs_007",
         title="How to Get Help",
@@ -561,7 +561,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="gs_008",
         title="Understanding Fees and Costs",
@@ -629,11 +629,11 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     # ========================================
     # CATEGORY 2: TRADING BASICS (10 lessons)
     # ========================================
-
+    
     lessons.append(Lesson(
         lesson_id="tb_001",
         title="What is Technical Analysis?",
@@ -714,7 +714,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="tb_002",
         title="Understanding RSI Indicator",
@@ -793,7 +793,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="tb_003",
         title="Moving Averages Explained",
@@ -869,7 +869,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="tb_004",
         title="Candlestick Patterns Basics",
@@ -947,7 +947,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="tb_005",
         title="Volume Analysis",
@@ -1025,9 +1025,9 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     # Continue with more Trading Basics lessons...
-
+    
     lessons.append(Lesson(
         lesson_id="tb_006",
         title="Trend Lines and Channels",
@@ -1106,7 +1106,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="tb_007",
         title="Support and Resistance Levels",
@@ -1196,7 +1196,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="tb_008",
         title="MACD Indicator",
@@ -1277,7 +1277,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="tb_009",
         title="Fibonacci Retracements",
@@ -1359,7 +1359,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="tb_010",
         title="Chart Timeframes",
@@ -1453,9 +1453,9 @@ def create_lesson_map() -> List[Lesson]:
     # (Then pf_001 through pf_008 for Platform Features)
     # (Then as_001 through as_006 for Advanced Strategies)
     # (Then cp_001 through cp_004 for Compliance)
-
+    
     # For brevity, I'll add a few more representative lessons
-
+    
     lessons.append(Lesson(
         lesson_id="rm_001",
         title="The Golden Rule: Never Risk More Than You Can Lose",
@@ -1502,7 +1502,7 @@ def create_lesson_map() -> List[Lesson]:
         compliance_disclaimer=COMPLIANCE_DISCLAIMERS["trading_risk"],
         is_required=True
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="rm_002",
         title="Position Sizing and Risk Per Trade",
@@ -1550,7 +1550,7 @@ def create_lesson_map() -> List[Lesson]:
         compliance_disclaimer=COMPLIANCE_DISCLAIMERS["educational_only"],
         is_required=True
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="cp_001",
         title="Risk Disclosure and Legal Notice",
@@ -1600,11 +1600,11 @@ def create_lesson_map() -> List[Lesson]:
         compliance_disclaimer=COMPLIANCE_DISCLAIMERS["trading_risk"],
         is_required=True
     ))
-
+    
     # ========================================
     # CATEGORY 3: RISK MANAGEMENT (continued)
     # ========================================
-
+    
     lessons.append(Lesson(
         lesson_id="rm_003",
         title="Stop-Loss Strategies",
@@ -1716,7 +1716,7 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     lessons.append(Lesson(
         lesson_id="rm_004",
         title="Take-Profit Targets and Risk-Reward Ratios",
@@ -1833,11 +1833,11 @@ def create_lesson_map() -> List[Lesson]:
             )
         ]
     ))
-
+    
     # Continue with more lessons across all categories to reach 40 total
     # For this implementation, we have 20 lessons defined above
     # In a full implementation, you would add 20 more lessons to reach 40
-
+    
     return sorted(lessons, key=lambda x: x.order)
 
 
@@ -1865,27 +1865,27 @@ def get_required_lessons() -> List[Lesson]:
 def get_next_available_lesson(completed_lesson_ids: List[str]) -> Optional[Lesson]:
     """
     Get the next available lesson based on completed lessons and prerequisites
-
+    
     Args:
         completed_lesson_ids: List of lesson IDs already completed
-
+        
     Returns:
         Next available lesson or None if all complete
     """
     all_lessons = create_lesson_map()
-
+    
     for lesson in all_lessons:
         # Skip if already completed
         if lesson.lesson_id in completed_lesson_ids:
             continue
-
+        
         # Check if prerequisites are met
         prerequisites_met = all(
-            prereq_id in completed_lesson_ids
+            prereq_id in completed_lesson_ids 
             for prereq_id in lesson.prerequisites
         )
-
+        
         if prerequisites_met:
             return lesson
-
+    
     return None

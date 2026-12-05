@@ -71,7 +71,7 @@ def _is_v285_strong_status(callable_obj: Any) -> bool:
         current = getattr(current, "__wrapped__", None)
     return False
 
-
+ 
 def _platform_denominator_v320(manager: Any) -> set[str] | None:
     """Read enabled platform scope from v281's complete, account-aware registry.
 

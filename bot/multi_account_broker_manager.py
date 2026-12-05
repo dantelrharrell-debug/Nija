@@ -1108,15 +1108,15 @@ class MultiAccountBrokerManager:
     def platform_brokers(self) -> Dict[BrokerType, BaseBroker]:
         """
         Read-only access to platform brokers.
-
+        
         Platform brokers must be registered via add_platform_broker() or
         register_platform_broker_instance() methods. Direct assignment is not allowed.
-
+        
         Returns:
             Read-only mapping proxy of platform brokers (Dict[BrokerType, BaseBroker])
         """
         return MappingProxyType(self._platform_brokers)
-
+    
     def _lock_platform_brokers(self):
         """
         Lock platform brokers to prevent further modifications.
@@ -1805,20 +1805,20 @@ class MultiAccountBrokerManager:
     ) -> bool:
         """
         Register an already-created broker instance for the platform account.
-
+        
         This method is for cases where the broker is created externally with custom configuration.
         Enforces the same invariant: Platform brokers registered once, globally, and marked immutable.
-
+        
         Args:
             broker_type: Type of broker being registered
             broker: Already-created BaseBroker instance
             allow_recovery_registration: Permit the writer-scoped Kraken recovery
                 path to repair a missing broker after startup registration was
                 finalized. Other venues remain immutable.
-
+            
         Returns:
             True if successfully registered, False if already registered (idempotent)
-
+            
         Raises:
             RuntimeError: If platform brokers are locked
         """
@@ -3441,7 +3441,7 @@ class MultiAccountBrokerManager:
     def add_platform_broker(self, broker_type: BrokerType) -> Optional[BaseBroker]:
         """
         Add a broker for the master (Nija system) account.
-
+        
         Enforces invariant: Platform brokers are registered once, globally, and marked immutable.
 
         Args:
@@ -3449,7 +3449,7 @@ class MultiAccountBrokerManager:
 
         Returns:
             BaseBroker instance or None if failed
-
+            
         Raises:
             RuntimeError: If platform brokers are locked or broker already registered
         """
@@ -3463,7 +3463,7 @@ class MultiAccountBrokerManager:
                 error_msg = f"❌ INVARIANT VIOLATION: Cannot add platform broker {broker_type.value} - platform brokers are locked (immutable)"
                 logger.error(error_msg)
                 raise RuntimeError(error_msg)
-
+            
             # Hard-skip: broker already registered — return existing instance (idempotent)
             if broker_type in self._platform_brokers:
                 logger.info(
@@ -3471,7 +3471,7 @@ class MultiAccountBrokerManager:
                     broker_type.value,
                 )
                 return self._platform_brokers[broker_type]
-
+            
             broker = None
 
             if broker_type == BrokerType.COINBASE:
@@ -3522,7 +3522,7 @@ class MultiAccountBrokerManager:
     def add_user_broker(self, user_id: str, broker_type: BrokerType) -> Optional[BaseBroker]:
         """
         Add a broker for a user account with complete isolation.
-
+        
         ISOLATION GUARANTEE: Failures in this operation will NOT affect other accounts.
         Each user account operates independently with its own error handling.
 
@@ -3537,7 +3537,7 @@ class MultiAccountBrokerManager:
             # Register account with isolation manager before operation
             if self.isolation_manager:
                 self.isolation_manager.register_account('user', user_id, broker_type.value)
-
+                
                 # Check if account can execute operations (circuit breaker check)
                 can_execute, reason = self.isolation_manager.can_execute_operation(
                     'user', user_id, broker_type.value
@@ -3546,7 +3546,7 @@ class MultiAccountBrokerManager:
                     logger.warning(f"⚠️  Cannot add broker for {user_id}/{broker_type.value}: {reason}")
                     # Return None but don't count as failure - account is quarantined
                     return None
-
+            
             broker = None
 
             if broker_type == BrokerType.KRAKEN:
@@ -3578,14 +3578,14 @@ class MultiAccountBrokerManager:
                         self.user_brokers[user_id] = {}
 
                     self.user_brokers[user_id][broker_type] = broker
-
+                    
                     # Record success with isolation manager
                     if self.isolation_manager:
                         operation_time_ms = (time.time() - connect_start) * 1000
                         self.isolation_manager.record_success(
                             'user', user_id, broker_type.value, operation_time_ms
                         )
-
+                    
                     # Note: Success/failure messages are logged by the caller (connect_users_from_config)
                     # which has access to user.name for more user-friendly messages
                 else:
@@ -3596,7 +3596,7 @@ class MultiAccountBrokerManager:
                             failure_type = FailureType.AUTHENTICATION_ERROR if FailureType else None
                         else:
                             failure_type = FailureType.NETWORK_ERROR if FailureType else None
-
+                        
                         if failure_type:
                             self.isolation_manager.record_failure(
                                 'user', user_id, broker_type.value,
@@ -3605,11 +3605,11 @@ class MultiAccountBrokerManager:
                             )
                     # Caller will log appropriate message
                     pass
-
+                    
             except Exception as connect_error:
                 # Connection attempt raised an exception - record failure
                 logger.warning(f"⚠️ Exception connecting {broker_type.value} for {user_id}: {connect_error}")
-
+                
                 if self.isolation_manager:
                     # Determine failure type from exception
                     error_str = str(connect_error).lower()
@@ -3621,7 +3621,7 @@ class MultiAccountBrokerManager:
                         failure_type = FailureType.NETWORK_ERROR if FailureType else None
                     else:
                         failure_type = FailureType.UNKNOWN_ERROR if FailureType else None
-
+                    
                     if failure_type:
                         self.isolation_manager.record_failure(
                             'user', user_id, broker_type.value,
@@ -3635,14 +3635,14 @@ class MultiAccountBrokerManager:
             # Top-level exception handler - ensures this account failure doesn't affect others
             logger.warning(f"⚠️ Error adding user broker {broker_type.value} for {user_id}: {e}")
             logger.warning(f"   ISOLATION: This failure is contained to {user_id} only")
-
+            
             if self.isolation_manager and FailureType:
                 self.isolation_manager.record_failure(
                     'user', user_id, broker_type.value,
                     e,
                     FailureType.UNKNOWN_ERROR
                 )
-
+            
             return None
 
     def get_platform_broker(self, broker_type: BrokerType) -> Optional[BaseBroker]:
@@ -4724,7 +4724,7 @@ class MultiAccountBrokerManager:
     def get_user_balance(self, user_id: str, broker_type: Optional[BrokerType] = None) -> float:
         """
         Get user account balance with isolation guarantee.
-
+        
         ISOLATION GUARANTEE: Balance fetch failures for one account will NOT affect other accounts.
 
         Args:
@@ -4756,17 +4756,17 @@ class MultiAccountBrokerManager:
                     balance = self._get_cached_balance('user', user_id, broker_type, broker)
                 else:
                     balance = self._normalize_balance_value(broker.get_account_balance())
-
+                
                 # Record success with isolation manager
                 if self.isolation_manager:
                     self.isolation_manager.record_success('user', user_id, broker_type.value)
-
+                
                 return balance
-
+                
             except Exception as e:
                 logger.error(f"❌ Error fetching balance for {user_id}/{broker_type.value}: {e}")
                 logger.error(f"   ISOLATION: This failure is contained to {user_id} only")
-
+                
                 # Record failure with isolation manager
                 if self.isolation_manager and FailureType:
                     self.isolation_manager.record_failure(
@@ -4774,7 +4774,7 @@ class MultiAccountBrokerManager:
                         e,
                         FailureType.BALANCE_ERROR
                     )
-
+                
                 return 0.0
 
         # Total across all user brokers (isolation applied per broker)
@@ -4787,33 +4787,33 @@ class MultiAccountBrokerManager:
                     can_execute, _ = self.isolation_manager.can_execute_operation(
                         'user', user_id, broker_type.value
                     )
-
+                
                 if can_execute:
                     try:
                         if broker_type == BrokerType.KRAKEN:
                             total += self._get_cached_balance('user', user_id, broker_type, broker)
                         else:
                             total += self._normalize_balance_value(broker.get_account_balance())
-
+                        
                         # Record success
                         if self.isolation_manager:
                             self.isolation_manager.record_success('user', user_id, broker_type.value)
-
+                            
                     except Exception as e:
                         # Log error but continue with other brokers (isolation guarantee)
                         logger.error(f"❌ Error fetching balance for {user_id}/{broker_type.value}: {e}")
                         logger.error(f"   ISOLATION: Continuing with other brokers")
-
+                        
                         if self.isolation_manager and FailureType:
                             self.isolation_manager.record_failure(
                                 'user', user_id, broker_type.value,
                                 e,
                                 FailureType.BALANCE_ERROR
                             )
-
+                        
                         # Continue to next broker - don't let one failure stop others
                         continue
-
+        
         return total
 
     def update_user_portfolio(self, user_id: str, broker_type: BrokerType) -> Optional[any]:
@@ -5038,7 +5038,7 @@ class MultiAccountBrokerManager:
     def get_all_balances(self) -> Dict:
         """
         Get balances for all accounts.
-
+        
         🔥 HARD GATE: Must be called ONLY after initialize() completes.
 
         CRITICAL FIX (Jan 23, 2026): Include ALL configured users and their brokers,
@@ -5050,7 +5050,7 @@ class MultiAccountBrokerManager:
                 'platform': {broker_type: balance, ...},
                 'users': {user_id: {broker_type: balance, ...}, ...}
             }
-
+            
         Raises:
             RuntimeError: If broker manager not initialized
         """
@@ -5059,7 +5059,7 @@ class MultiAccountBrokerManager:
             raise RuntimeError(
                 "BrokerManager not initialized — call initialize() first before fetching balances"
             )
-
+        
         result = {
             'platform': {},
             'users': {}

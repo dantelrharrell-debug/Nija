@@ -37,7 +37,7 @@ KRAKEN_FEE_BUFFER = 0.50    # Add $0.50 to cover ~0.4-0.6% taker fee
 
 # Coinbase minimums — varies by account/mode
 COINBASE_MIN_ORDER_USD = float(
-    os.getenv("COINBASE_MIN_ORDER_USD",
+    os.getenv("COINBASE_MIN_ORDER_USD", 
               os.getenv("COINBASE_MIN_ORDER", "1.0"))
 )
 COINBASE_FEE_BUFFER = 0.02  # 2% conservative fee buffer
@@ -58,20 +58,20 @@ SYMBOL_MIN_BASE_QUANTITY = {
     'BTC-USDC': 0.000001,
     'BTC-EUR': 0.000001,
     'XBT': 0.000001,   # Kraken's ticker
-
+    
     # ETH family
     'ETH': 0.0001,     # Coinbase: 0.0001 ETH = ~$0.30 at $3k
     'ETH-USD': 0.0001,
     'ETH-USDC': 0.0001,
     'ETH-EUR': 0.0001,
-
+    
     # Mid-tier altcoins
     'SOL': 0.01,       # Solana
     'AVAX': 0.01,      # Avalanche
     'LINK': 0.01,      # Chainlink
     'DOT': 0.01,       # Polkadot
     'MATIC': 0.01,     # Polygon
-
+    
     # Lower-precision coins (1.0+ minimum in base units)
     'BNB': 0.001,
     'XRP': 0.1,

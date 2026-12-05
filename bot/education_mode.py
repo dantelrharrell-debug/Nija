@@ -36,10 +36,10 @@ class UserMode(Enum):
 @dataclass
 class EducationProgress:
     """Track user progress in education mode"""
-
+    
     user_id: str
     started_at: datetime = field(default_factory=datetime.utcnow)
-
+    
     # Trading metrics
     total_trades: int = 0
     winning_trades: int = 0
@@ -47,25 +47,25 @@ class EducationProgress:
     total_pnl: float = 0.0
     max_drawdown: float = 0.0
     current_balance: float = 10000.0
-
+    
     # Progress milestones
     completed_first_trade: bool = False
     reached_10_trades: bool = False
     reached_50_trades: bool = False
     achieved_positive_pnl: bool = False
     maintained_risk_control: bool = False
-
+    
     def get_win_rate(self) -> float:
         """Calculate win rate percentage"""
         total = self.winning_trades + self.losing_trades
         if total == 0:
             return 0.0
         return (self.winning_trades / total) * 100.0
-
+    
     def get_profit_percentage(self) -> float:
         """Calculate profit as percentage of initial balance"""
         return (self.total_pnl / 10000.0) * 100.0
-
+    
     def get_progress_percentage(self) -> int:
         """Calculate overall progress percentage"""
         milestones = [
@@ -77,7 +77,7 @@ class EducationProgress:
         ]
         completed = sum(1 for m in milestones if m)
         return int((completed / len(milestones)) * 100)
-
+    
     def is_ready_for_live_trading(self) -> bool:
         """Check if user meets criteria for live trading upgrade"""
         # Minimum requirements for live trading
@@ -87,7 +87,7 @@ class EducationProgress:
             self.total_pnl > 0 and
             self.max_drawdown < 20.0
         )
-
+    
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for API responses"""
         return {
@@ -115,37 +115,37 @@ class EducationProgress:
 
 class EducationModeManager:
     """Manage education mode for users"""
-
+    
     def __init__(self):
         self.user_progress: Dict[str, EducationProgress] = {}
         logger.info("EducationModeManager initialized")
-
+    
     def initialize_user(self, user_id: str) -> EducationProgress:
         """Initialize education mode for a new user"""
         if user_id not in self.user_progress:
             self.user_progress[user_id] = EducationProgress(user_id=user_id)
             logger.info(f"Initialized education mode for user {user_id}")
         return self.user_progress[user_id]
-
+    
     def get_progress(self, user_id: str) -> Optional[EducationProgress]:
         """Get user's education progress"""
         return self.user_progress.get(user_id)
-
+    
     def update_from_paper_account(self, user_id: str) -> EducationProgress:
         """Update progress from paper trading account stats"""
         progress = self.initialize_user(user_id)
-
+        
         # Get paper trading stats
         paper_account = get_paper_account()
         stats = paper_account.get_stats()
-
+        
         # Update metrics
         progress.total_trades = stats['total_trades']
         progress.winning_trades = stats['winning_trades']
         progress.losing_trades = stats['losing_trades']
         progress.total_pnl = stats['total_pnl']
         progress.current_balance = stats['balance']
-
+        
         # Update milestones
         if progress.total_trades >= 1:
             progress.completed_first_trade = True
@@ -155,19 +155,19 @@ class EducationModeManager:
             progress.reached_50_trades = True
         if progress.total_pnl > 0:
             progress.achieved_positive_pnl = True
-
+        
         # Check risk control (max drawdown < 15%)
         if progress.max_drawdown < 15.0:
             progress.maintained_risk_control = True
-
+        
         logger.info(f"Updated education progress for user {user_id}: {progress.total_trades} trades, {progress.get_win_rate():.1f}% win rate")
-
+        
         return progress
-
+    
     def get_onboarding_status(self, user_id: str) -> Dict[str, Any]:
         """Get onboarding status for UI"""
         progress = self.get_progress(user_id)
-
+        
         if not progress:
             return {
                 'mode': UserMode.EDUCATION.value,
@@ -175,7 +175,7 @@ class EducationModeManager:
                 'show_welcome': True,
                 'progress': None
             }
-
+        
         return {
             'mode': UserMode.EDUCATION.value,
             'is_new_user': False,
@@ -184,11 +184,11 @@ class EducationModeManager:
             'next_steps': self._get_next_steps(progress),
             'ui_messages': self._get_ui_messages(progress)
         }
-
+    
     def _get_next_steps(self, progress: EducationProgress) -> list:
         """Get suggested next steps for user"""
         steps = []
-
+        
         if not progress.completed_first_trade:
             steps.append({
                 'title': 'Make Your First Trade',
@@ -219,9 +219,9 @@ class EducationModeManager:
                 'description': 'Continue practicing to meet live trading requirements',
                 'action': 'continue_trading'
             })
-
+        
         return steps
-
+    
     def _get_ui_messages(self, progress: EducationProgress) -> Dict[str, str]:
         """Get UI messages for display"""
         return {

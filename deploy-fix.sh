@@ -14,7 +14,7 @@ git commit -m "Fix: Replace lock timeout sys.exit calls with fail-closed retry t
 
 CRITICAL FIXES:
 - Line 1797: Lock acquisition timeout now retries instead of exiting
-- Line 1832: Duplicate deployment now enters standby instead of exiting
+- Line 1832: Duplicate deployment now enters standby instead of exiting  
 - Line 6259: Added startup completion marker for deployment visibility
 
 PROBLEM ADDRESSED:

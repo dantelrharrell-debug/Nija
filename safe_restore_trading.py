@@ -9,7 +9,7 @@ Usage:
     python safe_restore_trading.py status          # Check current status
     python safe_restore_trading.py restore         # Restore to safe DRY_RUN mode
     python safe_restore_trading.py reset           # Reset to OFF state only
-
+    
 Safety Features:
     ✅ Never auto-enables LIVE trading
     ✅ Defaults to DRY_RUN (simulation mode)
@@ -56,16 +56,16 @@ def print_banner():
 def check_status():
     """Check and display current trading status"""
     print_banner()
-
+    
     # Get kill switch status
     kill_switch = get_kill_switch()
     ks_active = kill_switch.is_active()
     ks_status = kill_switch.get_status()
-
+    
     # Get state machine status
     state_machine = get_state_machine()
     current_state = state_machine.get_current_state()
-
+    
     # Display status
     print("📊 CURRENT STATUS")
     print("-" * 80)
@@ -74,7 +74,7 @@ def check_status():
     print(f"Kill File Exists:      {ks_status['kill_file_exists']}")
     print(f"Can Trade:             {'❌ NO' if ks_active or current_state == TradingState.EMERGENCY_STOP else '✅ YES'}")
     print("-" * 80)
-
+    
     # Check for inconsistency
     inconsistent = False
     if current_state == TradingState.EMERGENCY_STOP and not ks_active:
@@ -113,7 +113,7 @@ def check_status():
         print("\n⚠️  LIVE TRADING ACTIVE")
         print("   Bot is trading with REAL CAPITAL")
         print("   Monitor carefully!")
-
+    
     # Recent history
     if ks_status['recent_history']:
         print("\n📜 RECENT KILL SWITCH HISTORY:")
@@ -126,9 +126,9 @@ def check_status():
                 print(f"   {timestamp} - {source}: {reason}")
             else:
                 print(f"   {timestamp} - {reason}")
-
+    
     print("\n" + "=" * 80 + "\n")
-
+    
     return {
         'state': current_state,
         'kill_switch_active': ks_active,
@@ -140,24 +140,24 @@ def reset_to_off(force: bool = False):
     """Reset state machine to OFF state"""
     print_banner()
     print("🔄 RESETTING TO OFF STATE\n")
-
+    
     # Check current status
     kill_switch = get_kill_switch()
     state_machine = get_state_machine()
     current_state = state_machine.get_current_state()
-
+    
     # Verify kill switch is not active
     if kill_switch.is_active():
         print("❌ ERROR: Cannot reset while kill switch is active")
         print("   Please deactivate kill switch first:")
         print("   python emergency_kill_switch.py deactivate 'Reason for resume'\n")
         return False
-
+    
     # Check if already in OFF state
     if current_state == TradingState.OFF:
         print("✅ Already in OFF state - no action needed\n")
         return True
-
+    
     # Confirm action
     print(f"Current state: {current_state.value}")
     print(f"Target state:  {TradingState.OFF.value}")
@@ -165,7 +165,7 @@ def reset_to_off(force: bool = False):
     print("  • Transition state machine to OFF")
     print("  • Stop all trading operations")
     print("  • Require manual re-activation")
-
+    
     if not force:
         confirm = input("\nProceed? (yes/no): ")
         if confirm.lower() != 'yes':
@@ -173,7 +173,7 @@ def reset_to_off(force: bool = False):
             return False
     else:
         print("\n⚡ --force flag detected — skipping confirmation prompt\n")
-
+    
     # Perform reset
     try:
         state_machine.transition_to(
@@ -196,25 +196,25 @@ def restore_safe_mode(force: bool = False):
     """Restore trading to safe DRY_RUN mode"""
     print_banner()
     print("🔄 RESTORING TO SAFE MODE (DRY_RUN)\n")
-
+    
     # Check current status
     status = check_status()
-
+    
     # If kill switch is active, cannot restore
     if status['kill_switch_active']:
         print("\n❌ ERROR: Cannot restore while kill switch is active")
         print("   Please deactivate kill switch first:")
         print("   python emergency_kill_switch.py deactivate 'Reason for resume'\n")
         return False
-
+    
     current_state = status['state']
-
+    
     # If already in DRY_RUN, nothing to do
     if current_state == TradingState.DRY_RUN:
         print("\n✅ Already in safe DRY_RUN mode")
         print("   NO REAL MONEY AT RISK\n")
         return True
-
+    
     # Explain what will happen
     print("\n" + "=" * 80)
     print("📋 RESTORATION PLAN")
@@ -231,7 +231,7 @@ def restore_safe_mode(force: bool = False):
     print("  • Verify all systems are working correctly")
     print("  • Manually enable LIVE trading only when ready")
     print("=" * 80 + "\n")
-
+    
     # Confirm action (skip when --force is used for non-interactive environments)
     if not force:
         confirm = input("Proceed with safe restoration? (yes/no): ")
@@ -240,10 +240,10 @@ def restore_safe_mode(force: bool = False):
             return False
     else:
         print("⚡ --force flag detected — skipping confirmation prompt\n")
-
+    
     # Perform restoration
     state_machine = get_state_machine()
-
+    
     try:
         # Step 1: If in EMERGENCY_STOP, transition to OFF first
         if current_state == TradingState.EMERGENCY_STOP:
@@ -254,7 +254,7 @@ def restore_safe_mode(force: bool = False):
             )
             print("   ✅ Transitioned to OFF")
             current_state = TradingState.OFF
-
+        
         # Step 2: Transition to DRY_RUN
         if current_state == TradingState.OFF:
             print("   Step 2/2: Transitioning OFF → DRY_RUN...")
@@ -275,7 +275,7 @@ def restore_safe_mode(force: bool = False):
             state_machine.transition_to(TradingState.OFF, "Safe recovery: Clearing pending state")
             state_machine.transition_to(TradingState.DRY_RUN, "Safe recovery: Enabling simulation mode")
             print("   ✅ Transitioned to DRY_RUN")
-
+        
         # Success!
         print("\n" + "=" * 80)
         print("✅ RESTORATION COMPLETE")
@@ -292,9 +292,9 @@ def restore_safe_mode(force: bool = False):
         print("   3. Use UI/API to manually transition to LIVE mode")
         print("   4. Confirm understanding of risks")
         print("=" * 80 + "\n")
-
+        
         return True
-
+        
     except Exception as e:
         print(f"\n❌ ERROR: Restoration failed: {e}\n")
         logger.error(f"State restoration failed: {e}", exc_info=True)
@@ -321,22 +321,22 @@ Safety:
   • Validates state consistency
         """
     )
-
+    
     parser.add_argument(
         'action',
         choices=['status', 'restore', 'reset'],
         help='Action to perform'
     )
-
+    
     parser.add_argument(
         '--force',
         action='store_true',
         default=False,
         help='Skip confirmation prompts (for non-interactive/CI environments)'
     )
-
+    
     args = parser.parse_args()
-
+    
     try:
         if args.action == 'status':
             check_status()

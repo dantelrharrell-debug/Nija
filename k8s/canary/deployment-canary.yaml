@@ -31,16 +31,16 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
-
+      
       # Service account with minimal permissions
       serviceAccountName: nija-sa
       automountServiceAccountToken: false
-
+      
       containers:
       - name: nija
         image: ${CANARY_IMAGE}
         imagePullPolicy: Always
-
+        
         # Container security context
         securityContext:
           allowPrivilegeEscalation: false
@@ -51,7 +51,7 @@ spec:
           capabilities:
             drop:
               - ALL
-
+        
         # Resource limits
         resources:
           requests:
@@ -60,7 +60,7 @@ spec:
           limits:
             cpu: 1000m
             memory: 1Gi
-
+        
         # Health checks
         livenessProbe:
           httpGet:
@@ -70,7 +70,7 @@ spec:
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
-
+        
         readinessProbe:
           httpGet:
             path: /ready
@@ -79,16 +79,16 @@ spec:
           periodSeconds: 5
           timeoutSeconds: 3
           failureThreshold: 3
-
+        
         # Environment variables
         env:
         - name: CANARY_DEPLOYMENT
           value: "true"
-
+        
         envFrom:
         - secretRef:
             name: nija-secrets
-
+        
         # Temporary writable volumes
         volumeMounts:
         - name: tmp
@@ -97,7 +97,7 @@ spec:
           mountPath: /app/cache
         - name: logs
           mountPath: /app/logs
-
+      
       volumes:
       - name: tmp
         emptyDir: {}
@@ -105,7 +105,7 @@ spec:
         emptyDir: {}
       - name: logs
         emptyDir: {}
-
+      
       # Network policy and affinity
       affinity:
         podAntiAffinity:
