@@ -40,7 +40,8 @@ separately reviewed revision.
 whose name contains `test`:
 
 ```bash
-NIJA_MIGRATION_TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/nija_migration_test \
+# Credentials come from the standard libpq PGUSER/PGPASSWORD variables.
+NIJA_MIGRATION_TEST_DATABASE_URL=postgresql://localhost:5432/nija_migration_test \
   python -m pytest tests/test_mobile_schema_postgres.py
 ```
 

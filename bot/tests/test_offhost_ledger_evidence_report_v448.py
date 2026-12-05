@@ -73,11 +73,11 @@ MANIFESTS = (
     "EVIDENCE_SHA256SUMS",
     "VERIFIERS_SHA256SUMS",
 )
-CURRENT_DEPLOY = "f7ffa0692c8c00466a8a58587aa186a63b74687b"
+CURRENT_DEPLOY = "f7ffa0692c8c00466a8a58587aa186a63b74687b"  # pragma: allowlist secret
 # Git blob of the snapshot verifier deployed at CURRENT_DEPLOY. The off-host
 # verifier pins this exact blob for that deployment, so a capture from it must
 # carry the deployed verifier bytes rather than the current checkout's copy.
-DEPLOYED_V436_BLOB = "82f58e244733fe2599a5d9a87cdae2fb78ca1737"
+DEPLOYED_V436_BLOB = "82f58e244733fe2599a5d9a87cdae2fb78ca1737"  # pragma: allowlist secret
 CANDIDATE_V436_ADDITION = b'    result["verified_archive_sha256"] = digest.hexdigest()\n'
 
 
