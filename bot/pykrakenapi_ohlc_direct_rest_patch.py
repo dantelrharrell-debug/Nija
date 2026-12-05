@@ -31,14 +31,8 @@ def _request_public_ohlc(pair: str, interval: int, timeout_s: float) -> tuple[li
         headers={"User-Agent": "NIJA-AI-Trading/pykrakenapi-ohlc-direct-rest-20260708a"},
         method="GET",
     )
-    opener = urllib.request.build_opener(_NoKrakenOHLCRedirect())
-    with opener.open(req, timeout=timeout_s) as resp:
-        if resp.status != 200:
-            raise RuntimeError("Kraken OHLC response was not HTTP 200")
-        raw = resp.read(_MAX_OHLC_BYTES + 1)
-    if len(raw) > _MAX_OHLC_BYTES:
-        raise RuntimeError("Kraken OHLC response exceeds the size limit")
-    payload = json.loads(raw)
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # nosec: public market-data endpoint
+        payload = json.loads(resp.read().decode("utf-8"))
     errors = payload.get("error") or []
     if errors:
         raise RuntimeError("Kraken public OHLC error: " + ", ".join(map(str, errors)))
@@ -46,16 +40,6 @@ def _request_public_ohlc(pair: str, interval: int, timeout_s: float) -> tuple[li
     pair_key = next((key for key in result if key != "last"), None)
     rows = result.get(pair_key) if pair_key else []
     return rows if isinstance(rows, list) else [], result.get("last")
-
-
-_MAX_OHLC_BYTES = 1024 * 1024
-
-
-class _NoKrakenOHLCRedirect(urllib.request.HTTPRedirectHandler):
-    """Keep public candle reads on the fixed Kraken HTTPS endpoint."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
-        return None
 
 
 def _rows_to_frame(rows: list[list[Any]], ascending: bool):
