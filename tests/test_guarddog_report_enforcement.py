@@ -201,3 +201,31 @@ def test_incomplete_report_with_throttling_is_not_retryable(tmp_path, requiremen
     data = [row(errors=THROTTLED)]
     assert checker.check_report(report(tmp_path, data), 124, requirements) == 124
     assert checker.check_report(report(tmp_path, data), 0, requirements) == 2
+
+
+def _download_throttled(name="example-package", version="1.2.3"):
+    errors = {"download-package": "Received status code: 429 from PyPI"}
+    return {"dependency": name, "version": version, "result": {"issues": 0, "errors": errors}}
+
+
+def test_throttled_download_row_is_retryable_but_never_passes(tmp_path, requirements):
+    data = [_download_throttled(), row("other", "4.0")]
+    for status in (0, 1, 2):
+        assert checker.check_report(report(tmp_path, data), status, requirements) == checker.RETRYABLE
+
+
+def test_throttled_download_row_with_findings_elsewhere_is_final(tmp_path, requirements):
+    data = [_download_throttled(), row("other", "4.0", issues=1, results={"typosquatting": "x"})]
+    assert checker.check_report(report(tmp_path, data), 1, requirements) == 1
+
+
+def test_non_transient_download_error_or_wrong_version_denies(tmp_path, requirements):
+    bad = _download_throttled()
+    bad["result"]["errors"] = {"download-package": "archive corrupt"}
+    assert checker.check_report(report(tmp_path, [bad, row("other", "4.0")]), 0, requirements) == 2
+    wrong = _download_throttled(version="9.9")
+    assert checker.check_report(report(tmp_path, [wrong, row("other", "4.0")]), 0, requirements) == 2
+
+
+def test_missing_package_row_is_not_retryable(tmp_path, requirements):
+    assert checker.check_report(report(tmp_path, [row("other", "4.0")]), 0, requirements) == 2

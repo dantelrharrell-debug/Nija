@@ -111,6 +111,7 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
             raise ValueError("missing_package_results")
         issues = errors = 0
         transient = True
+        unscanned = 0
         observed = set()
         summaries = []
         for row in rows:
@@ -122,6 +123,15 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
                 raise ValueError("unexpected_package_or_version")
             observed.add(name)
             result = row.get("result")
+            if (isinstance(result, dict) and "package_version" not in result
+                    and result.get("issues") == 0 and set(result) <= {"issues", "errors"}
+                    and isinstance(result.get("errors"), dict)
+                    and _transient_only(result["errors"])):
+                # Registry throttling before analysis (e.g. download-package
+                # 429): the package was not scanned, so success is impossible.
+                errors += len(result["errors"])
+                unscanned += 1
+                continue
             if (not isinstance(result, dict)
                     or result.get("package_version") != expected[name]):
                 raise ValueError("invalid_package_result")
@@ -138,7 +148,7 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
         print("GuardDog: missing, incomplete or invalid report; scan denied.")
         return scanner_status if type(scanner_status) is int and 0 < scanner_status <= 255 else 2
     print(f"GuardDog: packages={len(rows)} findings={issues} "
-          f"error_entries={errors} scanner_exit={scanner_status}")
+          f"error_entries={errors} unscanned={unscanned} scanner_exit={scanner_status}")
     for name, count, failures, active in summaries:
         print(f"GuardDog package={name} findings={count} error_entries={failures} "
               f"rules={','.join(active)}")
