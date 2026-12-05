@@ -43,7 +43,6 @@ def test_success_never_certifies_custody_or_trading(capsys):
 # module to preserve NIJA's stable, 25-file CI partition grouping.
 import hashlib
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -75,6 +74,23 @@ MANIFESTS = (
     "VERIFIERS_SHA256SUMS",
 )
 CURRENT_DEPLOY = "f7ffa0692c8c00466a8a58587aa186a63b74687b"
+# Git blob of the snapshot verifier deployed at CURRENT_DEPLOY. The off-host
+# verifier pins this exact blob for that deployment, so a capture from it must
+# carry the deployed verifier bytes rather than the current checkout's copy.
+DEPLOYED_V436_BLOB = "82f58e244733fe2599a5d9a87cdae2fb78ca1737"
+CANDIDATE_V436_ADDITION = b'    result["verified_archive_sha256"] = digest.hexdigest()\n'
+
+
+def _deployed_verifier_bytes(name: str) -> bytes:
+    """Return verifier bytes as captured from CURRENT_DEPLOY, proven by Git blob."""
+    raw = (ROOT / "scripts" / name).read_bytes()
+    if name != "nija_trade_ledger_snapshot_v436.py":
+        return raw
+    assert raw.count(CANDIDATE_V436_ADDITION) == 1
+    deployed = raw.replace(CANDIDATE_V436_ADDITION, b"", 1)
+    blob = hashlib.sha1(b"blob %d\0" % len(deployed) + deployed, usedforsecurity=False)
+    assert blob.hexdigest() == DEPLOYED_V436_BLOB
+    return deployed
 OTHER_DEPLOY = "12a9b0b2bfbfa559dc77553a0a98c09e3f82be64"
 
 
@@ -95,7 +111,7 @@ class OffhostRestoreDeploymentPinTests(unittest.TestCase):
         verifiers = self.capture / "verifiers"
         verifiers.mkdir(mode=0o700)
         for name in VERIFIERS:
-            shutil.copyfile(ROOT / "scripts" / name, verifiers / name)
+            (verifiers / name).write_bytes(_deployed_verifier_bytes(name))
 
         # These archives deliberately are NOT valid recovery data. A matching
         # deployment pin may reach isolated restore validation, never pass it.
