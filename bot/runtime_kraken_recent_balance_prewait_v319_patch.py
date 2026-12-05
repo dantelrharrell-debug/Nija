@@ -192,7 +192,10 @@ def _patch_v286_new_flight() -> bool:
 
     @wraps(original)
     def finish_auth_flight_v319(flight: dict[str, Any], broker: Any) -> None:
-        observation = _recent_observation(broker)
+        v312 = _v312()
+        with v286._AUTH_LOCK:
+            initial_epoch = v312._snapshot_epoch(broker)
+            observation = _recent_observation(broker)
         if observation is None:
             return original(flight, broker)
 
@@ -201,13 +204,13 @@ def _patch_v286_new_flight() -> bool:
             observed_at = float(observation.get("observed_at", 0.0) or 0.0)
             age_s = float(observation.get("age_s", 0.0) or 0.0)
             pre_attempt_age_s = max(0.0, started_at - observed_at)
-            v312 = _v312()
             rows = v312._build_observation_rows(broker, observation)
             identity = observation.get("identity")
             with v286._AUTH_LOCK, v312._LOCK:
                 fresh = _recent_observation(broker)
                 can_publish = (
                     not flight.get("retired")
+                    and v312._snapshot_epoch(broker) == initial_epoch
                     and identity is not None
                     and fresh is not None
                     and fresh.get("identity") is identity

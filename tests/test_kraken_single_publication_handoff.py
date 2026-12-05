@@ -221,3 +221,48 @@ class TestRetiredBalanceWorker(unittest.TestCase):
         assert flight["error"] is None
         assert v285._snapshot_status(broker)[0] is True
         assert broker._nija_authoritative_position_raw_generation_v286 == 1
+
+
+class TestBalancePrefetchPublicationEpoch(unittest.TestCase):
+    def test_prewait_does_not_supersede_a_newer_snapshot_or_auth_failure(self):
+        from bot import runtime_kraken_recent_balance_prewait_v319_patch as v319
+
+        for patch_worker in (v312._patch_v286_finish_flight, v319._patch_v286_new_flight):
+            for failure in (False, True):
+                with self.subTest(wrapper=patch_worker.__module__, failure=failure):
+                    broker = FixtureKraken()
+                    v286._record_snapshot_success(broker, [])
+                    flight = {
+                        "event": threading.Event(),
+                        "started_at": time.monotonic(),
+                        "result": None,
+                        "error": None,
+                    }
+
+                    def build_rows(*_args):
+                        if failure:
+                            v286._record_snapshot_failure(broker, "newer_authenticated_failure")
+                        else:
+                            v286._record_snapshot_success(broker, [])
+                        return []
+
+                    calls = []
+
+                    def normal_worker(current_flight, current_broker):
+                        calls.append((current_flight, current_broker))
+
+                    with (
+                        patch.object(v286, "_finish_auth_flight", normal_worker),
+                        patch.object(v312, "_OBSERVATIONS", {}),
+                        patch.object(v312, "_credential_key", return_value=("fixture", True)),
+                        patch.object(v312, "_build_observation_rows", side_effect=build_rows) as build,
+                    ):
+                        assert v312._record_observation(broker, {"error": [], "result": {}})
+                        assert patch_worker()
+                        v286._finish_auth_flight(flight, broker)
+
+                    build.assert_called_once()
+                    assert calls == [(flight, broker)]
+                    assert not flight["event"].is_set()
+                    assert v285._snapshot_status(broker)[0] is not failure
+                    assert broker._nija_authoritative_position_raw_generation_v286 == (1 if failure else 2)

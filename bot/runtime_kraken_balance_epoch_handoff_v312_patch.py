@@ -266,7 +266,9 @@ def _patch_v286_finish_flight() -> bool:
     @wraps(original)
     def finish_auth_flight_v312(flight: dict[str, Any], broker: Any) -> None:
         started_at = _float(flight.get("started_at")) if isinstance(flight, dict) else 0.0
-        observation = _fresh_observation(broker, not_before=started_at)
+        with v286._AUTH_LOCK:
+            initial_epoch = _snapshot_epoch(broker)
+            observation = _fresh_observation(broker, not_before=started_at)
         if observation is None or observation.get("identity") is None:
             return original(flight, broker)
 
@@ -278,6 +280,7 @@ def _patch_v286_finish_flight() -> bool:
                 fresh = _fresh_observation(broker, not_before=started_at)
                 if (
                     not flight.get("retired")
+                    and _snapshot_epoch(broker) == initial_epoch
                     and fresh is not None
                     and fresh.get("identity") is observation["identity"]
                 ):
