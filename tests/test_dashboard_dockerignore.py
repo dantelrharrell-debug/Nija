@@ -1,7 +1,6 @@
 """The dashboard-only build context re-includes exactly the cache modules it imports."""
 
 from pathlib import Path
-import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,9 +36,13 @@ def test_only_dashboard_has_a_dockerfile_specific_ignore():
     assert sorted(p.name for p in ROOT.glob("Dockerfile*.dockerignore")) == ["Dockerfile.dashboard.dockerignore"]
 
 
-def test_alpine_dashboard_candidate_carries_the_same_ignore(tmp_path):
-    subprocess.run([sys.executable, "-I", str(ROOT / "scripts/prepare_alpine_service_candidates.py"),
-                    "--output-dir", str(tmp_path)], cwd=ROOT, check=True, timeout=60)
+def test_alpine_dashboard_candidate_carries_the_same_ignore(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import prepare_alpine_service_candidates as svc
+
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(sys, "argv", ["prepare_alpine_service_candidates.py", "--output-dir", str(tmp_path)])
+    svc.main()
     assert (tmp_path / "Dockerfile.dashboard.alpine.dockerignore").read_bytes() == DASHBOARD_IGNORE.read_bytes()
     assert not (tmp_path / "Dockerfile.api.alpine.dockerignore").exists()
     assert not (tmp_path / "Dockerfile.gateway.alpine.dockerignore").exists()

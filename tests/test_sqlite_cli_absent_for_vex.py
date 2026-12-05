@@ -20,7 +20,16 @@ def test_vex_record_is_not_wired_into_scanners():
     assert vex["statements"][0]["justification"] == "vulnerable_code_not_present"
     for workflow in (ROOT / ".github/workflows").glob("*.y*ml"):
         text = workflow.read_text()
-        assert "CVE-2026-119586" not in text and "openvex" not in text.lower(), workflow.name
+        for line in text.splitlines():
+            if "CVE-2026-119586" in line or "openvex" in line.lower():
+                # Only the evidence-only binding validator may read the record.
+                assert workflow.name == "kraken-alpine-runtime-candidate.yml", workflow.name
+                assert ("--vex docs/security/vex/CVE-2026-119586.openvex.json" in line
+                        or line.strip() == "- name: Record whether the CVE-2026-119586 VEX record binds this exact image")
+        for scanner in ("trivy", "grype"):
+            for line in text.splitlines():
+                if scanner in line.lower():
+                    assert "vex" not in line.lower(), (workflow.name, line)
 
 
 def test_vex_products_are_bound_to_one_exact_image_and_package():

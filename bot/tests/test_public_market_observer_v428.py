@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 import pytest
 
@@ -92,9 +92,13 @@ def test_all_three_venues_rotate_every_eligible_ticker_without_trading(market_fi
     assert final["venues"]["coinbase"]["catalog_count"] == 23
     assert final["venues"]["okx"]["catalog_count"] == 43
     assert all(v["coverage_pct_24h"] == 100.0 for v in final["venues"].values())
-    assert any("0/public/Ticker?pair=" in url for url in calls)
-    assert any("api.exchange.coinbase.com" in url for url in calls)
-    assert any("api/v5/market/tickers?" in url for url in calls)
+    hosts = {urlparse(url).hostname for url in calls}
+    assert hosts <= {"api.kraken.com", "api.exchange.coinbase.com", "www.okx.com"}
+    assert any(urlparse(url).hostname == "api.kraken.com" and urlparse(url).path == "/0/public/Ticker"
+               for url in calls)
+    assert any(urlparse(url).hostname == "api.exchange.coinbase.com" for url in calls)
+    assert any(urlparse(url).hostname == "www.okx.com" and urlparse(url).path == "/api/v5/market/tickers"
+               for url in calls)
 
 
 def test_observer_runs_when_live_execution_is_blocked(monkeypatch, market_fixture):

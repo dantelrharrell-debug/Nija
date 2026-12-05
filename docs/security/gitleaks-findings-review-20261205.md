@@ -5,8 +5,8 @@ the Gitleaks pre-commit hook keeps failing until the owner decides.
 
 Scanner: the pre-commit hook's Gitleaks v8.18.1 with the repository
 `.gitleaks.toml`, `gitleaks detect --no-git --redact`. 19 findings in 11 files
-before the Alpaca redaction; **17 findings in 10 files at the current commit**
-(see "Reconciliation" below).
+before the Alpaca redaction; 17 findings at `788eadd2b`; **16 findings in 9 files at `1d62dfda0`**
+(see "Exact-head result" below).
 Every file is byte-identical on the PR base
 `release/justcall-handoff-only-20261017`; PR #4394 introduces none of them.
 
@@ -85,3 +85,37 @@ Exact run (same command as the hook, working tree at the commit above,
 Reproduce: `gitleaks detect --no-git --redact --config .gitleaks.toml
 --report-format json --report-path gitleaks.json` at the commit, then compare
 `Fingerprint` values.
+
+## Exact-head result at `1d62dfda072405fc146d90648c6f654f0804304e`
+
+Same command as the hook (Gitleaks v8.18.1, `.gitleaks.toml`, `--no-git --redact`): **16 findings**.
+
+- Removed: #1 `api_server.py:hashicorp-tf-password:399` (owner commit `ba8662f3f` rewrote the docstring).
+- Still present: #6 `examples/platform_integration_demo.py:hashicorp-tf-password:60`. Owner commit
+  `1d62dfda0` restored the original demo so the reviewed `.secrets.baseline` stays valid; changing it
+  needs a reviewed baseline refresh first.
+- Not edited: `bot/startup_validation.py` and the three `tiq12-upgrade6-*.test.mjs` files are byte-pinned
+  in `docs/security/exact-source-secret-review-20261117.json`; editing them fails the reviewed-context
+  secret scan. They stay as findings for owner decision.
+- Alpaca: the two findings (`generic-api-key`, `alpaca-api-secret`, `nija-equity-market-commits.patch:1732-1733`)
+  do not fire in the tree (redacted in `04d60f86d`) but remain in Git history. **Never allowlisted**;
+  revocation unverified.
+
+Remaining 16 (redacted evidence is Gitleaks' own `--redact` output):
+
+| # | Fingerprint | Redacted match | Classification |
+|---|---|---|---|
+| 1 | `bot/failure_mode_auth_classification_v218_patch.py:generic-api-key:110` | `api_failure = REDACTED` | False positive: assigns the function object `handle_api_failure_v218`. |
+| 2 | `bot/readiness_proof_convergence_v134_patch.py:generic-api-key:246` | `apital_readiness_gate = REDACTED` | False positive: assigns function `observational_gate_v134`. |
+| 3 | `bot/readiness_proof_convergence_v134_patch.py:generic-api-key:251` | `apital_readiness_gate = REDACTED` | Same as 2. |
+| 4 | `bot/startup_validation.py:private-ssh-key:468` | `-----BEGIN REDACTED PRIVATE KEY-----` | False positive: operator help text showing PEM framing with a `<base64>` body; no key material. |
+| 5 | `examples/platform_integration_demo.py:hashicorp-tf-password:60` | `password_hash=REDACTED` | False positive: literal placeholder `hashed_password_here` in a demo. |
+| 6 | `web/trading-challenge/render.tiq12-education.yaml:generic-api-key:23` | `key: REDACTED` | False positive: env var name `NIJA_TIQ12_ENABLED`. |
+| 7 | `web/trading-challenge/tests/tiq12-upgrade6-security.test.mjs:generic-api-key:11` | object property ending in `Secret`, value REDACTED | False positive: synthetic `sk_test_` fixture in a unit test. |
+| 8 | `web/trading-challenge/tests/tiq12-upgrade6-security.test.mjs:stripe-access-token:21` | `REDACTED` | False positive: synthetic `sk_live_` fixture used to assert live keys are rejected. |
+| 9 | `web/trading-challenge/tests/tiq12-upgrade6-stripe.test.mjs:stripe-access-token:5` | `REDACTED` | Same as 8. |
+| 10 | `web/trading-challenge/tests/tiq12-upgrade6-service.test.mjs:generic-api-key:7` | object property ending in `Secret`, value REDACTED | Same as 7. |
+| 11-16 | `web/trading-challenge/v515/approved-source-hashes.json:generic-api-key:{28,32,39,40,42,48}` | `<file>": "REDACTED"` | False positive: SHA-256 digests of approved source files. |
+
+All 16 need owner-approved exact-literal entries after independent verification before the hook can pass.
+Nothing is applied to `.gitleaks.toml`.

@@ -219,6 +219,27 @@ jobs:
               "independent_certification": False,
           }, indent=2))
           ' "$SCAN_IMAGE_ID" > "$RUNNER_TEMP/nija-alpine/scanner-component-scope.json"
+      - name: Record whether the CVE-2026-119586 VEX record binds this exact image
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          # Evidence only: the record is never passed to a scanner. A mismatch
+          # (any other digest, package, library or a CLI entry) is recorded as
+          # binding_valid=false and does not change this job's gates.
+          container=$(docker create --entrypoint /bin/true "$SCAN_IMAGE_ID")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          status=0
+          docker export "$container" | python3 -I -S scripts/validate_vex_image_binding.py \
+            --vex docs/security/vex/CVE-2026-119586.openvex.json \
+            --image-id "$SCAN_IMAGE_ID" \
+            --package-verification "$RUNNER_TEMP/nija-alpine/nija-sqlite-backport/package-verification.json" \
+            --output "$RUNNER_TEMP/nija-alpine/vex-image-binding.json" || status=$?
+          jq -e --arg image "$SCAN_IMAGE_ID" '.image_id == $image and
+            .applies_or_waives_anything == false and (.binding_valid | type == "boolean")' \
+            "$RUNNER_TEMP/nija-alpine/vex-image-binding.json" >/dev/null
+          echo "vex_binding_exit=$status"
       - name: Exercise native libraries without broker access
         id: native-runtime
         env:
