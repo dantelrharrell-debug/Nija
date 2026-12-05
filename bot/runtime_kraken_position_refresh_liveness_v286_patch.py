@@ -507,6 +507,11 @@ def _record_snapshot_success(broker: Any, rows: list[dict[str, Any]]) -> int:
         try:
             setattr(broker, "_nija_authoritative_position_raw_rows_v286", prepared_rows)
             setattr(broker, "_nija_authoritative_position_raw_generation_v286", generation)
+            # Bind this authenticated success to the last failure already seen.
+            # An overlapping ordinary read can then distinguish a superseded
+            # failure from one that occurred after this publication.
+            failure_serial = getattr(broker, "_nija_authoritative_position_failure_serial_v286", 0)
+            setattr(broker, "_nija_authoritative_position_success_epoch_v286", (generation, failure_serial))
         except Exception as exc:
             reason = "v286_raw_snapshot_publication_failed"
             # v285 otherwise retains fetch_ok=True from its earlier publication.
