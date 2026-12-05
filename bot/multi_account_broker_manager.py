@@ -3593,7 +3593,16 @@ class MultiAccountBrokerManager:
                     if self.isolation_manager:
                         # Check if it's an authentication error
                         if not broker.credentials_configured:
-                            failure_type = FailureType.AUTHENTICATION_ERROR if FailureType else None
+                            # Missing or incomplete credentials are a configuration
+                            # state, not an authentication fault. Counting them would
+                            # open the breaker and hide the real cause.
+                            failure_type = None
+                            logger.warning(
+                                "USER_BROKER_CREDENTIALS_NOT_CONFIGURED user=%s broker=%s "
+                                "breaker_failure_recorded=false",
+                                user_id,
+                                broker_type.value,
+                            )
                         else:
                             failure_type = FailureType.NETWORK_ERROR if FailureType else None
                         

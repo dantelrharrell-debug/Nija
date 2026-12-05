@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import math
 import os
 import sys
 import threading
@@ -46,6 +47,22 @@ _MONITOR_RESTARTS = 0
 _RETIRED_WORKERS: dict[int, dict[str, Any]] = {}
 _RETIRED_WORKER_LIMIT = 32
 _RETIRED_WORKER_REPORT_AFTER_S = 30.0
+_RETIRED_TRACKING_FULL_LOGGED = False
+# Diagnostics only: live flights that have run this long are logged once.
+_LIVE_FLIGHT_REPORT_AFTER_S = 30.0
+
+# Progress watchdog. Disabled unless explicitly enabled by the owner.
+_WATCHDOG_ENV = "NIJA_KRAKEN_BALANCE_WATCHDOG_ENABLED"
+_WATCHDOG_STALL_ENV = "NIJA_KRAKEN_BALANCE_WATCHDOG_STALL_S"
+_WATCHDOG_STALL_DEFAULT_S = 30.0
+_WATCHDOG_STALL_MIN_S = 10.0
+_WATCHDOG_STALL_MAX_S = 40.0  # Below TTL(90) - proactive refresh(49.5).
+_WATCHDOG_RETIRED_ALIVE_CEILING = 1
+_WATCHDOG_WINDOW_S = 600.0
+_WATCHDOG_MAX_PER_WINDOW = 3
+_WATCHDOG_BACKOFF_BASE_S = 30.0
+_WATCHDOG_HISTORY: dict[int, list[float]] = {}
+_WATCHDOG_BLOCKED_LOGGED: set[tuple[int, str, int]] = set()
 
 
 def _float(value: Any, default: float = 0.0) -> float:
@@ -135,8 +152,18 @@ def _worker_stack(thread: Any, limit: int = 8) -> str:
 def _track_retired_worker(thread: Any, broker_id: int, age: float) -> None:
     if not callable(getattr(thread, "is_alive", None)) or not thread.is_alive():
         return
+    global _RETIRED_TRACKING_FULL_LOGGED
     with _LOCK:
         if len(_RETIRED_WORKERS) >= _RETIRED_WORKER_LIMIT:
+            if not _RETIRED_TRACKING_FULL_LOGGED:
+                _RETIRED_TRACKING_FULL_LOGGED = True
+                LOGGER.warning(
+                    "KRAKEN_POSITION_V287_RETIRED_WORKER_TRACKING_FULL marker=%s broker_id=%s limit=%d "
+                    "worker_untracked=true readiness_changed=false",
+                    MARKER,
+                    broker_id,
+                    _RETIRED_WORKER_LIMIT,
+                )
             return
         _RETIRED_WORKERS.setdefault(id(thread), {
             "thread": thread,
@@ -179,6 +206,108 @@ def _report_retired_workers() -> None:
             )
 
 
+def _watchdog_enabled() -> bool:
+    return os.getenv(_WATCHDOG_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _watchdog_stall_s() -> float:
+    try:
+        value = float(os.getenv(_WATCHDOG_STALL_ENV, "") or _WATCHDOG_STALL_DEFAULT_S)
+    except ValueError:
+        value = _WATCHDOG_STALL_DEFAULT_S
+    if not math.isfinite(value):
+        value = _WATCHDOG_STALL_DEFAULT_S
+    return min(_WATCHDOG_STALL_MAX_S, max(_WATCHDOG_STALL_MIN_S, value))
+
+
+def _flight_idle_s(flight: dict[str, Any], now: float) -> float:
+    """Seconds since the flight last started or finished a step (including an expected pacing wait)."""
+    last = max(
+        _float(flight.get("started_at")),
+        _float(flight.get("progress_at")),
+        _float(flight.get("progress_until")),
+    )
+    return max(0.0, now - last)
+
+
+def _retired_alive_count(broker_id: int) -> int:
+    with _LOCK:
+        entries = list(_RETIRED_WORKERS.values())
+    return sum(1 for entry in entries if entry["broker_id"] == broker_id and entry["thread"].is_alive())
+
+
+def _watchdog_block_reason(broker_id: int, now: float) -> str:
+    """Return why a stall retirement is not allowed now, or an empty string."""
+    if _retired_alive_count(broker_id) >= _WATCHDOG_RETIRED_ALIVE_CEILING:
+        return "retired_worker_thread_ceiling"
+    with _LOCK:
+        history = [t for t in _WATCHDOG_HISTORY.get(broker_id, []) if now - t < _WATCHDOG_WINDOW_S]
+        _WATCHDOG_HISTORY[broker_id] = history
+    if len(history) >= _WATCHDOG_MAX_PER_WINDOW:
+        return "window_cap_reached"
+    if history and now - history[-1] < _WATCHDOG_BACKOFF_BASE_S * (2 ** (len(history) - 1)):
+        return "backoff"
+    return ""
+
+
+def _log_watchdog_blocked(broker_id: int, reason: str, idle: float, flight: dict[str, Any]) -> None:
+    key = (broker_id, reason, id(flight))
+    with _LOCK:
+        if key in _WATCHDOG_BLOCKED_LOGGED:
+            return
+        _WATCHDOG_BLOCKED_LOGGED.add(key)
+        if len(_WATCHDOG_BLOCKED_LOGGED) > 256:
+            _WATCHDOG_BLOCKED_LOGGED.clear()
+            _WATCHDOG_BLOCKED_LOGGED.add(key)
+    log = LOGGER.critical if reason != "backoff" else LOGGER.warning
+    log(
+        "KRAKEN_POSITION_V287_WATCHDOG_BLOCKED marker=%s broker_id=%s reason=%s idle_s=%.1f "
+        "fail_closed=true worker_spawned=false readiness_changed=false",
+        MARKER,
+        broker_id,
+        reason,
+        idle,
+    )
+
+
+def _report_live_flights() -> None:
+    """Log once per flight when a live (non-retired) Balance flight has run for 30 s."""
+    try:
+        v286 = _v286()
+        auth_lock = getattr(v286, "_AUTH_LOCK", None)
+        flights = getattr(v286, "_AUTH_FLIGHTS", None)
+    except Exception:
+        return
+    if auth_lock is None or not isinstance(flights, dict):
+        return
+    now = time.monotonic()
+    due: list[tuple[int, float, float, str, Any]] = []
+    with auth_lock:
+        for key, flight in tuple(flights.items()):
+            if not isinstance(flight, dict) or flight.get("retired") or flight.get("slow_reported"):
+                continue
+            event = flight.get("event")
+            if callable(getattr(event, "is_set", None)) and event.is_set():
+                continue
+            age = max(0.0, now - _float(flight.get("started_at")))
+            if age < _LIVE_FLIGHT_REPORT_AFTER_S:
+                continue
+            flight["slow_reported"] = True
+            due.append((int(key), age, _flight_idle_s(flight, now), str(flight.get("progress_phase", "unknown")), flight.get("thread")))
+    for key, age, idle, phase, thread in due:
+        LOGGER.warning(
+            "KRAKEN_POSITION_V287_LIVE_FLIGHT_SLOW marker=%s broker_id=%s age_s=%.1f idle_s=%.1f phase=%s "
+            "stack=%s watchdog_enabled=%s readiness_changed=false",
+            MARKER,
+            key,
+            age,
+            idle,
+            phase,
+            _worker_stack(thread),
+            str(_watchdog_enabled()).lower(),
+        )
+
+
 def _retire_stale_flights() -> int:
     """Remove only dead or demonstrably over-age unfinished v286 flights."""
     try:
@@ -192,6 +321,8 @@ def _retire_stale_flights() -> int:
 
     retired: list[tuple[int, float, float, str, Any]] = []
     now = time.monotonic()
+    watchdog = _watchdog_enabled()
+    stall_s = _watchdog_stall_s()
     with auth_lock:
         for key, flight in tuple(flights.items()):
             if not isinstance(flight, dict):
@@ -205,6 +336,14 @@ def _retire_stale_flights() -> int:
             thread_alive = bool(thread.is_alive()) if callable(getattr(thread, "is_alive", None)) else True
             hard_age = _flight_hard_age_s(flight)
             reason = "dead_worker" if not thread_alive and age >= 2.0 else "over_hard_age" if age >= hard_age else ""
+            if not reason and watchdog and _flight_idle_s(flight, now) >= stall_s:
+                blocked = _watchdog_block_reason(int(key), now)
+                if blocked:
+                    _log_watchdog_blocked(int(key), blocked, _flight_idle_s(flight, now), flight)
+                    continue
+                reason = "stalled_no_progress"
+                with _LOCK:
+                    _WATCHDOG_HISTORY.setdefault(int(key), []).append(now)
             if not reason:
                 continue
             if flights.get(key) is flight:
@@ -223,7 +362,7 @@ def _retire_stale_flights() -> int:
             hard_age,
             reason,
         )
-        if reason == "over_hard_age":
+        if reason in {"over_hard_age", "stalled_no_progress"}:
             LOGGER.warning(
                 "KRAKEN_POSITION_V287_RETIRED_WORKER_STACK marker=%s broker_id=%s age_s=%.1f stack=%s",
                 MARKER,
@@ -298,6 +437,7 @@ def _monitor() -> None:
     while not _MONITOR_STOP.wait(_poll_s()):
         try:
             _patch_authoritative_positions()
+            _report_live_flights()
             _retire_stale_flights()
             _report_retired_workers()
         except BaseException as exc:

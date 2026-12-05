@@ -45,7 +45,7 @@ _PATCH_ATTR = "_nija_platform_position_sync_v108"
 _LOCK = threading.RLock()
 _ACTIVE: set[tuple[int, int]] = set()
 _KRAKEN_WORKER_STARTED: dict[tuple[int, int], float] = {}
-_KRAKEN_REFRESH_OVERDUE_S = 90.0  # Diagnostic threshold only; not a readiness or retry limit.
+_KRAKEN_REFRESH_OVERDUE_S = 30.0  # Diagnostic threshold only; not a readiness or retry limit.
 _INSTALLED = False
 _MONITOR_STARTED = False
 

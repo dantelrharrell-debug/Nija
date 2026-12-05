@@ -54,6 +54,26 @@ _PATCH_ATTR = "_nija_kraken_position_refresh_liveness_v286"
 _LOCK = threading.RLock()
 _INSTANCE_GATE_LOCK = threading.RLock()
 _AUTH_LOCK = threading.RLock()
+# The authenticated Balance flight owned by the current worker thread, if any.
+_WORKER_CONTEXT = threading.local()
+
+
+def _current_worker_flight(method: str) -> dict[str, Any] | None:
+    """Return this thread's v286 flight only for its own Balance request."""
+    if method != "Balance":
+        return None
+    flight = getattr(_WORKER_CONTEXT, "flight", None)
+    return flight if isinstance(flight, dict) else None
+
+
+def _mark_flight_progress(flight: dict[str, Any] | None, phase: str, expected_s: float = 0.0) -> None:
+    """Record diagnostic progress for stall detection; never alters ownership or readiness."""
+    if flight is None:
+        return
+    now = time.monotonic()
+    flight["progress_at"] = now
+    flight["progress_until"] = now + max(0.0, float(expected_s))
+    flight["progress_phase"] = phase
 _CAPITAL_WAKE_LOCK = threading.Lock()
 _MONITOR_STOP = threading.Event()
 _MONITOR_THREAD: threading.Thread | None = None
@@ -238,6 +258,8 @@ def _patch_private_read_prewait() -> bool:
             return original(self, *args, **kwargs)
         gate = _instance_rate_gate(self)
         with gate:
+            flight = _current_worker_flight(method)
+            _mark_flight_progress(flight, "gate_acquired")
             delay_s, category = _read_rate_delay(self, method, args, kwargs)
             if delay_s > 0.001:
                 LOGGER.info(
@@ -248,8 +270,24 @@ def _patch_private_read_prewait() -> bool:
                     category,
                     delay_s,
                 )
+                _mark_flight_progress(flight, "rate_prewait", expected_s=delay_s)
                 time.sleep(delay_s)
-            return original(self, *args, **kwargs)
+            if flight is not None:
+                with _AUTH_LOCK:
+                    retired = bool(flight.get("retired"))
+                if retired:
+                    LOGGER.warning(
+                        "KRAKEN_AUTHORITATIVE_BALANCE_V286_RETIRED_BEFORE_REQUEST marker=%s account=%s "
+                        "request_sent=false nonce_consumed=false readiness_changed=false",
+                        MARKER,
+                        str(getattr(self, "account_identifier", "unknown")),
+                    )
+                    raise RuntimeError("kraken_authoritative_position_flight_retired_before_request")
+            _mark_flight_progress(flight, "request_started")
+            try:
+                return original(self, *args, **kwargs)
+            finally:
+                _mark_flight_progress(flight, "request_finished")
 
     private_v286.__name__ = "private_v286"
     setattr(private_v286, _PATCH_ATTR, True)
@@ -646,6 +684,8 @@ def _finish_auth_flight(flight: dict[str, Any], broker: Any) -> None:
             if not flight.get("retired"):
                 _record_snapshot_failure(current, reason)
 
+    _WORKER_CONTEXT.flight = flight
+    _mark_flight_progress(flight, "worker_started")
     result = None
     error = None
     try:
