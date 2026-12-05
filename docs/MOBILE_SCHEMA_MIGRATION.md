@@ -36,14 +36,24 @@ separately reviewed revision.
 
 ## Verification against PostgreSQL
 
-`tests/test_mobile_schema_postgres.py` runs against a disposable database
-whose name contains `test`:
+`tests/test_mobile_schema_postgres.py` runs against a disposable loopback
+database whose name ends in `_test`. CI runs it in
+`.github/workflows/mobile-schema-postgres.yml` against a pinned
+`postgres:15-alpine` container with `NIJA_REQUIRE_MIGRATION_DB=1`, so a
+missing database or client tool fails the job instead of skipping tests:
 
 ```bash
 # Credentials come from the standard libpq PGUSER/PGPASSWORD variables.
+NIJA_REQUIRE_MIGRATION_DB=1 \
 NIJA_MIGRATION_TEST_DATABASE_URL=postgresql://localhost:5432/nija_migration_test \
   python -m pytest tests/test_mobile_schema_postgres.py
 ```
+
+Before resetting anything, the tests refuse a target unless it is
+PostgreSQL on a loopback host, its name matches `[a-z][a-z0-9_]*_test`,
+`DATABASE_URL`/`POSTGRES_URL`/`DATABASE_PRIVATE_URL` do not point at another
+database, the server reports the same `current_database()`, and the database
+holds no tables outside the mobile schema.
 
 It covers these scenarios:
 
@@ -52,7 +62,12 @@ It covers these scenarios:
 - legacy `{001_initial}` and `{001_initial, add_education_mode}` databases,
   keeping existing rows;
 - refusal of an unversioned `init.sql` schema;
-- `pg_dump` and restore into a new database that stays at
-  `mobile_schema_merge`.
+- `pg_dump` of a legacy `001_initial` database restored with
+  `--single-transaction` into a new database. The restore is verified first
+  (revision, tables, per-table row counts and schema dump must match the
+  source); only then is the restored copy migrated to `mobile_schema_merge`;
+- a restore missing the `users` rows is detected by that verification. The
+  same copy would still migrate to the merge head, which is why verification
+  runs before migration.
 
 Set `NIJA_PG_DUMP` and `NIJA_PSQL` to override the client commands.

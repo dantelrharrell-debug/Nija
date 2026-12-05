@@ -1,0 +1,96 @@
+name: Mobile schema PostgreSQL certification
+
+on:
+  pull_request:
+    paths:
+      - 'alembic/**'
+      - 'alembic.ini'
+      - 'database/**'
+      - 'init.sql'
+      - 'docker-compose.yml'
+      - 'scripts/prepare_mobile_schema.py'
+      - 'tests/test_mobile_schema_postgres.py'
+      - '.github/workflows/mobile-schema-postgres.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migrations:
+    name: Mobile schema migrations on disposable PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PG_CONTAINER: nija-mobile-schema-ci-postgres
+      PG_DB: nija_migration_test
+      PG_USER: nija_migration_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned migration dependencies only
+        run: |
+          python -m pip install --disable-pip-version-check \
+            sqlalchemy==2.0.58 psycopg2-binary==2.9.13 alembic==1.13.1 pytest==8.2.2
+      - name: Create ephemeral database credential
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/mobile-schema-postgres"
+          openssl rand -hex 32 > "$RUNNER_TEMP/mobile-schema-postgres/secret"
+          echo "::add-mask::$(cat "$RUNNER_TEMP/mobile-schema-postgres/secret")"
+          printf '127.0.0.1:5432:*:%s:%s\n' "$PG_USER" \
+            "$(cat "$RUNNER_TEMP/mobile-schema-postgres/secret")" > "$RUNNER_TEMP/mobile-schema-postgres/client.pgpass"
+          chmod 600 "$RUNNER_TEMP/mobile-schema-postgres/client.pgpass"
+          printf 'PGPASSFILE=%s\n' "$RUNNER_TEMP/mobile-schema-postgres/client.pgpass" >> "$GITHUB_ENV"
+      - name: Start PostgreSQL 15 bound only to runner loopback
+        run: |
+          set -euo pipefail
+          docker run -d --rm --name "$PG_CONTAINER" \
+            --publish 127.0.0.1:5432:5432 \
+            --mount "type=bind,src=$RUNNER_TEMP/mobile-schema-postgres/secret,dst=/run/secrets/db-password,readonly" \
+            --env POSTGRES_DB="$PG_DB" \
+            --env POSTGRES_USER="$PG_USER" \
+            --env POSTGRES_PASSWORD_FILE=/run/secrets/db-password \
+            postgres:15-alpine@sha256:71280c83ff4f237f613c69f706729310e1ab65f70f6c06824bc53ba6b7480875
+          for attempt in $(seq 1 30); do
+            if docker exec "$PG_CONTAINER" pg_isready -U "$PG_USER" -d "$PG_DB"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Disposable PostgreSQL failed to become ready' >&2
+          exit 1
+      - name: Run every migration, restore and identity-guard test (no skips)
+        env:
+          NIJA_REQUIRE_MIGRATION_DB: '1'
+          NIJA_MIGRATION_TEST_DATABASE_URL: postgresql://nija_migration_ci@127.0.0.1:5432/nija_migration_test
+          # Server-matched client tools inside the disposable container.
+          NIJA_PG_DUMP: docker exec -i nija-mobile-schema-ci-postgres pg_dump -U nija_migration_ci
+          NIJA_PSQL: docker exec -i nija-mobile-schema-ci-postgres psql -U nija_migration_ci
+        run: |
+          set -euo pipefail
+          env -u DATABASE_URL -u POSTGRES_URL -u DATABASE_PRIVATE_URL \
+            python -m pytest -q -rs tests/test_mobile_schema_postgres.py \
+            --junitxml="$RUNNER_TEMP/mobile-schema-junit.xml"
+          python - "$RUNNER_TEMP/mobile-schema-junit.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          suite = ET.parse(sys.argv[1]).getroot()
+          suite = suite if suite.tag == "testsuite" else suite.find("testsuite")
+          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
+          failures = int(suite.get("failures")) + int(suite.get("errors"))
+          print(f"mobile schema tests={tests} skipped={skipped} failed={failures}")
+          if tests < 10 or skipped or failures:
+              sys.exit("every mobile schema PostgreSQL test must execute and pass")
+          PY
+      - name: Destroy disposable PostgreSQL and credential files
+        if: always()
+        run: |
+          docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
+          if [ -n "${RUNNER_TEMP:-}" ]; then
+            rm -f -- "$RUNNER_TEMP/mobile-schema-postgres/secret" "$RUNNER_TEMP/mobile-schema-postgres/client.pgpass"
+            rmdir -- "$RUNNER_TEMP/mobile-schema-postgres" 2>/dev/null || true
+          fi
