@@ -12,6 +12,12 @@ Running any step in production requires separate owner authorization for the exa
 5. Kraken keys: query/trade only, withdrawals disabled, provisioned only through the owner secret store.
    `scripts/kraken_customer_credential_alias_audit.py` reports `complete` for each customer (names only, no values).
 6. Watchdog (`NIJA_KRAKEN_BALANCE_WATCHDOG_ENABLED`) and Balance priority (`NIJA_KRAKEN_BALANCE_PRIORITY_ENABLED`) unset.
+7. Learning-state integrity (protected mode is forced in production): `NIJA_STATE_HMAC_KEY` set as a Render
+   secret environment variable (>= 32 bytes, never in the state, model or anchor directories),
+   `NIJA_STATE_CONTEXT` set to the service identity, and `NIJA_STATE_ANCHOR_DIR` an existing directory
+   outside the state directory. Without all three, learning state and the quality-filter model are not
+   loaded or saved and the filter uses its logged rule-based fallback. Legacy `.pkl`/joblib files are
+   refused, never deserialized; migrate them offline with `scripts/seal_learning_state.py`.
 
 ## Installation (read-only)
 

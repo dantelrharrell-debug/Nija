@@ -134,7 +134,7 @@ logger = logging.getLogger("alembic.env")
 - Scanned dist: `flask-3.1.3-py3-none-any.whl` (`f4bcbefc124291925f1a26446da31a5178f9483862233b23c0c96a20701f670c`)
 - Installed wheel: `flask-3.1.3-py3-none-any.whl` (`f4bcbefc124291925f1a26446da31a5178f9483862233b23c0c96a20701f670c`); line identical: same
 - Match: `".env"`
-- Justification: Flask CLI .env/.flaskenv discovery; NIJA does not run the flask CLI in production.
+- Justification: flask/cli.py:743 is inside `load_dotenv()`'s `except ImportError` branch: `os.path.isfile(".env")` only decides whether to print an install tip; nothing is read. Only reached through the Flask CLI, which no NIJA Dockerfile, start script or Render config invokes (no `flask run`/`FLASK_APP`).
 
 ```text
     except ImportError:
@@ -149,7 +149,7 @@ logger = logging.getLogger("alembic.env")
 - Scanned dist: `flask-3.1.3-py3-none-any.whl` (`f4bcbefc124291925f1a26446da31a5178f9483862233b23c0c96a20701f670c`)
 - Installed wheel: `flask-3.1.3-py3-none-any.whl` (`f4bcbefc124291925f1a26446da31a5178f9483862233b23c0c96a20701f670c`); line identical: same
 - Match: `".env"`
-- Justification: Flask CLI .env/.flaskenv discovery; NIJA does not run the flask CLI in production.
+- Justification: flask/cli.py:756 iterates the literal names (".flaskenv", ".env") and calls `dotenv.find_dotenv(..., usecwd=True)` from the Flask CLI loader; it reads a project .env only when `flask` CLI runs, which NIJA never does in its images. Distinct from row 3 (search loop vs. missing-dotenv tip).
 
 ```text
     if load_defaults:
@@ -222,7 +222,7 @@ malicious_files = ['/etc/shadow', '../../shadow',
 - Scanned dist: `pandas-2.1.1-cp310-cp310-macosx_10_9_x86_64.whl` (`58d997dbee0d4b64f3cb881a24f918b5f25dd64ddf31f467bb9b67ae4c63a1e4`)
 - Installed wheel: `pandas-2.1.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl` (`dc3657869c7902810f32bd072f0740487f9e030c1a3ab03e0af093db35a9d14e`); line identical: same
 - Match: `subprocess.Popen(`
-- Justification: Clipboard backends (powershell Get-Clipboard, pbcopy, which); no download.
+- Justification: pandas/io/clipboard/__init__.py:111 `copy_osx_pbcopy` pipes text into the fixed macOS `pbcopy` binary; no URL, no download, no shell. Reached only via `DataFrame.to_clipboard()`; NIJA has 0 non-test call sites of `to_clipboard`/`read_clipboard`.
 
 ```text
         text = _stringifyText(text)  # Converts non-str values to str.
@@ -237,7 +237,7 @@ malicious_files = ['/etc/shadow', '../../shadow',
 - Scanned dist: `pandas-2.1.1-cp310-cp310-macosx_10_9_x86_64.whl` (`58d997dbee0d4b64f3cb881a24f918b5f25dd64ddf31f467bb9b67ae4c63a1e4`)
 - Installed wheel: `pandas-2.1.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl` (`dc3657869c7902810f32bd072f0740487f9e030c1a3ab03e0af093db35a9d14e`); line identical: same
 - Match: `subprocess.Popen(             ["powershell`
-- Justification: Clipboard backends (powershell Get-Clipboard, pbcopy, which); no download.
+- Justification: pandas/io/clipboard/__init__.py:495 `paste_wsl` runs the fixed argv `["powershell.exe","-command","Get-Clipboard"]` on WSL only; reads clipboard text, downloads nothing. Not reachable in Linux containers and NIJA never calls `read_clipboard`.
 
 ```text
     def paste_wsl():
@@ -252,7 +252,7 @@ malicious_files = ['/etc/shadow', '../../shadow',
 - Scanned dist: `pandas-2.1.1-cp310-cp310-macosx_10_9_x86_64.whl` (`58d997dbee0d4b64f3cb881a24f918b5f25dd64ddf31f467bb9b67ae4c63a1e4`)
 - Installed wheel: `pandas-2.1.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl` (`dc3657869c7902810f32bd072f0740487f9e030c1a3ab03e0af093db35a9d14e`); line identical: same
 - Match: `subprocess.call(`
-- Justification: Clipboard backends (powershell Get-Clipboard, pbcopy, which); no download.
+- Justification: pandas/io/clipboard/__init__.py:91 `_executable_exists` runs `[WHICH_CMD, name]` (a list argv, no shell) to probe for clipboard tools; output is discarded. Executed only when the clipboard backend initialises, which NIJA never triggers.
 
 ```text
     return (
@@ -267,7 +267,7 @@ malicious_files = ['/etc/shadow', '../../shadow',
 - Scanned dist: `pandas-2.1.1-cp310-cp310-macosx_10_9_x86_64.whl` (`58d997dbee0d4b64f3cb881a24f918b5f25dd64ddf31f467bb9b67ae4c63a1e4`)
 - Installed wheel: `pandas-2.1.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl` (`dc3657869c7902810f32bd072f0740487f9e030c1a3ab03e0af093db35a9d14e`); line identical: same
 - Match: `stdout=subprocess.DEVNULL`
-- Justification: Test conftest starts a local moto S3 server with output discarded.
+- Justification: pandas/tests/io/conftest.py:112 sets `stdout=subprocess.DEVNULL` for pandas' own test fixture that starts `moto_server s3` locally; file ships in the wheel's test package and is not imported by NIJA (0 references to `moto_server` or `pandas.tests`).
 
 ```text
             shlex.split(f"moto_server s3 -p {endpoint_port}"),
@@ -282,7 +282,7 @@ malicious_files = ['/etc/shadow', '../../shadow',
 - Scanned dist: `pandas-2.1.1-cp310-cp310-macosx_10_9_x86_64.whl` (`58d997dbee0d4b64f3cb881a24f918b5f25dd64ddf31f467bb9b67ae4c63a1e4`)
 - Installed wheel: `pandas-2.1.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl` (`dc3657869c7902810f32bd072f0740487f9e030c1a3ab03e0af093db35a9d14e`); line identical: same
 - Match: `stderr=subprocess.DEVNULL`
-- Justification: Test conftest starts a local moto S3 server with output discarded.
+- Justification: pandas/tests/io/conftest.py:113 is the `stderr=subprocess.DEVNULL` argument of the same moto test fixture as row 12 (separate GuardDog match on the adjacent line); test-only, never imported by NIJA.
 
 ```text
             stdout=subprocess.DEVNULL,
@@ -311,7 +311,7 @@ def test_query_token(engine, column):
 - Scanned dist: `psutil-7.1.3-cp313-cp313t-macosx_10_13_x86_64.whl` (`0005da714eee687b4b8decd3d6cc7c6db36215c9e74e5ad2264b90c3df7d92dc`)
 - Installed wheel: `psutil-7.1.3-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl` (`3bb428f9f05c1225a558f53e30ccbad9930b11c3fc206836242de1091d3e7dd3`); line identical: same
 - Match: `psutil.Process(`
-- Justification: psutil's documented process-inspection API and docstrings.
+- Justification: psutil/__init__.py:1050 is a doctest example (`>>> p = psutil.Process(os.getpid())`) in the `cpu_percent` docstring, inspecting the caller's own process; text, not executed code.
 
 ```text
           >>> import psutil
@@ -326,7 +326,7 @@ def test_query_token(engine, column):
 - Scanned dist: `psutil-7.1.3-cp313-cp313t-macosx_10_13_x86_64.whl` (`0005da714eee687b4b8decd3d6cc7c6db36215c9e74e5ad2264b90c3df7d92dc`)
 - Installed wheel: `psutil-7.1.3-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl` (`3bb428f9f05c1225a558f53e30ccbad9930b11c3fc206836242de1091d3e7dd3`); line identical: same
 - Match: `.memory_maps()`
-- Justification: psutil's documented process-inspection API and docstrings.
+- Justification: psutil/__init__.py:1204 `Process.memory_maps()` returns the target process's mapped regions (Linux /proc/<pid>/smaps) to the caller; read-only, no memory write or injection. NIJA has no `memory_maps` call site.
 
 ```text
             """
@@ -341,7 +341,7 @@ def test_query_token(engine, column):
 - Scanned dist: `psutil-7.1.3-cp313-cp313t-macosx_10_13_x86_64.whl` (`0005da714eee687b4b8decd3d6cc7c6db36215c9e74e5ad2264b90c3df7d92dc`)
 - Installed wheel: `psutil-7.1.3-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl` (`3bb428f9f05c1225a558f53e30ccbad9930b11c3fc206836242de1091d3e7dd3`); line identical: same
 - Match: `reads opened by process`
-- Justification: psutil's documented process-inspection API and docstrings.
+- Justification: psutil/__init__.py:943 matched the docstring phrase "threads opened by process" of `Process.threads()`; documentation text only (rule matched 'reads opened by process').
 
 ```text
         def threads(self):
@@ -356,7 +356,7 @@ def test_query_token(engine, column):
 - Scanned dist: `psutil-7.1.3-cp313-cp313t-macosx_10_13_x86_64.whl` (`0005da714eee687b4b8decd3d6cc7c6db36215c9e74e5ad2264b90c3df7d92dc`)
 - Installed wheel: `psutil-7.1.3-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl` (`3bb428f9f05c1225a558f53e30ccbad9930b11c3fc206836242de1091d3e7dd3`); line identical: same
 - Match: `psutil.pids()`
-- Justification: psutil's documented pid listing API and its tests.
+- Justification: psutil/__init__.py:1476 is the `pid_exists` docstring mentioning `psutil.pids()`; documentation text only.
 
 ```text
     """Return True if given PID exists in the current process list.
@@ -371,7 +371,7 @@ def test_query_token(engine, column):
 - Scanned dist: `psutil-7.1.3-cp313-cp313t-macosx_10_13_x86_64.whl` (`0005da714eee687b4b8decd3d6cc7c6db36215c9e74e5ad2264b90c3df7d92dc`)
 - Installed wheel: `psutil-7.1.3-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl` (`3bb428f9f05c1225a558f53e30ccbad9930b11c3fc206836242de1091d3e7dd3`); line identical: same
 - Match: `psutil.process_iter()`
-- Justification: psutil's documented pid listing API and its tests.
+- Justification: psutil/tests/__init__.py:1065 `assert_pid_gone` test helper asserts a pid is absent from `psutil.process_iter()`; psutil test package, not imported by NIJA. (NIJA's own `process_iter` uses in reset_kraken_nonce.py and bot/dashboard_server.py are first-party code reviewed separately.)
 
 ```text
         assert pid not in psutil.pids()
@@ -386,7 +386,7 @@ def test_query_token(engine, column):
 - Scanned dist: `psutil-7.1.3-cp313-cp313t-macosx_10_13_x86_64.whl` (`0005da714eee687b4b8decd3d6cc7c6db36215c9e74e5ad2264b90c3df7d92dc`)
 - Installed wheel: `psutil-7.1.3-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl` (`3bb428f9f05c1225a558f53e30ccbad9930b11c3fc206836242de1091d3e7dd3`); line identical: same
 - Match: `psutil.process_iter()`
-- Justification: psutil's documented pid listing API and its tests.
+- Justification: psutil/tests/__init__.py:1092 `assert_proc_not_zombie`-style test helper asserts the pid is listed by `process_iter()`; psutil test package, not imported by NIJA. Distinct line from row 19.
 
 ```text
             assert proc.pid in psutil.pids()
@@ -416,7 +416,7 @@ def test_query_token(engine, column):
 - Scanned dist: `python_dotenv-1.2.2-py3-none-any.whl` (`1d8214789a24de455a8b8bd8ae6fe3c6b69a5e3d64aa8a8e5d68e694bbcb285a`)
 - Installed wheel: `python_dotenv-1.2.2-py3-none-any.whl` (`1d8214789a24de455a8b8bd8ae6fe3c6b69a5e3d64aa8a8e5d68e694bbcb285a`); line identical: same
 - Match: `".env"`
-- Justification: python-dotenv's purpose is locating and reading .env files.
+- Justification: dotenv/cli.py:34 `enumerate_env()` builds `os.path.join(cwd, ".env")` for the `dotenv` command-line tool; NIJA does not run the dotenv CLI.
 
 ```text
         return None
@@ -430,7 +430,7 @@ def test_query_token(engine, column):
 - Scanned dist: `python_dotenv-1.2.2-py3-none-any.whl` (`1d8214789a24de455a8b8bd8ae6fe3c6b69a5e3d64aa8a8e5d68e694bbcb285a`)
 - Installed wheel: `python_dotenv-1.2.2-py3-none-any.whl` (`1d8214789a24de455a8b8bd8ae6fe3c6b69a5e3d64aa8a8e5d68e694bbcb285a`); line identical: same
 - Match: `".env"`
-- Justification: python-dotenv's purpose is locating and reading .env files.
+- Justification: dotenv/ipython.py:30 is the argparse default `default=".env"` for the IPython `%dotenv` magic; only loaded inside IPython, never in NIJA runtime.
 
 ```text
         type=str,
@@ -445,7 +445,7 @@ def test_query_token(engine, column):
 - Scanned dist: `python_dotenv-1.2.2-py3-none-any.whl` (`1d8214789a24de455a8b8bd8ae6fe3c6b69a5e3d64aa8a8e5d68e694bbcb285a`)
 - Installed wheel: `python_dotenv-1.2.2-py3-none-any.whl` (`1d8214789a24de455a8b8bd8ae6fe3c6b69a5e3d64aa8a8e5d68e694bbcb285a`); line identical: same
 - Match: `".env"`
-- Justification: python-dotenv's purpose is locating and reading .env files.
+- Justification: dotenv/main.py:71 is the literal in a verbose log message ('could not find configuration file %s', `self.dotenv_path or ".env"`); no file access on this line. NIJA calls `load_dotenv()` only in local/ops scripts (e.g. reset_kraken_nonce.py, scripts/reset_state_machine.py).
 
 ```text
                     "python-dotenv could not find configuration file %s.",
@@ -460,7 +460,7 @@ def test_query_token(engine, column):
 - Scanned dist: `pyyaml-6.0.3-cp310-cp310-macosx_10_13_x86_64.whl` (`214ed4befebe12df36bcc8bc2b64b396ca31be9304b8f59e25c11cf94a4c033b`)
 - Installed wheel: `pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`b8bb0864c5a28024fac8a632c443c87c5aa6f215c0b126c449ae1a150412f31d`); line identical: same
 - Match: `__import__(`
-- Justification: UnsafeLoader python/object constructors; NIJA must use safe_load (unchanged).
+- Justification: yaml/constructor.py:531 `__import__(name)` in `construct_python_module`, guarded by `if unsafe:`; reached only with `yaml.UnsafeLoader`/`unsafe_load`. NIJA has 0 non-test uses of `yaml.load(`, `unsafe_load`, `UnsafeLoader`, `yaml.Loader` or `FullLoader`; its YAML use is `yaml.safe_load`.
 
 ```text
             try:
@@ -475,7 +475,7 @@ def test_query_token(engine, column):
 - Scanned dist: `pyyaml-6.0.3-cp310-cp310-macosx_10_13_x86_64.whl` (`214ed4befebe12df36bcc8bc2b64b396ca31be9304b8f59e25c11cf94a4c033b`)
 - Installed wheel: `pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`b8bb0864c5a28024fac8a632c443c87c5aa6f215c0b126c449ae1a150412f31d`); line identical: same
 - Match: `__import__(`
-- Justification: UnsafeLoader python/object constructors; NIJA must use safe_load (unchanged).
+- Justification: yaml/constructor.py:551 `__import__(module_name)` in `find_python_name`, same `if unsafe:` guard as row 25 but the python/name and python/object path; unreachable from `safe_load`.
 
 ```text
             try:
@@ -490,7 +490,7 @@ def test_query_token(engine, column):
 - Scanned dist: `pyyaml-6.0.3-cp310-cp310-macosx_10_13_x86_64.whl` (`214ed4befebe12df36bcc8bc2b64b396ca31be9304b8f59e25c11cf94a4c033b`)
 - Installed wheel: `pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`b8bb0864c5a28024fac8a632c443c87c5aa6f215c0b126c449ae1a150412f31d`); line identical: same
 - Match: `getattr(module,`
-- Justification: UnsafeLoader python/object constructors; NIJA must use safe_load (unchanged).
+- Justification: yaml/constructor.py:563 `getattr(module, object_name)` returns the attribute resolved after the guarded import in rows 25/26; only reached on the unsafe-loader path NIJA does not use.
 
 ```text
                     % (object_name, module.__name__), mark)
@@ -535,7 +535,7 @@ Binary file/s detected in package:
 - Scanned dist: `sqlalchemy-2.0.58-cp310-cp310-macosx_11_0_arm64.whl` (`d701a78738b23697270e892924a9a6b56575945ed92f98a46acc3df182ed3e67`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `open(`
-- Justification: testing/profiling.py writes .profile stats files; not a shell profile.
+- Justification: sqlalchemy/testing/profiling.py:200 `open(self.fname)` reads SQLAlchemy's own profiling stats file in its test harness (scanned macOS cp310 dist; line identical in the installed Linux cp311 wheel). Not a shell profile/autostart file; NIJA has 0 imports of `sqlalchemy.testing`.
 
 ```text
         try:
@@ -550,7 +550,7 @@ Binary file/s detected in package:
 - Scanned dist: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `open(`
-- Justification: testing/profiling.py writes .profile stats files; not a shell profile.
+- Justification: Same line as row 30 (`_read` of the profiling stats file) reported again from the installed Linux cp311 wheel itself; test-harness only, 0 NIJA imports of `sqlalchemy.testing`.
 
 ```text
         try:
@@ -565,7 +565,7 @@ Binary file/s detected in package:
 - Scanned dist: `sqlalchemy-2.0.58-cp310-cp310-macosx_11_0_arm64.whl` (`d701a78738b23697270e892924a9a6b56575945ed92f98a46acc3df182ed3e67`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `open(`
-- Justification: testing/profiling.py writes .profile stats files; not a shell profile.
+- Justification: sqlalchemy/testing/profiling.py:219 `open(self.fname, "w")` in `_write` rewrites the profiling stats file named by the test config (scanned macOS cp310 dist); not ~/.profile or any autostart path. Test harness only.
 
 ```text
         print("Writing profile file %s" % self.fname)
@@ -580,7 +580,7 @@ Binary file/s detected in package:
 - Scanned dist: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `open(`
-- Justification: testing/profiling.py writes .profile stats files; not a shell profile.
+- Justification: Same `_write` line as row 32, reported from the installed Linux cp311 wheel; test harness only.
 
 ```text
         print("Writing profile file %s" % self.fname)
@@ -595,7 +595,7 @@ Binary file/s detected in package:
 - Scanned dist: `sqlalchemy-2.0.58-cp310-cp310-macosx_11_0_arm64.whl` (`d701a78738b23697270e892924a9a6b56575945ed92f98a46acc3df182ed3e67`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `".profile"`
-- Justification: testing/profiling.py writes .profile stats files; not a shell profile.
+- Justification: sqlalchemy/testing/profiling.py:303 builds a cProfile dump filename with default extension ".profile" (`stats.dump_stats(dumpfile)`) only when `--write-profiles` dumping is enabled; matched the '.profile' string (scanned macOS cp310 dist).
 
 ```text
         test_name = _current_test.split(".")[-1]
@@ -610,7 +610,7 @@ Binary file/s detected in package:
 - Scanned dist: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `".profile"`
-- Justification: testing/profiling.py writes .profile stats files; not a shell profile.
+- Justification: Same `.profile` dump-filename line as row 34, reported from the installed Linux cp311 wheel; test harness only.
 
 ```text
         test_name = _current_test.split(".")[-1]
@@ -2600,7 +2600,7 @@ try:
 - Scanned dist: `sqlalchemy-2.0.58-cp310-cp310-macosx_11_0_arm64.whl` (`d701a78738b23697270e892924a9a6b56575945ed92f98a46acc3df182ed3e67`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `os.remove(`
-- Justification: dialects/sqlite/provision.py os.remove() of test database files during test provisioning.
+- Justification: sqlalchemy/dialects/sqlite/provision.py:136 `os.remove(attach_path)` deletes a stale per-test attached SQLite database in SQLAlchemy's test provisioning (scanned macOS cp310 dist). Provisioning runs only under SQLAlchemy's pytest plugin.
 
 ```text
         if os.path.exists(attach_path):
@@ -2615,7 +2615,7 @@ try:
 - Scanned dist: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `os.remove(`
-- Justification: dialects/sqlite/provision.py os.remove() of test database files during test provisioning.
+- Justification: Same `os.remove(attach_path)` line as row 171, reported from the installed Linux cp311 wheel; test provisioning only.
 
 ```text
         if os.path.exists(attach_path):
@@ -2630,7 +2630,7 @@ try:
 - Scanned dist: `sqlalchemy-2.0.58-cp310-cp310-macosx_11_0_arm64.whl` (`d701a78738b23697270e892924a9a6b56575945ed92f98a46acc3df182ed3e67`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `.read(`
-- Justification: dialects/oracle/cx_oracle.py LOB .read() of a database value.
+- Justification: sqlalchemy/dialects/oracle/cx_oracle.py:888 `outconverter=lambda value: value.read()` reads an Oracle LOB value returned by the database driver (scanned macOS cp310 dist); not a filesystem read. NIJA has no Oracle driver dependency.
 
 ```text
                                 # the driver will await the read coroutine
@@ -2645,7 +2645,7 @@ try:
 - Scanned dist: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `.read(`
-- Justification: dialects/oracle/cx_oracle.py LOB .read() of a database value.
+- Justification: Same Oracle LOB `value.read()` line as row 173, reported from the installed Linux cp311 wheel.
 
 ```text
                                 # the driver will await the read coroutine
@@ -2660,7 +2660,7 @@ try:
 - Scanned dist: `sqlalchemy-2.0.58-cp310-cp310-macosx_11_0_arm64.whl` (`d701a78738b23697270e892924a9a6b56575945ed92f98a46acc3df182ed3e67`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `fetch(`
-- Justification: dialects/oracle/base.py docstring 'fetch(' name match describing FETCH FIRST; no network.
+- Justification: sqlalchemy/dialects/oracle/base.py:421 is reStructuredText module documentation ('Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)'); `fetch(` refers to SQL FETCH FIRST, not an HTTP download (scanned macOS cp310 dist).
 
 ```text
 Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
@@ -2673,7 +2673,7 @@ Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
 - Scanned dist: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `fetch(`
-- Justification: dialects/oracle/base.py docstring 'fetch(' name match describing FETCH FIRST; no network.
+- Justification: Same documentation line as row 175, reported under `capability-network-download` from the installed Linux cp311 wheel.
 
 ```text
 Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
@@ -2686,7 +2686,7 @@ Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
 - Scanned dist: `sqlalchemy-2.0.58-cp310-cp310-macosx_11_0_arm64.whl` (`d701a78738b23697270e892924a9a6b56575945ed92f98a46acc3df182ed3e67`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `fetch(`
-- Justification: dialects/oracle/base.py same docstring 'fetch(' name match; no network.
+- Justification: Same documentation line as row 175, reported under `capability-network-outbound` (scanned macOS cp310 dist); no socket or HTTP code on or near the line.
 
 ```text
 Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
@@ -2699,7 +2699,7 @@ Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
 - Scanned dist: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `fetch(`
-- Justification: dialects/oracle/base.py same docstring 'fetch(' name match; no network.
+- Justification: Same documentation line as row 177, `capability-network-outbound`, from the installed Linux cp311 wheel.
 
 ```text
 Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
@@ -2712,7 +2712,7 @@ Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
 - Scanned dist: `sqlalchemy-2.0.58-cp310-cp310-macosx_11_0_arm64.whl` (`d701a78738b23697270e892924a9a6b56575945ed92f98a46acc3df182ed3e67`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `eval(`
-- Justification: orm/_orm_constructors.py docstring about eval() of relationship() string arguments (documented, developer-supplied strings).
+- Justification: sqlalchemy/orm/_orm_constructors.py:1379 is the `relationship()` docstring warning that string arguments are evaluated with `eval()` (scanned macOS cp310 dist). No process is spawned; the eval applies to developer-written mapper strings, which NIJA's models supply as literals.
 
 ```text
       .. warning:: When passed as a Python-evaluable string, the
@@ -2727,7 +2727,7 @@ Notes on LIMIT / OFFSET emulation (when fetch() method cannot be used)
 - Scanned dist: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`)
 - Installed wheel: `sqlalchemy-2.0.58-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` (`3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`); line identical: same
 - Match: `eval(`
-- Justification: orm/_orm_constructors.py docstring about eval() of relationship() string arguments (documented, developer-supplied strings).
+- Justification: Same `relationship()` docstring warning as row 179, reported from the installed Linux cp311 wheel.
 
 ```text
       .. warning:: When passed as a Python-evaluable string, the
