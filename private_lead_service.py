@@ -96,15 +96,17 @@ class PrivateLeadService:
             if "crm_claim_token" not in columns:
                 conn.execute("ALTER TABLE private_lead_dispatch ADD COLUMN crm_claim_token TEXT")
                 conn.execute("ALTER TABLE private_lead_dispatch ADD COLUMN crm_claim_until REAL NOT NULL DEFAULT 0")
-                # The old worker may have reached Apollo on a recorded retry.
+            if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
+                # The old worker may have reached Apollo before recording an attempt.
                 conn.execute(
                     """UPDATE website_lead_crm_sync
                        SET state='uncertain', next_attempt_at=0,
-                           last_error_code='legacy_retry_requires_reconciliation', updated_at=?
-                       WHERE state='pending' AND attempts>0
+                           last_error_code='legacy_dispatch_requires_reconciliation', updated_at=?
+                       WHERE state IN ('pending', 'sending')
                          AND event_key IN (SELECT event_key FROM private_lead_dispatch)""",
                     (crm._now_iso(),),
                 )
+                conn.execute("PRAGMA user_version = 1")
             conn.execute("""CREATE INDEX IF NOT EXISTS idx_private_lead_mail_due
                             ON private_lead_dispatch(mail_state, next_attempt)""")
 
@@ -251,10 +253,10 @@ class PrivateLeadService:
 
     def dispatch_crm(self) -> bool:
         """Send one private intake claim and fence any stale finalization."""
-        now = time.time()
         token = uuid4().hex
         with closing(intake._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = time.time()
             conn.execute(
                 """UPDATE website_lead_crm_sync
                    SET state='uncertain', last_error_code='claim_expired', updated_at=?
@@ -284,9 +286,10 @@ class PrivateLeadService:
             )
 
         state, error = self._send_crm_contact(dict(row))
-        now = time.time()
-        next_attempt = now + 60 * 2 ** row["attempts"] if state == "pending" else 0
         with closing(intake._connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            now = time.time()
+            next_attempt = now + 60 * 2 ** row["attempts"] if state == "pending" else 0
             updated = conn.execute(
                 """UPDATE website_lead_crm_sync
                    SET state=?, last_error_code=?, next_attempt_at=?, updated_at=?
