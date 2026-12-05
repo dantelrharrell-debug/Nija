@@ -296,8 +296,29 @@ _PUBLIC_QUOTE_BACKOFF_S = 20.0
 _PUBLIC_QUOTE_CALLER_WAIT_S = 0.15
 
 
-def _strict_public_quote_payload(payload: Any) -> float:
-    """Accept only one successful native Kraken Ticker response."""
+# Exact legacy result keys verified against Kraken's public AssetPairs feed.
+# For ordinary pairs, require the exact requested compact pair. Do not strip
+# Kraken asset prefixes heuristically: X-prefixed assets can be distinct.
+_KRAKEN_USD_TICKER_ALIASES = {
+    "BTCUSD": ("XBTUSD", "XXBTZUSD"),
+    "XBTUSD": ("XXBTZUSD",),
+    "DOGEUSD": ("XDGUSD",),
+    "ETCUSD": ("XETCZUSD",),
+    "ETHUSD": ("XETHZUSD",),
+    "EURUSD": ("ZEURZUSD",),
+    "GBPUSD": ("ZGBPZUSD",),
+    "LTCUSD": ("XLTCZUSD",),
+    "MLNUSD": ("XMLNZUSD",),
+    "USDTUSD": ("USDTZUSD",),
+    "XLMUSD": ("XXLMZUSD",),
+    "XMRUSD": ("XXMRZUSD",),
+    "XRPUSD": ("XXRPZUSD",),
+    "ZECUSD": ("XZECZUSD",),
+}
+
+
+def _strict_public_quote_payload(payload: Any, requested_pair: str) -> float:
+    """Accept only one successful native Kraken ticker for the requested USD pair."""
     if not isinstance(payload, Mapping):
         return 0.0
     if payload.get("error") != []:
@@ -305,7 +326,9 @@ def _strict_public_quote_payload(payload: Any) -> float:
     results = payload.get("result")
     if not isinstance(results, Mapping) or len(results) != 1:
         return 0.0
-    row = next(iter(results.values()))
+    pair, row = next(iter(results.items()))
+    if pair != requested_pair and pair not in _KRAKEN_USD_TICKER_ALIASES.get(requested_pair, ()):
+        return 0.0
     if not isinstance(row, Mapping):
         return 0.0
     last = row.get("c")
@@ -355,8 +378,9 @@ def _bounded_public_usd_quote(broker: Any, symbol: str) -> float:
             def read_public_price() -> None:
                 price = 0.0
                 try:
-                    response = reader("Ticker", {"pair": symbol.replace("-", "")})
-                    price = _strict_public_quote_payload(response)
+                    requested_pair = symbol.replace("-", "")
+                    response = reader("Ticker", {"pair": requested_pair})
+                    price = _strict_public_quote_payload(response, requested_pair)
                 except BaseException:
                     price = 0.0
                 finally:
