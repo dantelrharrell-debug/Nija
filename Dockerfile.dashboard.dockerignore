@@ -1,0 +1,212 @@
+# Dashboard-only build context. Identical to .dockerignore except that the
+# two modules founder_dashboard.py imports from cache/ are re-included.
+# Root .dockerignore (and therefore the trading image) is unchanged.
+__pycache__
+*.pyc
+.gitignore
+.env
+.env.build
+venv/
+.venv/
+node_modules/
+*.log
+
+# Docker-related files (not needed in container)
+docker-compose.yml
+docker-compose.yaml
+Dockerfile.*
+
+# Prevent local shadowing of pip package names
+coinbase
+coinbase_advanced
+coinbase_advanced_py
+coinbase-advanced
+
+# IDEs / editors
+.vscode/
+.idea/
+.devcontainer/
+
+# Git-related
+.github/
+.gitleaks.toml
+.pre-commit-config.yaml
+.pre-commit-hooks/
+.secrets.baseline
+
+# Test files and directories
+test_*.py
+!bot/test_*.py
+!bot/tests/test_*.py
+*.backup
+*.bak
+*.old
+*.save
+*.orig
+*.rej
+*.swp
+
+# Coverage and test reports
+.coverage
+htmlcov/
+.pytest_cache/
+*_test_results.json
+
+# Documentation (not needed at runtime)
+*.md
+!README.md
+
+# Archive directory (old implementations)
+archive/
+
+# Results and data directories (generated at runtime)
+results/
+data/
+cache/
+!cache/__init__.py
+!cache/redis_client.py
+
+# Mobile app directories (not needed for bot)
+mobile/
+frontend/
+ui/
+
+# Kubernetes configs (not needed at runtime)
+k8s/
+
+# Security reports
+security-reports/
+chaos-results/
+all-reports/
+all-chaos-results/
+security_metrics.json
+bandit-report.json
+safety-report.json
+
+# Build and deployment artifacts
+build/
+dist/
+*.sha256
+.railway-*
+.render-*
+.redeploy*
+
+# Additional Python directories
+pip-wheel-metadata/
+
+# Database files (not needed in build)
+*.db
+*.db-journal
+vault.db
+users.db
+
+# State files (generated at runtime)
+.nija_kill_switch_state.json
+.nija_trading_state.json
+test_state.json
+*.jsonl
+
+# Scripts not needed at runtime
+scripts/*
+# Allow approved read-only NIJA lead diagnostics in the production image.
+!scripts/nija_lead_storage_preflight.py
+!scripts/prepare_mobile_schema.py
+!scripts/nija_lead_delivery_reconciliation_readonly.py
+# Read-only recovery diagnostics are required IN the running Render container.
+# Build-time omission would prevent safe SQLite backup and account-state audit.
+!scripts/nija_trade_ledger_snapshot_v436.py
+!scripts/nija_ledger_evidence_v438.py
+!scripts/nija_offline_kraken_csv_audit_v440.py
+!scripts/nija_kraken_readonly_history_collector_v441.py
+!scripts/nija_kraken_failure_receipt_triage_v464.py
+!scripts/nija_state_store_persistence_audit_v441.py
+!scripts/nija_account_state_offhost_evidence_v449.py
+!scripts/nija_legacy_global_state_evidence_v462.py
+!scripts/nija_startup_attempt_audit_v441.py
+!scripts/nija_account_state_diagnostics.py
+!scripts/redis_connectivity_check.sh
+!scripts/credential_diagnostics.sh
+!scripts/kraken_credential_aliases.sh
+!scripts/debug_startup_safe_mode.sh
+!scripts/production_bootstrap.sh
+!scripts/three_venue_config_check.py
+!scripts/render_entrypoint.sh
+!scripts/apply_startup_handoff_fix.py
+!scripts/apply_canonical_launcher_v26.py
+!scripts/apply_kraken_recovery_coordinator_single_owner_v400.py
+!scripts/apply_execution_proof_startup_isolation_v339.py
+!scripts/apply_execution_proof_freshness_truth_v375.py
+!scripts/apply_execution_proof_recovery_retry_v401.py
+!scripts/apply_execution_verification_source_alignment_v402.py
+!scripts/apply_activation_publication_fast_path_v376.py
+!scripts/apply_kraken_coverage_truth_fairness_v385.py
+!scripts/apply_user_readiness_deadline_convergence_v390.py
+!scripts/apply_user_refresh_stale_inflight_v409.py
+!scripts/apply_capital_brain_init_nonblocking_v414.py
+!scripts/apply_kraken_authoritative_wait_v398.py
+!scripts/apply_kraken_inflight_readiness_v399.py
+!scripts/apply_kraken_margin_protection_chain_v386.py
+!scripts/apply_kraken_margin_four_way_supervisor_v387.py
+!scripts/apply_protection_binding_precision_v391.py
+!scripts/apply_writer_generation_handoff_v45.py
+!scripts/apply_render_signal_forwarding_v262.py
+!scripts/apply_render_outreach_frontdoor.py
+!scripts/canonical_runtime_launcher_v26.py
+!scripts/render_memory_pressure_guard.py
+!scripts/public_market_observer_v428.py
+!scripts/apply_direct_broker_prebootstrap_v27.py
+!scripts/install_sitecustomize_defer_guard.py
+!scripts/runtime_entrypoint_attestation.py
+!scripts/nija_trade_ledger_snapshot_v436.py
+check_*.py
+verify_*.py
+validate_*.py
+!validate_broker_credentials.py
+diagnose_*.py
+deploy_*.py
+generate_*.py
+demo_*.py
+example_*.py
+calculate_*.py
+analyze_*.py
+simulate_*.py
+fix_*.py
+run_*_backtest.py
+run_*_paper_trading.py
+profitability_audit_report.py
+alpha_onboarding.py
+PROFITABILITY_INTEGRATION_*.py
+
+# Test shell scripts
+test_*.sh
+setup-mobile.sh
+restart_nija.sh
+
+# Capacitor and mobile build files
+.capacitor/
+capacitor.config.ts
+capacitor.config.json
+*.apk
+*.aab
+*.ipa
+*.dSYM.zip
+package.json
+package-lock.json
+
+# Deployment configs (not needed in container)
+railway.json
+render.yaml
+# Include only the configuration and reviewed migration entry files for API startup.
+alembic/**
+!alembic/env.py
+!alembic/versions/
+alembic/versions/**
+!alembic/versions/001_initial.py
+!alembic/versions/add_education_mode.py
+!alembic/versions/mobile_schema_merge.py
+
+# Miscellaneous
+docs/
+examples/
+curriculum/
+scanner.out

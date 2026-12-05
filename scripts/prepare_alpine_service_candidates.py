@@ -128,7 +128,12 @@ def main() -> None:
     deps_stage = dependency_stage(Path("Dockerfile").read_text(encoding="utf-8"))
     for name in _REPLACEMENTS:
         candidate = prepare_service_candidate(name, Path(name).read_text(encoding="utf-8"), deps_stage)
-        (args.output_dir / (name + ".alpine")).write_text(candidate, encoding="utf-8")
+        output = args.output_dir / (name + ".alpine")
+        output.write_text(candidate, encoding="utf-8")
+        ignore = Path(name + ".dockerignore")
+        if ignore.is_file():
+            # BuildKit reads <Dockerfile>.dockerignore beside the Dockerfile it builds.
+            Path(str(output) + ".dockerignore").write_bytes(ignore.read_bytes())
 
 
 if __name__ == "__main__":
