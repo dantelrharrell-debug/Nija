@@ -49,7 +49,7 @@ _REPLACEMENTS = {
          "       | grep -Eq '^(curl|libcurl4t64|libpq5)(:[a-z0-9-]+)? installed$' \\\n"
          "    && rm -rf /var/lib/apt/lists/*",
          f"RUN apk upgrade --no-cache && apk add --no-cache bash {_RUNTIME_PACKAGES} \\\n"
-         "    && ! apk info -e curl libcurl"),
+         "    && ! apk info -e curl && ! apk info -e libcurl"),
         ('RUN /opt/venv/bin/python -I -c "import psycopg2"', 'RUN python -I -c "import psycopg2"'),
         (_WHEEL_LIBPQ, _ALPINE_LIBPQ),
         ("RUN useradd -m -u 1000 nija && chown -R nija:nija /app",
