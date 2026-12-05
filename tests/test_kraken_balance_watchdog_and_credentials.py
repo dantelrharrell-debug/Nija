@@ -104,20 +104,36 @@ def test_watchdog_respects_retired_worker_thread_ceiling(monkeypatch, caplog, bl
     assert "CRITICAL" in caplog.text
 
 
-def test_watchdog_window_cap_and_backoff_fail_closed(monkeypatch, caplog, blocked_thread):
+class _ListHandler(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+def test_watchdog_window_cap_and_backoff_fail_closed(monkeypatch, blocked_thread):
     monkeypatch.setenv("NIJA_KRAKEN_BALANCE_WATCHDOG_ENABLED", "1")
     v287 = _load_v287(monkeypatch)
-    now = time.monotonic()
-    caplog.set_level(logging.WARNING)
-    v287._WATCHDOG_HISTORY[1] = [now - 5.0]
-    flight = _flight(31.0, blocked_thread)
-    _install_flights(monkeypatch, v287, {1: flight})
-    assert v287._retire_stale_flights() == 0
-    assert "reason=backoff" in caplog.text
-    v287._WATCHDOG_HISTORY[1] = [now - 500.0, now - 400.0, now - 200.0]
-    assert v287._retire_stale_flights() == 0
-    assert "reason=window_cap_reached" in caplog.text
-    assert "retired" not in flight
+    handler = _ListHandler()
+    logger = v287.LOGGER
+    monkeypatch.setattr(logger, "disabled", False)
+    monkeypatch.setattr(logger, "level", logging.DEBUG)
+    logger.addHandler(handler)
+    try:
+        now = time.monotonic()
+        v287._WATCHDOG_HISTORY[1] = [now - 5.0]
+        flight = _flight(31.0, blocked_thread)
+        _install_flights(monkeypatch, v287, {1: flight})
+        assert v287._retire_stale_flights() == 0
+        assert any("reason=backoff" in m for m in handler.messages)
+        v287._WATCHDOG_HISTORY[1] = [now - 500.0, now - 400.0, now - 200.0]
+        assert v287._retire_stale_flights() == 0
+        assert any("reason=window_cap_reached" in m for m in handler.messages)
+        assert "retired" not in flight
+    finally:
+        logger.removeHandler(handler)
 
 
 def test_watchdog_bounds_keep_ttl_and_rate_values(monkeypatch):
@@ -171,6 +187,7 @@ def _patched_private_call(monkeypatch):
     monkeypatch.setattr(v286, "_broker_module", lambda: types.SimpleNamespace(KrakenBroker=FakeKrakenBroker))
     monkeypatch.setattr(v286, "_read_rate_delay", lambda *_a, **_k: (0.0, "monitoring"))
     monkeypatch.setattr(v286, "_instance_rate_gate", lambda _broker: threading.Lock())
+    monkeypatch.setattr(v286._WORKER_CONTEXT, "flight", None, raising=False)
     assert v286._patch_private_read_prewait() is True
     return v286, FakeKrakenBroker(), calls
 
@@ -464,3 +481,116 @@ def test_worker_retired_during_pacing_wait_sends_nothing(monkeypatch):
     finally:
         v286._WORKER_CONTEXT.flight = None
     assert calls == []
+
+
+def _priority_broker(monkeypatch, enabled=True):
+    from bot import runtime_kraken_position_refresh_liveness_v286_patch as v286
+
+    order = []
+    gate = threading.Lock()
+
+    class FakeKrakenBroker:
+        account_identifier = "platform"
+
+        def _kraken_private_call(self, method, **kwargs):
+            order.append(method)
+            time.sleep(0.01)
+            return {"error": [], "result": {}}
+
+    monkeypatch.setattr(v286, "_broker_module", lambda: types.SimpleNamespace(KrakenBroker=FakeKrakenBroker))
+    monkeypatch.setattr(v286, "_read_rate_delay", lambda *_a, **_k: (0.0, "monitoring"))
+    monkeypatch.setattr(v286, "_instance_rate_gate", lambda _broker: gate)
+    monkeypatch.setattr(v286, "_BALANCE_WAITERS", {})
+    monkeypatch.setattr(v286._WORKER_CONTEXT, "flight", None, raising=False)
+    if enabled:
+        monkeypatch.setenv("NIJA_KRAKEN_BALANCE_PRIORITY_ENABLED", "1")
+    else:
+        monkeypatch.delenv("NIJA_KRAKEN_BALANCE_PRIORITY_ENABLED", raising=False)
+    assert v286._patch_private_read_prewait() is True
+    return v286, FakeKrakenBroker(), gate, order
+
+
+def _start(broker, method):
+    thread = threading.Thread(target=broker._kraken_private_call, args=(method,), daemon=True)
+    thread.start()
+    return thread
+
+
+def _wait_until(predicate, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert time.monotonic() < deadline
+        time.sleep(0.005)
+
+
+def test_balance_priority_is_off_by_default(monkeypatch):
+    v286, broker, _gate, order = _priority_broker(monkeypatch, enabled=False)
+    broker._kraken_private_call("Balance")
+    assert order == ["Balance"] and v286._BALANCE_WAITERS == {}
+
+
+@pytest.mark.parametrize("trial", range(10))
+def test_waiting_balance_goes_before_queued_reads(monkeypatch, trial):
+    v286, broker, gate, order = _priority_broker(monkeypatch)
+    gate.acquire()
+    readers = [_start(broker, "OpenPositions") for _ in range(3)]
+    time.sleep(0.02)
+    balance = _start(broker, "Balance")
+    _wait_until(lambda: v286._BALANCE_WAITERS.get(id(broker)) == 1)
+    later = [_start(broker, "TradeBalance") for _ in range(2)]
+    time.sleep(0.02)
+    gate.release()
+    for thread in readers + [balance] + later:
+        thread.join(5.0)
+    assert order[0] == "Balance"
+    assert sorted(order) == sorted(["Balance", "OpenPositions", "OpenPositions", "OpenPositions",
+                                    "TradeBalance", "TradeBalance"])
+    assert v286._BALANCE_WAITERS == {}
+
+
+def test_non_balance_yield_is_bounded(monkeypatch):
+    v286, broker, _gate, order = _priority_broker(monkeypatch)
+    monkeypatch.setattr(v286, "_BALANCE_PRIORITY_MAX_YIELD_S", 0.2)
+    v286._BALANCE_WAITERS[id(broker)] = 1
+    handler = _ListHandler()
+    v286.LOGGER.addHandler(handler)
+    monkeypatch.setattr(v286.LOGGER, "disabled", False)
+    monkeypatch.setattr(v286.LOGGER, "level", logging.DEBUG)
+    try:
+        started = time.monotonic()
+        broker._kraken_private_call("OpenPositions")
+        elapsed = time.monotonic() - started
+    finally:
+        v286.LOGGER.removeHandler(handler)
+    assert order == ["OpenPositions"]
+    assert 0.15 <= elapsed < 1.5
+    assert any("YIELD_BOUND" in m for m in handler.messages)
+
+
+def test_balance_priority_keeps_pacing_and_mutating_calls(monkeypatch):
+    v286, broker, gate, order = _priority_broker(monkeypatch)
+    paced = []
+    monkeypatch.setattr(v286, "_read_rate_delay", lambda _b, method, *_a: paced.append(method) or (0.0, "monitoring"))
+    monkeypatch.setattr(v286, "_mutating_methods", lambda: {"AddOrder"})
+    v286._BALANCE_WAITERS[id(broker)] = 1
+    gate.acquire()
+    try:
+        broker._kraken_private_call("AddOrder")
+    finally:
+        gate.release()
+        v286._BALANCE_WAITERS.clear()
+    broker._kraken_private_call("Balance")
+    assert order == ["AddOrder", "Balance"] and paced == ["Balance"]
+
+
+def test_balance_waiter_released_when_gate_acquire_fails(monkeypatch):
+    v286, broker, _gate, _order = _priority_broker(monkeypatch)
+
+    class BrokenGate:
+        def acquire(self):
+            raise RuntimeError("gate_unavailable")
+
+    monkeypatch.setattr(v286, "_instance_rate_gate", lambda _broker: BrokenGate())
+    with pytest.raises(RuntimeError, match="gate_unavailable"):
+        broker._kraken_private_call("Balance")
+    assert v286._BALANCE_WAITERS == {}

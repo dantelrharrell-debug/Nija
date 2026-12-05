@@ -251,6 +251,75 @@ def _read_rate_delay(broker: Any, method: str, args: tuple[Any, ...], kwargs: di
     return max(0.0, remaining), "global"
 
 
+_BALANCE_PRIORITY_ENV = "NIJA_KRAKEN_BALANCE_PRIORITY_ENABLED"
+_BALANCE_PRIORITY_MAX_YIELD_S = 15.0
+_BALANCE_PRIORITY_COND = threading.Condition()
+_BALANCE_WAITERS: dict[int, int] = {}
+
+
+def _balance_priority_enabled() -> bool:
+    """Balance-first gate ordering is opt-in; default ordering is unchanged."""
+    return os.getenv(_BALANCE_PRIORITY_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _balance_waiter(broker: Any, delta: int) -> None:
+    key = id(broker)
+    with _BALANCE_PRIORITY_COND:
+        count = _BALANCE_WAITERS.get(key, 0) + delta
+        if count > 0:
+            _BALANCE_WAITERS[key] = count
+        else:
+            _BALANCE_WAITERS.pop(key, None)
+        _BALANCE_PRIORITY_COND.notify_all()
+
+
+def _acquire_read_gate(broker: Any, gate: Any, method: str) -> None:
+    """Acquire the per-broker read gate, letting a waiting Balance read go first.
+
+    Only ordering changes: every caller still holds the same gate, computes the
+    same configured pacing inside it and signs through the unchanged private
+    call. A non-Balance read defers to a waiting Balance read for at most
+    ``_BALANCE_PRIORITY_MAX_YIELD_S`` and then proceeds in normal order.
+    """
+    if method == "Balance" or not _balance_priority_enabled():
+        gate.acquire()
+        return
+    key = id(broker)
+    deadline = time.monotonic() + _BALANCE_PRIORITY_MAX_YIELD_S
+    yielded = False
+    while True:
+        with _BALANCE_PRIORITY_COND:
+            while _BALANCE_WAITERS.get(key, 0) > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                yielded = True
+                _BALANCE_PRIORITY_COND.wait(remaining)
+        gate.acquire()
+        with _BALANCE_PRIORITY_COND:
+            pending = _BALANCE_WAITERS.get(key, 0) > 0
+        if not pending or time.monotonic() >= deadline:
+            if pending:
+                LOGGER.warning(
+                    "KRAKEN_READ_BALANCE_PRIORITY_V286_YIELD_BOUND marker=%s account=%s method=%s "
+                    "max_yield_s=%.1f proceeding_in_normal_order=true",
+                    MARKER,
+                    str(getattr(broker, "account_identifier", "unknown")),
+                    method or "unknown",
+                    _BALANCE_PRIORITY_MAX_YIELD_S,
+                )
+            elif yielded:
+                LOGGER.info(
+                    "KRAKEN_READ_BALANCE_PRIORITY_V286_YIELDED marker=%s account=%s method=%s",
+                    MARKER,
+                    str(getattr(broker, "account_identifier", "unknown")),
+                    method or "unknown",
+                )
+            return
+        gate.release()
+        yielded = True
+
+
 def _instance_rate_gate(broker: Any) -> threading.Lock:
     gate = getattr(broker, "_nija_kraken_read_rate_gate_v286", None)
     if gate is not None and callable(getattr(gate, "acquire", None)):
@@ -287,7 +356,15 @@ def _patch_private_read_prewait() -> bool:
         if method in _mutating_methods():
             return original(self, *args, **kwargs)
         gate = _instance_rate_gate(self)
-        with gate:
+        balance_waiting = method == "Balance" and _balance_priority_enabled()
+        if balance_waiting:
+            _balance_waiter(self, +1)
+        try:
+            _acquire_read_gate(self, gate, method)
+        finally:
+            if balance_waiting:
+                _balance_waiter(self, -1)
+        try:
             flight = _current_worker_flight(method)
             _abort_if_flight_retired(self, flight)
             _mark_flight_progress(flight, "gate_acquired")
@@ -312,6 +389,8 @@ def _patch_private_read_prewait() -> bool:
             finally:
                 _mark_gate_progress(self)
                 _mark_flight_progress(flight, "request_finished")
+        finally:
+            gate.release()
 
     private_v286.__name__ = "private_v286"
     setattr(private_v286, _PATCH_ATTR, True)
