@@ -276,7 +276,11 @@ def _patch_v286_finish_flight() -> bool:
             rows = _build_observation_rows(broker, observation)
             with v286._AUTH_LOCK, _LOCK:
                 fresh = _fresh_observation(broker, not_before=started_at)
-                if fresh is not None and fresh.get("identity") is observation["identity"]:
+                if (
+                    not flight.get("retired")
+                    and fresh is not None
+                    and fresh.get("identity") is observation["identity"]
+                ):
                     generation = v286._record_snapshot_success(broker, rows)
                     flight["result"] = v286._PublishedBalanceRows(rows, generation)
                     flight["error"] = None

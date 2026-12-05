@@ -84,7 +84,7 @@ def test_authoritative_position_single_flight_reuses_inflight(monkeypatch):
     release = threading.Event()
     calls = []
 
-    def fetch(_broker):
+    def fetch(_broker, *, record_failure):
         calls.append(1)
         started.set()
         release.wait(2)

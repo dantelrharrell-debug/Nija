@@ -202,16 +202,24 @@ def _patch_v286_new_flight() -> bool:
             age_s = float(observation.get("age_s", 0.0) or 0.0)
             pre_attempt_age_s = max(0.0, started_at - observed_at)
             v312 = _v312()
-            rows_builder = getattr(v312, "_rows_from_observation", None)
-            if not callable(rows_builder):
-                raise RuntimeError("v312_rows_from_observation_unavailable")
-            rows = rows_builder(broker, observation)
-            flight["result"] = [dict(row) for row in rows]
-            flight["error"] = None
-            flight["finished_at"] = time.monotonic()
-            event = flight.get("event")
-            if callable(getattr(event, "set", None)):
-                event.set()
+            rows = v312._build_observation_rows(broker, observation)
+            identity = observation.get("identity")
+            with v286._AUTH_LOCK, v312._LOCK:
+                fresh = _recent_observation(broker)
+                can_publish = (
+                    not flight.get("retired")
+                    and identity is not None
+                    and fresh is not None
+                    and fresh.get("identity") is identity
+                )
+                if can_publish:
+                    generation = v286._record_snapshot_success(broker, rows)
+                    flight["result"] = v286._PublishedBalanceRows(rows, generation)
+                    flight["error"] = None
+                    flight["finished_at"] = time.monotonic()
+                    flight["event"].set()
+            if not can_publish:
+                return original(flight, broker)
             LOGGER.critical(
                 "KRAKEN_RECENT_BALANCE_PREWAIT_V319_REUSED marker=%s account=%s held_assets=%d "
                 "observation_age_s=%.3f pre_attempt_age_s=%.3f authenticated_balance=true "

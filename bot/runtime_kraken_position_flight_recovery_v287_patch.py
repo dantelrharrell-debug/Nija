@@ -141,6 +141,9 @@ def _retire_stale_flights() -> int:
             if not reason:
                 continue
             if flights.get(key) is flight:
+                # Retirement and publication share the v286 lock. A worker
+                # finishing late no longer owns this account's evidence.
+                flight["retired"] = True
                 flights.pop(key, None)
                 retired.append((int(key), age, hard_age, reason))
 

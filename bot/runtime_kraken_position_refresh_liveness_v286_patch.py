@@ -42,7 +42,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import wraps
 from typing import Any
 
@@ -554,45 +554,48 @@ class _InFlightBalanceRows(list):
         self.generation = generation
 
 
-def _fetch_unpublished_authoritative_rows(broker: Any) -> list[dict[str, Any]]:
+def _fetch_unpublished_authoritative_rows(
+    broker: Any, *, record_failure: Callable[[Any, str], None] | None = None
+) -> list[dict[str, Any]]:
+    fail = record_failure if record_failure is not None else _record_snapshot_failure
     if broker is None or not _connected(broker):
         if broker is not None:
-            _record_snapshot_failure(broker, "kraken_broker_not_connected")
+            fail(broker, "kraken_broker_not_connected")
         raise RuntimeError("kraken_broker_not_connected")
     private_call = getattr(broker, "_kraken_private_call", None)
     if not callable(private_call):
-        _record_snapshot_failure(broker, "kraken_private_call_unavailable")
+        fail(broker, "kraken_private_call_unavailable")
         raise RuntimeError("kraken_private_call_unavailable")
     before_seq = _busy_seq(broker)
     category = _category_from_call(broker, "Balance", ("Balance",), {})
     try:
         response = private_call("Balance", category=category)
     except BaseException as exc:
-        _record_snapshot_failure(broker, f"{type(exc).__name__}:{exc}")
+        fail(broker, f"{type(exc).__name__}:{exc}")
         raise
     after_seq = _busy_seq(broker)
     if after_seq > before_seq:
         reason = f"local_read_contention_during_authoritative_position_fetch:{before_seq}->{after_seq}"
-        _record_snapshot_failure(broker, reason)
+        fail(broker, reason)
         raise RuntimeError(reason)
     if not isinstance(response, Mapping):
         reason = f"invalid_kraken_balance_payload:{type(response).__name__}"
-        _record_snapshot_failure(broker, reason)
+        fail(broker, reason)
         raise RuntimeError(reason)
     errors = response.get("error")
     if errors:
         reason = "kraken_balance_error:" + ",".join(str(value) for value in list(errors))
-        _record_snapshot_failure(broker, reason)
+        fail(broker, reason)
         raise RuntimeError(reason)
     result = response.get("result")
     if not isinstance(result, Mapping):
         reason = f"kraken_balance_result_missing:{type(result).__name__}"
-        _record_snapshot_failure(broker, reason)
+        fail(broker, reason)
         raise RuntimeError(reason)
     try:
         rows = _build_authoritative_rows(broker, result)
     except Exception as exc:
-        _record_snapshot_failure(broker, "kraken_balance_rows_build_failed")
+        fail(broker, "kraken_balance_rows_build_failed")
         raise RuntimeError("kraken_balance_rows_build_failed") from exc
     return rows
 
@@ -614,17 +617,28 @@ def _fetch_authoritative_rows_sync(broker: Any) -> list[dict[str, Any]]:
 
 
 def _finish_auth_flight(flight: dict[str, Any], broker: Any) -> None:
+    def record_current_failure(current: Any, reason: str) -> None:
+        with _AUTH_LOCK:
+            if not flight.get("retired"):
+                _record_snapshot_failure(current, reason)
+
     result = None
     error = None
     try:
-        rows = _fetch_unpublished_authoritative_rows(broker)
+        # This check only avoids unnecessary I/O. The lock-protected
+        # checks at publication and failure handling enforce retirement.
+        rows = None if flight.get("retired") else _fetch_unpublished_authoritative_rows(
+            broker, record_failure=record_current_failure
+        )
     except BaseException as exc:
         rows = None
         error = exc
     # Publish the exact worker generation and make it visible to a provisional
     # caller in one critical section. Broker I/O and valuation stay outside.
     with _AUTH_LOCK:
-        if rows is not None:
+        if flight.get("retired"):
+            error = RuntimeError("kraken_authoritative_position_flight_retired")
+        elif rows is not None:
             try:
                 result = _PublishedBalanceRows(rows, _record_snapshot_success(broker, rows))
             except BaseException as exc:
@@ -644,7 +658,7 @@ def _balance_rows_while_waiting(broker: Any, flight: dict[str, Any]) -> list[dic
     try:
         v312 = importlib.import_module("bot.runtime_kraken_balance_epoch_handoff_v312_patch")
         with _AUTH_LOCK:
-            if flight["event"].is_set():
+            if flight.get("retired") or flight["event"].is_set():
                 return None
             observation = v312._fresh_observation(broker, not_before=float(flight["started_at"]))
             if observation is None:
@@ -770,6 +784,8 @@ def _check_v98_fetch_result(broker: Any, result: Any, verify: Any) -> tuple[bool
         return False, result
     with _AUTH_LOCK:
         flight = result.flight
+        if flight.get("retired"):
+            return False, result
         worker = flight.get("result") if flight["event"].is_set() and flight.get("error") is None else None
         generation = getattr(real, "_nija_authoritative_position_raw_generation_v286", 0)
         replaced = (
