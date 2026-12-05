@@ -20,6 +20,11 @@ PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[A-Za-z0-9_,.-]+\])?"
                  r"==([A-Za-z0-9][A-Za-z0-9.!+_-]*)\Z")
 
 
+def _final(status: int) -> int:
+    """Never let a scanner exit status collide with the retry status."""
+    return 2 if status == RETRYABLE else status
+
+
 def _unique(pairs):
     result = {}
     for key, value in pairs:
@@ -94,10 +99,10 @@ def check_wheel_report(path: Path, scanner_status: int, wheel: Path) -> int:
         issues, errors, active = _summary(data)
     except (OSError, ValueError, TypeError, RecursionError):
         print("GuardDog: missing or invalid exact-wheel result; scan denied.")
-        return scanner_status or 2
+        return _final(scanner_status) or 2
     print(f"GuardDog wheel findings={issues} error_entries={errors} "
           f"scanner_exit={scanner_status} rules={','.join(active)}")
-    return scanner_status or (1 if issues else 2 if errors else 0)
+    return _final(scanner_status) or (1 if issues else 2 if errors else 0)
 
 
 def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
@@ -146,19 +151,19 @@ def check_report(path: Path, scanner_status: int, requirements: Path) -> int:
             raise ValueError("incomplete_package_coverage")
     except (OSError, ValueError, TypeError, RecursionError):
         print("GuardDog: missing, incomplete or invalid report; scan denied.")
-        return scanner_status if type(scanner_status) is int and 0 < scanner_status <= 255 else 2
+        return _final(scanner_status) if type(scanner_status) is int and 0 < scanner_status <= 255 else 2
     print(f"GuardDog: packages={len(rows)} findings={issues} "
           f"error_entries={errors} unscanned={unscanned} scanner_exit={scanner_status}")
     for name, count, failures, active in summaries:
         print(f"GuardDog package={name} findings={count} error_entries={failures} "
               f"rules={','.join(active)}")
     if issues:
-        return scanner_status or 1
+        return _final(scanner_status) or 1
     if errors and transient:
         print("GuardDog: only transient registry/network errors; retry permitted.")
         return RETRYABLE
     if scanner_status:
-        return scanner_status
+        return _final(scanner_status)
     return 2 if errors else 0
 
 

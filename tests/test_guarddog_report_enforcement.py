@@ -231,3 +231,99 @@ def test_non_transient_download_error_or_wrong_version_denies(tmp_path, requirem
 
 def test_missing_package_row_is_not_retryable(tmp_path, requirements):
     assert checker.check_report(report(tmp_path, [row("other", "4.0")]), 0, requirements) == 2
+
+
+ALL_STATUSES = range(256)
+
+
+@pytest.mark.parametrize("status", ALL_STATUSES)
+def test_no_scanner_status_makes_findings_retryable_or_successful(tmp_path, requirements, status):
+    finding = {"issues": 1, "results": {"typosquatting": "x"}}
+    for data in (
+        [row(**finding), row("other", "4.0")],
+        [row(errors=THROTTLED, **finding), row("other", "4.0", errors=THROTTLED)],
+        [_download_throttled(), row("other", "4.0", **finding)],
+    ):
+        result = checker.check_report(report(tmp_path, data), status, requirements)
+        assert result not in (0, checker.RETRYABLE)
+
+
+@pytest.mark.parametrize("status", ALL_STATUSES)
+def test_scanner_retry_status_collision_is_never_retryable(tmp_path, requirements, status):
+    """Only the checker's own transient classification may yield status 75."""
+    clean = [row(), row("other", "4.0")]
+    invalid = [row()]
+    for data in (clean, invalid):
+        result = checker.check_report(report(tmp_path, data), status, requirements)
+        assert result != checker.RETRYABLE
+        assert (result == 0) == (status == 0 and data is clean)
+
+
+def _guarddog_loop_script():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/artifact-scanning.yml").read_text())
+    for job in workflow["jobs"].values():
+        for step in job.get("steps", []):
+            if "guarddog-attempts" in step.get("run", "") and "while :" in step.get("run", ""):
+                return step["run"]
+    raise AssertionError("GuardDog retry loop not found")
+
+
+def _run_loop(tmp_path, reports, requirements):
+    """Run the workflow's retry loop with a stub scanner emitting *reports* in order."""
+    import os
+    import shutil
+    import subprocess  # nosec B404 # Runs only the workflow's own loop against local stubs.
+
+    work = tmp_path / "loop"
+    (work / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/check_guarddog_report.py", work / "scripts")
+    shutil.copy(requirements, work / "requirements.txt")
+    for index, (data, status) in enumerate(reports, 1):
+        (work / f"report-{index}.json").write_text(json.dumps(data))
+        (work / f"status-{index}").write_text(str(status))
+    stubs = {
+        work / "nija-guarddog/bin/guarddog": (
+            "#!/bin/sh\nn=$(cat count 2>/dev/null || echo 0); n=$((n + 1)); echo $n > count\n"
+            "cat report-$n.json\nexit $(cat status-$n)\n"),
+        work / "bin/sleep": "#!/bin/sh\nexit 0\n",
+    }
+    for path, body in stubs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+        path.chmod(0o755)
+    script = (_guarddog_loop_script()
+              .replace("${{ matrix.requirements }}", "requirements.txt")
+              .replace('python -m venv "$RUNNER_TEMP/nija-guarddog"', "true")
+              .replace("\"$RUNNER_TEMP/nija-guarddog/bin/python\" -m pip install 'guarddog==3.2.0'", "true"))
+    env = {**os.environ, "RUNNER_TEMP": str(work), "PATH": f"{work / 'bin'}:{os.environ['PATH']}"}
+    bash = shutil.which("bash")
+    assert bash, "bash is required to exercise the workflow loop"
+    result = subprocess.run([bash, "-c", script], cwd=work, env=env,  # nosec B603 # stubbed tools
+                            capture_output=True, timeout=60)
+    attempts = sorted(path.name for path in (work / "guarddog-attempts").iterdir())
+    return result.returncode, attempts
+
+
+@pytest.mark.parametrize("scanner_status", [0, 1, 2, 5, 75, 124])
+def test_workflow_loop_stops_on_first_finding_even_if_a_rerun_is_clean(tmp_path, requirements, scanner_status):
+    finding = [row(issues=1, results={"typosquatting": "x"}), row("other", "4.0")]
+    clean = [row(), row("other", "4.0")]
+    status, attempts = _run_loop(tmp_path, [(finding, scanner_status), (clean, 0)], requirements)
+    assert status not in (0, checker.RETRYABLE)
+    assert attempts == ["attempt-1.json"]
+
+
+def test_workflow_loop_retries_only_transient_and_keeps_every_attempt(tmp_path, requirements):
+    throttled = [_download_throttled(), row("other", "4.0")]
+    clean = [row(), row("other", "4.0")]
+    status, attempts = _run_loop(tmp_path, [(throttled, 1), (clean, 0)], requirements)
+    assert status == 0 and attempts == ["attempt-1.json", "attempt-2.json"]
+    status, attempts = _run_loop(tmp_path / "exhausted", [(throttled, 1)] * 3, requirements)
+    assert status == checker.RETRYABLE and len(attempts) == 3
+
+
+def test_workflow_loop_finding_after_transient_attempt_fails(tmp_path, requirements):
+    throttled = [_download_throttled(), row("other", "4.0")]
+    finding = [row(issues=1, results={"typosquatting": "x"}), row("other", "4.0")]
+    status, attempts = _run_loop(tmp_path, [(throttled, 1), (finding, 1)], requirements)
+    assert status == 1 and len(attempts) == 2
