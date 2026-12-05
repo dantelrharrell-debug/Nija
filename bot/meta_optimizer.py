@@ -33,6 +33,7 @@ import math
 from pathlib import Path
 
 from bot.report_json import write_report_json
+from bot import authenticated_snapshot
 
 logger = logging.getLogger("nija.meta_optimizer")
 
@@ -406,14 +407,38 @@ class MetaLearningOptimizer:
         if len(encoded.encode("utf-8")) > _STATE_MAX_BYTES:
             raise ValueError("optimizer_state_too_large")
         _validated_state(json.loads(encoded))
-        write_report_json(Path(filepath), snapshot)
+        # Authenticated atomic envelope when a key is configured (always, in protected mode);
+        # otherwise the unchanged strict-JSON file written by Devin's implementation.
+        authenticated_snapshot.write_state(str(filepath), _STATE_PURPOSE, _STATE_SCHEMA, self._state_context(),
+                                           encoded.encode("utf-8"), _STATE_MAX_BYTES)
         logger.info("Saved meta-optimizer state")
 
+    def _state_context(self) -> str:
+        return getattr(self, "state_context", None) or authenticated_snapshot.default_context()
+
     def load_state(self, filepath: str) -> bool:
+        """Authenticate and parse ONE bounded byte string; refuse anything unauthenticated in protected mode."""
+        try:
+            loaded = authenticated_snapshot.read_state(str(filepath), _STATE_PURPOSE, _STATE_SCHEMA,
+                                                       self._state_context(), _STATE_MAX_BYTES)
+        except FileNotFoundError:
+            logger.warning("Meta-optimizer state rejected; keeping current state")
+            return False
+        except authenticated_snapshot.SnapshotError as exc:
+            logger.error("Meta-optimizer snapshot refused by integrity check (%s); keeping current state", exc.reason)
+            return False
+        if not self.load_state_bytes(loaded.payload):
+            return False
+        if loaded.rotate:  # sealed with the previous key: re-seal under the current key
+            try:
+                self.save_state(filepath)
+            except (OSError, ValueError, authenticated_snapshot.SnapshotError):
+                logger.error("Meta-optimizer snapshot could not be re-sealed after key rotation")
+        return True
+
+    def load_state_bytes(self, raw: bytes) -> bool:
         """Validate a complete snapshot before replacing any active state."""
         try:
-            with Path(filepath).open("rb") as source:
-                raw = source.read(_STATE_MAX_BYTES + 1)
             if len(raw) > _STATE_MAX_BYTES:
                 raise ValueError("optimizer_state_too_large")
             state = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_finite_number,
@@ -434,6 +459,8 @@ class MetaLearningOptimizer:
 
 
 _STATE_MAX_BYTES = 16 * 1024 * 1024
+_STATE_PURPOSE = "meta_optimizer"
+_STATE_SCHEMA = 1
 _METRICS = ("win_rate", "profit_factor", "sharpe_ratio", "max_drawdown", "total_return",
             "performance_score", "confidence")
 

@@ -34,6 +34,7 @@ import math
 from pathlib import Path
 
 from bot.report_json import write_report_json
+from bot import authenticated_snapshot
 
 # Import RL components
 try:
@@ -441,14 +442,39 @@ class LiveRLFeedbackLoop:
             raise ValueError("feedback_state_too_large")
         portable = json.loads(encoded)
         self._prepare_restore(portable)
-        write_report_json(Path(filepath), portable)
+        # Authenticated atomic envelope when a key is configured (always, in protected mode);
+        # otherwise the unchanged strict-JSON file written by Devin's implementation.
+        authenticated_snapshot.write_state(str(filepath), _STATE_PURPOSE, _STATE_SCHEMA, self._state_context(),
+                                           encoded.encode("utf-8"), _SNAPSHOT_BYTES)
         logger.info("Saved live-learning feedback state")
 
+    def _state_context(self) -> str:
+        base = getattr(self, "state_context", None) or authenticated_snapshot.default_context()
+        return f"{base}|strategies={self.num_strategies}" if base else ""
+
     def load_state(self, filepath: str) -> bool:
+        """Authenticate and parse ONE bounded byte string; refuse anything unauthenticated in protected mode."""
+        try:
+            loaded = authenticated_snapshot.read_state(str(filepath), _STATE_PURPOSE, _STATE_SCHEMA,
+                                                       self._state_context(), _SNAPSHOT_BYTES)
+        except FileNotFoundError:
+            logger.warning("Live-learning snapshot rejected; keeping current state")
+            return False
+        except authenticated_snapshot.SnapshotError as exc:
+            logger.error("Live-learning snapshot refused by integrity check (%s); keeping current state", exc.reason)
+            return False
+        if not self.load_state_bytes(loaded.payload):
+            return False
+        if loaded.rotate:  # sealed with the previous key: re-seal under the current key
+            try:
+                self.save_state(filepath)
+            except (OSError, ValueError, authenticated_snapshot.SnapshotError):
+                logger.error("Live-learning snapshot could not be re-sealed after key rotation")
+        return True
+
+    def load_state_bytes(self, raw: bytes) -> bool:
         """Reject a malformed or incompatible snapshot without replacing active state."""
         try:
-            with Path(filepath).open("rb") as stream:
-                raw = stream.read(_SNAPSHOT_BYTES + 1)
             if len(raw) > _SNAPSHOT_BYTES:
                 raise ValueError("feedback_state_too_large")
             state = json.loads(raw, object_pairs_hook=_unique_fields, parse_constant=_finite,
@@ -550,6 +576,8 @@ class LiveRLFeedbackLoop:
 
 
 _SNAPSHOT_BYTES = 32 * 1024 * 1024
+_STATE_PURPOSE = "live_rl"
+_STATE_SCHEMA = 2
 _MAX_PENDING_ENTRIES = 10_000
 _SELECTOR_STATS = ("epsilon", "episodes", "total_steps", "cumulative_reward", "episode_rewards")
 
