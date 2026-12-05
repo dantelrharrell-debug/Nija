@@ -295,6 +295,7 @@ def _patch_kraken_connect(cls: Any, user_account_type: Any) -> bool:
     def connect_v90(self: Any, *args: Any, **kwargs: Any):
         if getattr(self, "account_type", None) == user_account_type and not getattr(self, "_gateway_only_mode", False):
             state, slots = kraken_user_credential_state(str(getattr(self, "user_id", "") or ""))
+            self.nija_credential_config_state = state
             if state in {"incomplete", "conflicting"}:
                 self.credentials_configured = False
                 self.connected = False

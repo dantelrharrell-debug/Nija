@@ -3592,11 +3592,16 @@ class MultiAccountBrokerManager:
                     # Connection failed - determine failure type and record
                     if self.isolation_manager:
                         # Check if it's an authentication error
-                        if broker_type == BrokerType.KRAKEN and not broker.credentials_configured:
-                            # Kraken sets credentials_configured=False only for missing,
-                            # incomplete or rejected-by-config credentials, before any
-                            # exchange I/O. That is configuration state, not an
+                        if (
+                            broker_type == BrokerType.KRAKEN
+                            and broker.credentials_configured is False
+                            and getattr(broker, "nija_credential_config_state", None)
+                            in ("missing", "incomplete", "conflicting")
+                        ):
+                            # The v90 credential classifier recorded a configuration
+                            # state (no exchange I/O happened). That is not an
                             # authentication fault, so it must not open the breaker.
+                            # Other pre-credential connect failures still count.
                             failure_type = None
                             logger.warning(
                                 "USER_BROKER_CREDENTIALS_NOT_CONFIGURED user=%s broker=%s "

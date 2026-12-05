@@ -302,7 +302,7 @@ class _FakeIsolation:
         pass
 
 
-def _manager_with_fake_kraken(monkeypatch, configured):
+def _manager_with_fake_kraken(monkeypatch, configured, config_state=None):
     import bot.multi_account_broker_manager as mabm
 
     class FakeKrakenBroker:
@@ -311,6 +311,8 @@ def _manager_with_fake_kraken(monkeypatch, configured):
             self.user_id = user_id
             self.credentials_configured = configured
             self.connected = False
+            if config_state is not None:
+                self.nija_credential_config_state = config_state
 
         def connect(self):
             return False
@@ -321,8 +323,9 @@ def _manager_with_fake_kraken(monkeypatch, configured):
     return mabm, manager
 
 
-def test_missing_credentials_never_count_against_breaker(monkeypatch):
-    mabm, manager = _manager_with_fake_kraken(monkeypatch, configured=False)
+@pytest.mark.parametrize("config_state", ["missing", "incomplete", "conflicting"])
+def test_missing_credentials_never_count_against_breaker(monkeypatch, config_state):
+    mabm, manager = _manager_with_fake_kraken(monkeypatch, configured=False, config_state=config_state)
     for _ in range(10):
         broker = manager.add_user_broker("daivon_frazier", mabm.BrokerType.KRAKEN)
         assert broker is not None and broker.credentials_configured is False
@@ -403,3 +406,61 @@ def test_production_registration_tags_broker_before_worker_starts(monkeypatch):
         assert seen == [True]
     finally:
         release.set()
+
+
+@pytest.mark.parametrize("config_state", [None, "complete"])
+def test_pre_credential_kraken_connect_failures_still_count(monkeypatch, config_state):
+    mabm, manager = _manager_with_fake_kraken(monkeypatch, configured=False, config_state=config_state)
+    for _ in range(5):
+        manager.add_user_broker("daivon_frazier", mabm.BrokerType.KRAKEN)
+    assert len(manager.isolation_manager.failures) == 5
+
+
+def test_v90_records_credential_config_state(monkeypatch):
+    from bot import kraken_user_connection_convergence_v90_patch as v90
+
+    class FakeBroker:
+        account_type = "user"
+        user_id = "daivon_frazier"
+
+        def connect(self):
+            return True
+
+    monkeypatch.setattr(v90, "kraken_user_credential_state", lambda _uid: ("missing", ()))
+    assert v90._patch_kraken_connect(FakeBroker, "user") is True
+    broker = FakeBroker()
+    broker.connect()
+    assert broker.nija_credential_config_state == "missing"
+
+
+def test_retired_worker_skips_pacing_wait_when_retired_before_gate(monkeypatch):
+    v286, broker, calls = _patched_private_call(monkeypatch)
+    paced = []
+    monkeypatch.setattr(v286, "_read_rate_delay", lambda *_a, **_k: paced.append(1) or (5.0, "monitoring"))
+    v286._WORKER_CONTEXT.flight = {"retired": True}
+    try:
+        started = time.monotonic()
+        with pytest.raises(RuntimeError, match="retired_before_request"):
+            broker._kraken_private_call("Balance", category="monitoring")
+        assert time.monotonic() - started < 1.0
+    finally:
+        v286._WORKER_CONTEXT.flight = None
+    assert paced == [] and calls == []
+
+
+def test_worker_retired_during_pacing_wait_sends_nothing(monkeypatch):
+    v286, broker, calls = _patched_private_call(monkeypatch)
+    flight = {}
+
+    def delay(*_a, **_k):
+        flight["retired"] = True
+        return 0.002, "monitoring"
+
+    monkeypatch.setattr(v286, "_read_rate_delay", delay)
+    v286._WORKER_CONTEXT.flight = flight
+    try:
+        with pytest.raises(RuntimeError, match="retired_before_request"):
+            broker._kraken_private_call("Balance", category="monitoring")
+    finally:
+        v286._WORKER_CONTEXT.flight = None
+    assert calls == []

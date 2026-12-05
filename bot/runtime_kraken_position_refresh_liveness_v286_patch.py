@@ -75,6 +75,22 @@ def _mark_gate_progress(broker: Any, expected_s: float = 0.0) -> None:
     _GATE_PROGRESS_UNTIL[id(broker)] = time.monotonic() + max(0.0, float(expected_s))
 
 
+def _abort_if_flight_retired(broker: Any, flight: Any) -> None:
+    """Refuse to pace or send for a Balance flight the v287 fence already retired."""
+    if flight is None:
+        return
+    with _AUTH_LOCK:
+        retired = bool(flight.get("retired"))
+    if retired:
+        LOGGER.warning(
+            "KRAKEN_AUTHORITATIVE_BALANCE_V286_RETIRED_BEFORE_REQUEST marker=%s account=%s "
+            "request_sent=false nonce_consumed=false readiness_changed=false",
+            MARKER,
+            str(getattr(broker, "account_identifier", "unknown")),
+        )
+        raise RuntimeError("kraken_authoritative_position_flight_retired_before_request")
+
+
 def gate_progress_until(broker: Any) -> float:
     """Diagnostic read of the broker's gate activity; 0.0 when unknown."""
     return float(_GATE_PROGRESS_UNTIL.get(id(broker), 0.0))
@@ -273,6 +289,7 @@ def _patch_private_read_prewait() -> bool:
         gate = _instance_rate_gate(self)
         with gate:
             flight = _current_worker_flight(method)
+            _abort_if_flight_retired(self, flight)
             _mark_flight_progress(flight, "gate_acquired")
             delay_s, category = _read_rate_delay(self, method, args, kwargs)
             _mark_gate_progress(self, delay_s if delay_s > 0.001 else 0.0)
@@ -287,17 +304,7 @@ def _patch_private_read_prewait() -> bool:
                 )
                 _mark_flight_progress(flight, "rate_prewait", expected_s=delay_s)
                 time.sleep(delay_s)
-            if flight is not None:
-                with _AUTH_LOCK:
-                    retired = bool(flight.get("retired"))
-                if retired:
-                    LOGGER.warning(
-                        "KRAKEN_AUTHORITATIVE_BALANCE_V286_RETIRED_BEFORE_REQUEST marker=%s account=%s "
-                        "request_sent=false nonce_consumed=false readiness_changed=false",
-                        MARKER,
-                        str(getattr(self, "account_identifier", "unknown")),
-                    )
-                    raise RuntimeError("kraken_authoritative_position_flight_retired_before_request")
+            _abort_if_flight_retired(self, flight)
             _mark_flight_progress(flight, "request_started")
             _mark_gate_progress(self)
             try:
