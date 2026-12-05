@@ -86,10 +86,12 @@ def test_documentation_removal_normalization_rejects_unreviewed_context(tmp_path
 
 
 def normalize_reviewed_recovery_pin_replacements(current):
-    """Check three public file digests before comparing the historical baseline."""
+    """Check four public file digests before comparing the historical baseline."""
     name = "ops/recovery/render_readonly_baseline.json"
     pins = json.loads((ROOT / name).read_text())["source_sha256"]
     replacements = (
+        ("bot/kraken_sqlite_readonly_preflight_v488.py", 9,
+         "74:a6:40:ec:17:e0:7e:5d:86:8b:8f:e2:63:00:53:03:35:68:d9:ee"),
         ("bot/kraken_live_history_recovery.py", 10,
          "bf:d7:45:d6:8e:48:69:7f:37:d8:7a:82:8f:f9:5f:9a:d0:0f:81:b6"),
         ("bot/broker_manager.py", 15,
@@ -111,6 +113,7 @@ def normalize_reviewed_recovery_pin_replacements(current):
 
 
 @pytest.mark.parametrize("source", [
+    "bot/kraken_sqlite_readonly_preflight_v488.py",
     "bot/kraken_live_history_recovery.py", "bot/broker_manager.py", "start.sh",
 ])
 def test_public_recovery_digest_review_rejects_substitution(tmp_path, monkeypatch, source):
