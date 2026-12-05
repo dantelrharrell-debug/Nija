@@ -92,13 +92,21 @@ jobs:
               raise SystemExit('BLOCKED: independently approved deployment changed')
 
           source = Path('/app/bot/kraken_sqlite_readonly_preflight_v488.py')
-          # Accept only the previously reviewed deployment source or this exact
-          # candidate source; every other preflight byte sequence stays blocked.
-          expected = {
-              '89a1213bb4048109b3722b3d6f80b3882a8aa8c9975ff789e868e9dd7b8845ae',
-              'c0bbb6cb6f5fbd57faa03580fae4e1a9c89359fada89055396f7db47f524b19d',
+          collector_source = Path('/app/bot/kraken_live_history_recovery.py')
+          # Exact-commit (preflight, history) source maps: deployed production
+          # 37ec05484 and the PR candidate. Both digests must come from the same
+          # map; mixed or other byte sequences stay blocked.
+          source_maps = {
+              ('c63c84fab8b84aca8322d61ac498e84a744add50bb4adc2a24e310a8a9de9835',
+               '57f2d361ae421bc8376bdc309e4fc10d1b1b75888d67eb01f161dab44e88d220'),
+              ('c0bbb6cb6f5fbd57faa03580fae4e1a9c89359fada89055396f7db47f524b19d',
+               'e3942b8ad1f58315bc9da0572e00638e8c11dfa582f09468b38909d51e7e1e02'),
           }
-          if source.is_symlink() or hashlib.sha256(source.read_bytes()).hexdigest() not in expected:
+          if source.is_symlink() or collector_source.is_symlink():
+              raise SystemExit('BLOCKED: reviewed production preflight source changed')
+          source_map = (hashlib.sha256(source.read_bytes()).hexdigest(),
+                        hashlib.sha256(collector_source.read_bytes()).hexdigest())
+          if source_map not in source_maps:
               raise SystemExit('BLOCKED: reviewed production preflight source changed')
           namespace = runpy.run_path(str(source), run_name='_readonly_preflight')
           report = namespace['inspect_kraken_ledger'](Path('/data/trade_ledger.db'))
@@ -127,13 +135,8 @@ jobs:
           }, sort_keys=True))
           if report.get('sqlite_integrity_ok') is not True:
               raise SystemExit('BLOCKED: ledger integrity required before history request')
-          collector_source = Path('/app/bot/kraken_live_history_recovery.py')
-          collector_hashes = {
-              '57f2d361ae421bc8376bdc309e4fc10d1b1b75888d67eb01f161dab44e88d220',
-              'e3942b8ad1f58315bc9da0572e00638e8c11dfa582f09468b38909d51e7e1e02',
-          }
           if (collector_source.is_symlink()
-                  or hashlib.sha256(collector_source.read_bytes()).hexdigest() not in collector_hashes):
+                  or hashlib.sha256(collector_source.read_bytes()).hexdigest() != source_map[1]):
               raise SystemExit('BLOCKED: reviewed history request implementation changed')
           inventory_source = Path('/app/bot/kraken_current_inventory.py')
           inventory_hash = 'a00d541ffb6382145fba6c329cce8281f4729b3fea9724a9b814bba1bc58e72d'
