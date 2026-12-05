@@ -18,7 +18,11 @@ depends_on = None
 
 def upgrade():
     """Add education_mode and consented_to_live_trading columns to users table"""
-    
+    # This root can run before 001_initial on an empty database; the merge
+    # revision then adds the columns once users exists.
+    if not sa.inspect(op.get_bind()).has_table('users'):
+        return
+
     # Add education_mode column (default True - start in education mode)
     op.add_column('users', 
         sa.Column('education_mode', sa.Boolean(), nullable=False, server_default='true')

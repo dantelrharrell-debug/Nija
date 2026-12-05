@@ -51,3 +51,18 @@ def test_entrypoint_cannot_continue_after_schema_failure():
     assert "python -I scripts/prepare_mobile_schema.py\n" in entrypoint
     assert entrypoint.index("prepare_mobile_schema.py") < entrypoint.index('exec "$@"')
     assert "init_database.py" not in entrypoint
+
+
+def test_compose_database_starts_empty_for_versioned_preparation():
+    # init.sql would create unversioned tables that the guarded startup must refuse.
+    compose = (ROOT / "docker-compose.yml").read_text()
+    assert "init.sql" not in compose
+
+
+def test_empty_database_head_upgrade_tolerates_branch_order():
+    education = (ROOT / "alembic/versions/add_education_mode.py").read_text()
+    merge = (ROOT / "alembic/versions/mobile_schema_merge.py").read_text()
+    assert "has_table('users')" in education
+    assert "down_revision = None" in education
+    assert 'down_revision = ("001_initial", "add_education_mode")' in merge
+    assert "op.add_column" in merge
