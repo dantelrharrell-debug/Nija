@@ -62,7 +62,8 @@ def test_compose_database_starts_empty_for_versioned_preparation():
 def test_empty_database_head_upgrade_tolerates_branch_order():
     education = (ROOT / "alembic/versions/add_education_mode.py").read_text()
     merge = (ROOT / "alembic/versions/mobile_schema_merge.py").read_text()
-    assert "has_table('users')" in education
+    assert "ALTER TABLE IF EXISTS users" in education
+    assert "inspect(" not in education + merge  # offline --sql cannot reflect
     assert "down_revision = None" in education
     assert 'down_revision = ("001_initial", "add_education_mode")' in merge
-    assert "op.add_column" in merge
+    assert "ADD COLUMN IF NOT EXISTS education_mode" in merge
