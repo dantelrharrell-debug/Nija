@@ -532,17 +532,12 @@ def test_schema_version_binding(monkeypatch, tmp_path):
 
 
 # ------------------------------------------------------------------ legacy pickle and loaders
-class _Evil:
-    def __init__(self, marker):
-        self.marker = marker
-
-    def __reduce__(self):
-        return (os.mkdir, (self.marker,))
+def _hostile_pickle(marker):
+    """Protocol-0 pickle that calls ``os.mkdir(marker)`` when loaded."""
+    return b"cos\nmkdir\n(V" + marker.encode("raw_unicode_escape") + b"\ntR."
 
 
 def test_legacy_pickle_never_deserialized_by_god_mode_even_when_protected(monkeypatch, tmp_path):
-    import pickle
-
     from bot.god_mode_engine import GodModeConfig, GodModeEngine
 
     protect(monkeypatch)
@@ -550,7 +545,7 @@ def test_legacy_pickle_never_deserialized_by_god_mode_even_when_protected(monkey
     state = tmp_path / "state"
     state.mkdir()
     for name in ("meta_optimizer.pkl", "live_rl.pkl"):
-        (state / name).write_bytes(pickle.dumps(_Evil(marker)))
+        (state / name).write_bytes(_hostile_pickle(marker))
     cfg = GodModeConfig(state_dir=str(state))
     engine = GodModeEngine(cfg)
     engine.load_state()
@@ -755,18 +750,43 @@ def test_key_rotation_checkpoint_lets_the_previous_key_be_retired(monkeypatch, t
 
 
 def test_os_append_only_attribute_blocks_truncation_when_available(monkeypatch, tmp_path):
-    import shutil as sh
-    import subprocess
+    import array
+    import fcntl
 
-    chattr = sh.which("chattr")
-    if chattr is None:
-        pytest.skip("chattr not available")
+    fs_ioc_getflags, fs_ioc_setflags, fs_append_fl = 0x80086601, 0x40086602, 0x20
+
+    def set_append_only(path, enable):
+        fd = os.open(str(path), os.O_RDONLY)
+        try:
+            flags = array.array("i", [0])
+            fcntl.ioctl(fd, fs_ioc_getflags, flags, True)
+            flags[0] = flags[0] | fs_append_fl if enable else flags[0] & ~fs_append_fl
+            fcntl.ioctl(fd, fs_ioc_setflags, flags)
+            return True
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+
     protect(monkeypatch)
     p = tmp_path / "m.json"
     opt(0.1).save_state(str(p))
     (log,) = _anchor_logs()
-    if subprocess.run([chattr, "+a", log], capture_output=True).returncode != 0:
-        pytest.skip("filesystem/privileges do not support chattr +a")
+    probe = tmp_path / "append-only-probe"
+    probe.write_bytes(b"x")
+    if not set_append_only(probe, True):
+        pytest.skip("filesystem/privileges do not support the append-only attribute")
+    try:
+        with open(probe, "wb"):
+            enforced = False
+    except OSError:
+        enforced = True
+    finally:
+        set_append_only(probe, False)
+    if not enforced:
+        pytest.skip("append-only attribute is not enforced here (e.g. CAP_LINUX_IMMUTABLE dropped)")
+    if not set_append_only(log, True):
+        pytest.skip("filesystem/privileges do not support the append-only attribute")
     try:
         opt(0.2).save_state(str(p))  # appending still works for the bot
         assert score_of(p) == 0.2
@@ -775,4 +795,4 @@ def test_os_append_only_attribute_blocks_truncation_when_available(monkeypatch, 
         with pytest.raises(OSError):
             os.unlink(log)
     finally:
-        subprocess.run([chattr, "-a", log], capture_output=True)
+        set_append_only(log, False)

@@ -119,3 +119,11 @@ Remaining 16 (redacted evidence is Gitleaks' own `--redact` output):
 
 All 16 need owner-approved exact-literal entries after independent verification before the hook can pass.
 Nothing is applied to `.gitleaks.toml`.
+
+## Exact-head reconfirmation at `be0cd491197f5dc306c38e054d03ae83cf674d31`
+
+Pre-commit Gitleaks hook (v8.18.1, `.gitleaks.toml`, `--no-git --redact`) on the
+clean tree: **16 findings**, the same 16 fingerprints as the table above, no new
+file, rule or line. Both Alpaca findings remain absent from the tree, remain in
+Git history and are **not allowlisted**; revocation is still unverified. Each
+row above is a separate exception request; none is applied to `.gitleaks.toml`.
