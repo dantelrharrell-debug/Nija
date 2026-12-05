@@ -20,12 +20,18 @@ the patch does not end the exposure. Recommended: revoke the key pair in Alpaca,
 then redact the two lines in the patch (a reviewed-source digest change). It
 must not be allowlisted.
 
+Redaction status: lines 1732-1733 now hold placeholders; the digest change is
+recorded in `secret-baseline-refresh-20261205.json`. The key pair remains in Git
+history (first added 2026-01-10, e.g. `e50a8c3a3`, `40926b034`, `b6afe232b`,
+`363fadd45`), so revocation in Alpaca is still required. History rewriting is
+not authorized.
+
 ## Reviewed false positives (proposed exact-literal exceptions)
 
 | File:line | Rule | Value is |
 |---|---|---|
-| `api_server.py:399` | hashicorp-tf-password | Docstring request example `"password": "secure_password"` |
-| `examples/platform_integration_demo.py:60` | hashicorp-tf-password | Placeholder `password_hash="hashed_password_here"` |
+| `api_server.py:399` | hashicorp-tf-password | Docstring request example; the value is the literal placeholder word for a sample password |
+| `examples/platform_integration_demo.py:60` | hashicorp-tf-password | Placeholder hash value in demo code (the literal text "hashed ... here") |
 | `bot/failure_mode_auth_classification_v218_patch.py:110` | generic-api-key | Assignment of function `handle_api_failure_v218` |
 | `bot/readiness_proof_convergence_v134_patch.py:246,251` | generic-api-key | Assignment of function `observational_gate_v134` |
 | `bot/startup_validation.py:468` | private-ssh-key | Help text with a `<base64>` placeholder between PEM markers |
