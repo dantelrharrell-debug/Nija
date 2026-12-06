@@ -37,6 +37,13 @@ def classify_recovery(readiness: Mapping[str, bool], *,
         + (["ledger"] if ledger_reconciled is not True else [])
     )
     if not reasons:
+        from bot.checkpoint_gate import require_current
+        from bot.state_checkpoint import CheckpointError
+        try:
+            require_current()
+        except CheckpointError:
+            reasons = ("independent_checkpoint_unverified",)
+    if not reasons:
         # This helper is *never* an execution-authorization source.
         return RecoveryDecision("VERIFICATION_COMPLETE", True, False, ())
     if readiness.get("broker_connected") is True:

@@ -152,6 +152,12 @@ class AccountOrderAdmission:
             facts, outcome = self.collector(candidate, conn)
         finally:
             conn.execute("PRAGMA query_only=OFF")
+        from bot.checkpoint_gate import require_current
+        from bot.state_checkpoint import CheckpointError
+        try:
+            require_current()
+        except CheckpointError as exc:
+            raise AdmissionDenied("independent_checkpoint_unverified") from exc
         # Explicit positive acknowledgement is required; False/None must never
         # be mistaken for a successful fence merely because no exception arose.
         if self.fence(candidate) is not True:

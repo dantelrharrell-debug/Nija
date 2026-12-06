@@ -11,6 +11,8 @@ This example shows a complete user journey from invitation to active trading.
 """
 
 import logging
+import secrets
+from werkzeug.security import generate_password_hash
 from datetime import datetime
 
 # Import NIJA components
@@ -57,7 +59,7 @@ def demo_alpha_user_onboarding():
     success, error, user_id = onboarding.register_user(
         invitation_code=invitation.code,
         email="alice@trader.com",
-        password_hash="hashed_password_here"
+        password_hash=generate_password_hash(secrets.token_urlsafe(32))
     )
 
     if success:

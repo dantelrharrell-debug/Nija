@@ -29,20 +29,23 @@ RECOVER_MARKERS = (b"sqlite3_recover", b".recover", b"lost_and_found")
 
 
 def _vex_binding(vex: dict) -> tuple[str, str, str]:
+    if not isinstance(vex, dict):
+        raise ValueError("invalid_vex_document")
     statements = vex.get("statements")
     if not isinstance(statements, list) or len(statements) != 1:
         raise ValueError("vex_must_have_one_statement")
     statement = statements[0]
-    if (statement.get("vulnerability", {}).get("name") != "CVE-2026-119586"
+    vulnerability = statement.get("vulnerability") if isinstance(statement, dict) else None
+    if (not isinstance(vulnerability, dict) or vulnerability.get("name") != "CVE-2026-119586"
             or statement.get("status") != "not_affected"
             or statement.get("justification") != "vulnerable_code_not_present"):
         raise ValueError("unexpected_vex_statement")
     products = statement.get("products")
-    if not isinstance(products, list) or len(products) != 1:
+    if not isinstance(products, list) or len(products) != 1 or not isinstance(products[0], dict):
         raise ValueError("vex_must_have_one_product")
     match = PRODUCT.fullmatch(unquote(str(products[0].get("@id", ""))))
     subs = products[0].get("subcomponents")
-    if not match or not isinstance(subs, list) or len(subs) != 1:
+    if not match or not isinstance(subs, list) or len(subs) != 1 or not isinstance(subs[0], dict):
         raise ValueError("vex_product_not_digest_bound")
     sub = SUBCOMPONENT.fullmatch(str(subs[0].get("@id", "")))
     if not sub:
@@ -51,26 +54,41 @@ def _vex_binding(vex: dict) -> tuple[str, str, str]:
 
 
 def _installed_apk(db: str, name: str) -> tuple[str, str] | None:
+    found = None
     for block in db.split("\n\n"):
-        fields = dict(line.split(":", 1) for line in block.splitlines() if len(line) > 2 and line[1] == ":")
-        if fields.get("P") == name:
-            return fields.get("V", ""), fields.get("A", "")
-    return None
+        identity = {key: [] for key in "PVA"}
+        for line in block.splitlines():
+            if len(line) >= 2 and line[1] == ":" and line[0] in identity:
+                identity[line[0]].append(line[2:])
+        if name not in identity["P"]:
+            continue
+        if found is not None or any(len(values) != 1 or not values[0] for values in identity.values()):
+            return None
+        found = (identity["V"][0], identity["A"][0])
+    return found
 
 
 def inspect(stream, library_name: str) -> dict:
     """Collect the facts the binding needs from a flattened image tar stream."""
     facts = {"cli_entries": [], "apk_db": None, "library_sha256": None, "library_markers": None}
+    targets = {"lib/apk/db/installed": 32 * 1024 * 1024,
+               f"usr/lib/{library_name}": 16 * 1024 * 1024}
+    seen = set()
     with tarfile.open(fileobj=stream, mode="r|") as archive:
         for member in archive:
             path = str(PurePosixPath(member.name))
             name = PurePosixPath(path).name
             if name in {"sqlite3", "sqlite3.exe"} and not member.isdir():
                 facts["cli_entries"].append(path)
-            if path == "lib/apk/db/installed" and member.isfile():
-                facts["apk_db"] = archive.extractfile(member).read().decode("utf-8", "replace")
-            if path == f"usr/lib/{library_name}" and member.isfile():
-                data = archive.extractfile(member).read()
+            if path not in targets:
+                continue
+            if path in seen or not member.isfile() or not 0 < member.size < targets[path]:
+                raise ValueError("ambiguous_rootfs_member")
+            seen.add(path)
+            data = archive.extractfile(member).read()
+            if path == "lib/apk/db/installed":
+                facts["apk_db"] = data.decode("utf-8")
+            else:
                 facts["library_sha256"] = hashlib.sha256(data).hexdigest()
                 facts["library_markers"] = sorted(m.decode() for m in RECOVER_MARKERS if m in data)
     return facts
@@ -81,11 +99,17 @@ def validate(vex: dict, image_id: str, package: dict, facts: dict) -> dict:
     digest, version, arch = _vex_binding(vex)
     libraries = package.get("library_sha256") or {}
     expected_library = next(iter(libraries.values()), None) if len(libraries) == 1 else None
+    pkginfo = package.get("pkginfo")
+    if not isinstance(pkginfo, dict):
+        raise ValueError("invalid_package_metadata")
     installed = _installed_apk(facts.get("apk_db") or "", "sqlite-libs")
     checks = {
         "product_digest_matches_scanned_image": digest == image_id,
         "installed_sqlite_libs_matches_subcomponent": installed == (version, arch),
-        "package_verification_matches_subcomponent": package.get("pkginfo", {}).get("pkgver") == [version],
+        "package_verification_matches_subcomponent": all(
+            pkginfo.get(key) == [value]
+            for key, value in (("pkgname", "sqlite-libs"), ("origin", "sqlite"), ("pkgver", version), ("arch", arch))
+        ),
         "installed_library_matches_reviewed_package": bool(expected_library)
         and facts.get("library_sha256") == expected_library,
         "no_sqlite3_cli_entry": facts.get("cli_entries") == [],
@@ -117,10 +141,16 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("invalid_image_id")
         vex = json.loads(args.vex.read_text(encoding="utf-8"))
         package = json.loads(args.package_verification.read_text(encoding="utf-8"))
-        libraries = package.get("library_sha256") or {}
-        if len(libraries) != 1:
+        if not isinstance(package, dict):
+            raise ValueError("invalid_package_document")
+        libraries = package.get("library_sha256")
+        if not isinstance(libraries, dict) or len(libraries) != 1:
             raise ValueError("package_must_name_one_library")
-        library_name = PurePosixPath(next(iter(libraries))).name
+        library_path, checksum = next(iter(libraries.items()))
+        if (not re.fullmatch(r"usr/lib/libsqlite3\.so\.[0-9]+(?:\.[0-9]+)+", library_path)
+                or not isinstance(checksum, str) or not re.fullmatch(r"[a-f0-9]{64}", checksum)):
+            raise ValueError("invalid_package_library_identity")
+        library_name = PurePosixPath(library_path).name
         if args.rootfs_tar:
             with args.rootfs_tar.open("rb") as stream:
                 facts = inspect(stream, library_name)
@@ -128,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             facts = inspect(sys.stdin.buffer, library_name)
         result = validate(vex, args.image_id, package, facts)
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, json.JSONDecodeError) as exc:
-        result = {"image_id": args.image_id, "binding_valid": False, "error": type(exc).__name__ + ":" + str(exc),
+        result = {"image_id": args.image_id, "binding_valid": False, "error": type(exc).__name__,
                   "applies_or_waives_anything": False}
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"VEX image binding valid={str(result['binding_valid']).lower()} image={args.image_id}")

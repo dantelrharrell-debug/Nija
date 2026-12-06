@@ -85,16 +85,19 @@ def summarize(output: str, error_output: str = "") -> dict:
     return {"failed_hooks": sorted(failed), "categories": sorted(categories)}
 
 
+def capture_command(argv: list[str], *, timeout: int, text: bool = False) -> subprocess.CompletedProcess:
+    """Run a fixed scanner or Git argv with bounded time and closed stdin."""
+    return subprocess.run(argv, capture_output=True, text=text, timeout=timeout,
+                          check=False, shell=False, stdin=subprocess.DEVNULL)
+
+
 def git_paths(*args: str) -> list[str] | None:
     """Return NUL-separated paths from one fixed read-only git query, or None if git is unavailable or fails."""
     git = shutil.which("git")
     if git is None:
         return None
     try:
-        result = subprocess.run(
-            [git, *args, "-z", "--"], capture_output=True, timeout=15,
-            check=False, shell=False, stdin=subprocess.DEVNULL,
-        )
+        result = capture_command([git, *args, "-z", "--"], timeout=15)
     except (OSError, subprocess.SubprocessError):
         return None
     if result.returncode:
@@ -170,8 +173,7 @@ def run(report_path: Path) -> int:
     """Run the unchanged all-file command; findings and runner errors fail closed."""
     report = {"schema_version": 1, "failed_hooks": [], "categories": []}
     try:
-        result = subprocess.run(COMMAND, capture_output=True, text=True,
-                                timeout=1200, check=False, shell=False, stdin=subprocess.DEVNULL)
+        result = capture_command(COMMAND, timeout=1200, text=True)
         report.update(summarize(result.stdout, result.stderr))
         status = result.returncode if 0 <= result.returncode <= 255 else 2
         if status == 0 and (report["failed_hooks"] or report["categories"]):

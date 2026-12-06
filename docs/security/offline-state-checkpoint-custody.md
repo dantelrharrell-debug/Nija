@@ -98,3 +98,26 @@ the exact Alpine image digest and mount the two input files read-only. Run
 `xgboost_frozen_crosscheck.py verify --dir … --expected-model-sha256 … --expected-reference-sha256 …`
 with both digests independently attested. Confirm equal labels and both margins and probabilities
 within the declared tolerance. The synthetic fixture reports compatibility separately.
+
+
+## Startup and recovery custody index
+
+The custody system supplies an expiring JSON object with integer Unix time
+`expires_at` and a `states` object. Include `live_rl`, `meta_optimizer`, and
+`trade_quality_model`. Each entry names the absolute runtime snapshot `path`,
+exact runtime `context`, canonical signed JSON `record` as a string, and its
+lowercase SHA-256 `digest`. Pin the exact index bytes using
+`NIJA_CHECKPOINT_INDEX_SHA256` and the offline checkpoint public key using
+`NIJA_CHECKPOINT_PUBLIC_KEY_HEX` in the independent control plane. Publish
+the matching regular file at `/etc/secrets/nija-checkpoint-index.json`.
+The commit provisions no keys, pins, records or expiration policy. Custodians
+must authorize each updated index and independently check the latest digest
+before restoring a host. Changes to authenticated state require a new current
+attestation before readiness can pass again. The index and its trust pins
+must remain outside both snapshot and Redis backups.
+
+The repository bootstrap uses an isolated interpreter to verify the index.
+A denied trading launcher exits before writer acquisition. The
+collector installer and pretrade paths verify custody in the runtime process.
+A recovery token and a caller-supplied record must match the current custody
+inventory before a missing mark can be restored.

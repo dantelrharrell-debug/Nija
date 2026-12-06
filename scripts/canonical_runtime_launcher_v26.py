@@ -27,6 +27,7 @@ import os
 from pathlib import Path
 import runpy
 import sys
+import subprocess
 from types import ModuleType
 from typing import Any
 
@@ -511,6 +512,15 @@ def main() -> int:
     os.environ["NIJA_CANONICAL_ENTRYPOINT_FAST_PATH"] = "1"
     if not MAIN_PATH.is_file():
         raise RuntimeError(f"canonical main.py missing: {MAIN_PATH}")
+    # Run before importing the bot package or acquiring the canonical writer.
+    # The verifier sees installed wheels without executing site startup hooks.
+    probe = subprocess.run(
+        [sys.executable, "-I", "-S", str(ROOT / "scripts" / "checkpoint_startup.py")],
+        stdin=subprocess.DEVNULL, check=False, timeout=60,
+    )
+    if probe.returncode:
+        LOGGER.error("READ_ONLY_RECOVERY independent_checkpoint_unverified allow_new_orders=false")
+        return 78
     _start_render_memory_pressure_guard()
     install_canonical_startup_guard()
     bot_entry, bot_main = _bootstrap_writer_first()

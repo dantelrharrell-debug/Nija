@@ -23,6 +23,7 @@ from bot.pretrade_attestation_validation_v452 import REQUIRED, SOURCES, PROOF_BY
 
 @pytest.fixture
 def fixture(monkeypatch, request):
+    monkeypatch.setattr("bot.checkpoint_gate.require_current", lambda: None)
     account_pin, key_pin = getattr(request, "param", ("c" * 64, "d" * 64))
     now = time.time()
     monkeypatch.setattr(startup, "_factory", None)

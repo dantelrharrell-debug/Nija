@@ -17,6 +17,7 @@ from bot.pretrade_attestation_validation_v452 import REQUIRED, SOURCES, PROOF_BY
 
 @pytest.fixture
 def runtime(monkeypatch):
+    monkeypatch.setattr("bot.checkpoint_gate.require_current", lambda: None)
     monkeypatch.setattr(startup, "_factory", None)
     monkeypatch.setattr(startup, "_verify_receipts", None)
     monkeypatch.setattr(attestation, "_COLLECTOR", None)
@@ -103,6 +104,13 @@ def test_registration_does_not_survive_exec_into_final_runtime(shell_handoff):
     )
     assert result.stdout.strip() == "trusted_startup_binding_missing"
     assert result.stderr == ""
+
+
+def test_missing_custody_blocks_reviewed_collector(runtime, monkeypatch):
+    from bot.state_checkpoint import CheckpointError
+    monkeypatch.setattr("bot.checkpoint_gate.require_current", Mock(side_effect=CheckpointError()))
+    assert invoke(runtime) == "independent_checkpoint_unverified"
+    assert attestation._COLLECTOR is None
 
 
 def test_real_installer_validates_all_thirteen_and_never_authorizes(runtime):

@@ -1,8 +1,11 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createStripeTestAdapter} from '../server/tiq12-upgrade6-stripe.mjs';
-const key='sk_test_abcdefgh1234';
+import {randomBytes} from 'node:crypto';
+// Format-only test data; never derived from Stripe or environment credentials.
+const syntheticSuffix = randomBytes(12).toString('hex');
+const key=(`sk_test_${syntheticSuffix}`);
 test('Stripe test adapter refuses live keys before HTTP',()=>{
- assert.throws(()=>createStripeTestAdapter({secretKey:'sk_live_abcdefgh1234',allowedOrigin:'https://nijaaitrading.com'}));
+ assert.throws(()=>createStripeTestAdapter({secretKey:(`sk_live_${syntheticSuffix}`),allowedOrigin:'https://nijaaitrading.com'}));
 });
 test('test price verification requires 100-cent USD one-time price',async()=>{
  let calls=0;

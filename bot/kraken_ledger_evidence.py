@@ -90,6 +90,61 @@ _COLUMNS = {
     },
 }
 
+# SQLite cannot bind table identifiers. Keep the reviewed queries literal and
+# bind every account-dependent value at execution time.
+_SNAPSHOT_QUERIES = {
+    "trade_ledger": (
+        'PRAGMA table_info("trade_ledger")',
+        'SELECT 1 FROM "trade_ledger" WHERE broker IS NULL OR broker="" '
+        'OR account_scope IS NULL OR account_scope="" OR api_key_sha256 IS NULL '
+        'OR api_key_sha256="" OR account_sha256 IS NULL OR account_sha256="" LIMIT 1',
+        'SELECT 1 FROM "trade_ledger" WHERE account_scope=? AND '
+        '(broker<>? OR api_key_sha256<>? OR account_sha256<>?) LIMIT 1',
+        'SELECT action,exchange_order_id,exchange_trade_id,fee,position_id,quantity,side,size_usd,symbol,user_id FROM "trade_ledger" '
+        'WHERE broker=? AND account_scope=? AND api_key_sha256=? AND account_sha256=? LIMIT ?',
+    ),
+    "open_positions": (
+        'PRAGMA table_info("open_positions")',
+        'SELECT 1 FROM "open_positions" WHERE broker IS NULL OR broker="" '
+        'OR account_scope IS NULL OR account_scope="" OR api_key_sha256 IS NULL '
+        'OR api_key_sha256="" OR account_sha256 IS NULL OR account_sha256="" LIMIT 1',
+        'SELECT 1 FROM "open_positions" WHERE account_scope=? AND '
+        '(broker<>? OR api_key_sha256<>? OR account_sha256<>?) LIMIT 1',
+        'SELECT position_id,quantity,side,status,stop_order_id,symbol,take_profit_order_id,user_id FROM "open_positions" '
+        'WHERE broker=? AND account_scope=? AND api_key_sha256=? AND account_sha256=? LIMIT ?',
+    ),
+    "ledger_open_orders": (
+        'PRAGMA table_info("ledger_open_orders")',
+        'SELECT 1 FROM "ledger_open_orders" WHERE broker IS NULL OR broker="" '
+        'OR account_scope IS NULL OR account_scope="" OR api_key_sha256 IS NULL '
+        'OR api_key_sha256="" OR account_sha256 IS NULL OR account_sha256="" LIMIT 1',
+        'SELECT 1 FROM "ledger_open_orders" WHERE account_scope=? AND '
+        '(broker<>? OR api_key_sha256<>? OR account_sha256<>?) LIMIT 1',
+        'SELECT exchange_order_id,executed,ordertype,pair,price,side,volume FROM "ledger_open_orders" '
+        'WHERE broker=? AND account_scope=? AND api_key_sha256=? AND account_sha256=? LIMIT ?',
+    ),
+    "pending_kraken_closes": (
+        'PRAGMA table_info("pending_kraken_closes")',
+        'SELECT 1 FROM "pending_kraken_closes" WHERE broker IS NULL OR broker="" '
+        'OR account_scope IS NULL OR account_scope="" OR api_key_sha256 IS NULL '
+        'OR api_key_sha256="" OR account_sha256 IS NULL OR account_sha256="" LIMIT 1',
+        'SELECT 1 FROM "pending_kraken_closes" WHERE account_scope=? AND '
+        '(broker<>? OR api_key_sha256<>? OR account_sha256<>?) LIMIT 1',
+        'SELECT exchange_order_id,executed,fee,position_id,quantity,side,state,symbol,user_id FROM "pending_kraken_closes" '
+        'WHERE broker=? AND account_scope=? AND api_key_sha256=? AND account_sha256=? LIMIT ?',
+    ),
+    "ledger_evidence_state": (
+        'PRAGMA table_info("ledger_evidence_state")',
+        'SELECT 1 FROM "ledger_evidence_state" WHERE broker IS NULL OR broker="" '
+        'OR account_scope IS NULL OR account_scope="" OR api_key_sha256 IS NULL '
+        'OR api_key_sha256="" OR account_sha256 IS NULL OR account_sha256="" LIMIT 1',
+        'SELECT 1 FROM "ledger_evidence_state" WHERE account_scope=? AND '
+        '(broker<>? OR api_key_sha256<>? OR account_sha256<>?) LIMIT 1',
+        'SELECT history_from_genesis,observed_at_epoch,revision,schema_version,unresolved_submission_count FROM "ledger_evidence_state" '
+        'WHERE broker=? AND account_scope=? AND api_key_sha256=? AND account_sha256=? LIMIT ?',
+    ),
+}
+
 
 def offline_ledger_schema_sql() -> tuple[str, ...]:
     """Return inert DDL for a separate offline certification SQLite database.
@@ -470,27 +525,20 @@ def _snapshot(
         # Report absent provenance explicitly even on a legacy empty ledger.
         for table, fields in _COLUMNS.items():
             _require(table in tables, "ledger_schema_contract_missing")
-            columns = {row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
+            schema_sql, invalid_sql, wrong_sql, rows_sql = _SNAPSHOT_QUERIES[table]
+            columns = {row[1] for row in db.execute(schema_sql)}
             _require(_SCOPE_COLUMNS <= columns, "ledger_broker_account_api_provenance_missing")
             _require(fields <= columns, "ledger_schema_contract_missing")
             # Null/blank provenance cannot safely be assigned to any account.
-            invalid = db.execute(
-                f'SELECT 1 FROM "{table}" WHERE broker IS NULL OR broker="" '  # nosec B608 -- static schema identifiers
-                'OR account_scope IS NULL OR account_scope="" OR api_key_sha256 IS NULL '
-                'OR api_key_sha256="" OR account_sha256 IS NULL OR account_sha256="" LIMIT 1'
-            ).fetchone()
+            invalid = db.execute(invalid_sql).fetchone()
             _require(invalid is None, "ledger_row_provenance_missing")
             # A row belonging to this scope with another key is NOT silently filtered.
             wrong = db.execute(
-                f'SELECT 1 FROM "{table}" WHERE account_scope=? AND '  # nosec B608 -- static schema identifiers
-                '(broker<>? OR api_key_sha256<>? OR account_sha256<>?) LIMIT 1',
-                (binding.account, "kraken", binding.api_key_sha256, binding.account_sha256),
+                wrong_sql, (binding.account, "kraken", binding.api_key_sha256, binding.account_sha256),
             ).fetchone()
             _require(wrong is None, "ledger_scope_fingerprint_conflict")
             rows = db.execute(
-                f'SELECT {",".join(sorted(fields))} FROM "{table}" '  # nosec B608 -- static schema identifiers
-                'WHERE broker=? AND account_scope=? AND api_key_sha256=? AND account_sha256=? LIMIT ?',
-                ("kraken", binding.account, binding.api_key_sha256, binding.account_sha256, MAX_ROWS + 1),
+                rows_sql, ("kraken", binding.account, binding.api_key_sha256, binding.account_sha256, MAX_ROWS + 1),
             ).fetchall()
             _require(len(rows) <= MAX_ROWS, "ledger_row_budget_exceeded")
             output[table] = sorted(

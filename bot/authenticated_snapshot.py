@@ -607,12 +607,16 @@ def recover_hwm(path: str, purpose: str, schema: int, context: str, max_bytes: i
         recovery_public_key = state_hwm._b64d(os.environ.get(state_hwm.RECOVERY_PUBKEY_ENV, ""))
     except ValueError:
         raise SnapshotError("hwm_recovery_refused", "invalid recovery public key") from None
+    if len(recovery_public_key) != 32:
+        raise SnapshotError("hwm_recovery_refused", "invalid recovery public key")
     if hmac.compare_digest(checkpoint.public_key, recovery_public_key):
         raise SnapshotError("checkpoint_invalid", "recovery and checkpoint keys must be distinct")
     try:
         expected = checkpoint.verify()
     except (state_checkpoint.CheckpointError, ImportError):
         raise SnapshotError("checkpoint_invalid", "independent checkpoint verification failed") from None
+    from bot.checkpoint_gate import require_recovery_state
+    require_recovery_state(path, purpose, schema, context, checkpoint)
     return _read(path, purpose, schema, context, max_bytes, False, authorization, expected)
 
 

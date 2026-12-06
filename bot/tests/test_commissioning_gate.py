@@ -27,6 +27,9 @@ def canonical(payload):
 
 class CommissioningGateTests(unittest.TestCase):
     def setUp(self):
+        custody = patch("bot.checkpoint_gate.require_current")
+        self.custody = custody.start()
+        self.addCleanup(custody.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "ledger.db"
@@ -175,6 +178,14 @@ class CommissioningGateTests(unittest.TestCase):
                              ("submitting",))
         with self.assertRaises(AdmissionDenied):
             self.consume()
+
+    def test_failed_checkpoint_prevents_commissioning(self):
+        from bot.state_checkpoint import CheckpointError
+        self.custody.side_effect = CheckpointError("provider unavailable")
+        with self.assertRaisesRegex(AdmissionDenied, "independent_checkpoint_unverified"):
+            self.gate.consume_first_trade(self.candidate, self.plan)
+        with sqlite3.connect(self.path) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM commissioning_attempts").fetchone(), (0,))
 
     def test_unreviewed_gate_cannot_be_constructed(self):
         with self.assertRaisesRegex(AdmissionDenied, "independent_review"):

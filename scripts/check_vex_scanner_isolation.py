@@ -211,8 +211,8 @@ def _scanner_step_violations(where: str, step: dict) -> list[str]:
             out.append(f"{where}: Grype severity cutoff above high")
         if set(with_) - {"image", "fail-build", "severity-cutoff", "cache-db", "output-format", "path", "by-cve"}:
             out.append(f"{where}: Grype step has unreviewed inputs {sorted(set(with_))}")
-        if step.get("continue-on-error", False) is not False:
-            out.append(f"{where}: Grype failures must fail the job")
+    if step.get("continue-on-error", False) is not False:
+        out.append(f"{where}: scanner step must propagate failures")
     return out
 
 
@@ -245,6 +245,7 @@ def workflow_violations(name: str, text: str, evidence_workflow: bool, pins: dic
         if (job or {}).get("uses") and mentions_vex(canonical(job)):
             out.append(f"{name}:{job_id}: reusable-workflow call mentions VEX")
     seen: dict[str, int] = {}
+    scanner_jobs: set[str] = set()
     for job_id, index, step in _steps(doc):
         where = f"{name}:{job_id}[{index}] {step.get('name', '')!s}"
         text_ = canonical(step)
@@ -268,6 +269,7 @@ def workflow_violations(name: str, text: str, evidence_workflow: bool, pins: dic
         elif mentions_vex(text_) or mentions_vex(shell):
             out.append(f"{where}: VEX referenced outside the two pinned evidence steps")
         if _invokes_scanner(canonical(_executable(step))) or _invokes_scanner(shell):
+            scanner_jobs.add(job_id)
             out.extend(_scanner_step_violations(where, step))
             if is_candidate_job and step_name in CANDIDATE_SCANNER_STEPS:
                 seen[step_name] = seen.get(step_name, 0) + 1
@@ -275,6 +277,9 @@ def workflow_violations(name: str, text: str, evidence_workflow: bool, pins: dic
                     out.append(f"{where}: candidate scanner step changed from {PINNED_STEPS_FILE}; review")
             elif is_candidate_job:
                 out.append(f"{where}: unpinned scanner step in the candidate workflow")
+    for job_id, job in (doc.get("jobs") or {}).items():
+        if str(job_id) in scanner_jobs and (job or {}).get("continue-on-error", False) is not False:
+            out.append(f"{name}:{job_id}: scanner job must propagate failures")
     if evidence_workflow:
         for required in (*EVIDENCE_STEPS, *CANDIDATE_SCANNER_STEPS):
             if seen.get(required, 0) != 1:

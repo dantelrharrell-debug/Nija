@@ -36,6 +36,10 @@ def test_fresh_independent_producer_never_grants_authority(monkeypatch):
     # package attribute need not be bound when Python loaded its submodule;
     # a dotted-string monkeypatch can fail before this safety test executes.
     monkeypatch.setattr(attestation.time, "time", lambda: 1000.0)
+    assert evaluate_authenticated_startup_candidate(
+        "platform:kraken", external, pending_execution=False, posttrade_verified=False
+    )["pretrade_candidate_ready"] is False
+    monkeypatch.setattr("bot.checkpoint_gate.require_current", lambda: None)
     ready = evaluate_authenticated_startup_candidate(
         "platform:kraken", external,
         pending_execution=False, posttrade_verified=False

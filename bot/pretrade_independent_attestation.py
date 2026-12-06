@@ -108,6 +108,12 @@ def current_authenticated_attestations(
     account: str | None = None, *, now: float | None = None,
 ) -> dict[str, bool]:
     """Preserve the original fail-closed check mapping without a second read."""
+    from bot.checkpoint_gate import require_current
+    from bot.state_checkpoint import CheckpointError
+    try:
+        require_current()
+    except CheckpointError:
+        return dict.fromkeys(FIELDS, False)
     return inspect_authenticated_attestations(account, now=now)["checks"]
 
 

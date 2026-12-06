@@ -3,6 +3,7 @@ from dataclasses import replace
 import importlib.util
 import multiprocessing
 from pathlib import Path
+from unittest.mock import patch
 import sqlite3
 import sys
 import time
@@ -35,7 +36,8 @@ def fence(candidate):
 
 
 @pytest.fixture
-def ledger(tmp_path):
+def ledger(tmp_path, monkeypatch):
+    monkeypatch.setattr("bot.checkpoint_gate.require_current", lambda: None)
     path = tmp_path / 'ledger.db'
     with sqlite3.connect(path) as conn:
         for table in ('open_positions', 'completed_trades', 'strategy_order_intents'):
@@ -51,7 +53,8 @@ def worker(path, index, barrier, queue):
     store = api.AccountOrderAdmission(Path(path), collector, fence)
     barrier.wait()
     try:
-        store.reserve(replace(C, intent_digest=f'{index:064x}'))
+        with patch('bot.checkpoint_gate.require_current', return_value=None):
+            store.reserve(replace(C, intent_digest=f'{index:064x}'))
         queue.put('reserved')
     except api.AdmissionDenied:
         queue.put('denied')

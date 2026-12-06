@@ -18,7 +18,7 @@ class StageExactGuardDogTests(unittest.TestCase):
         self.receipt = {
             "commit": COMMIT, "image_digest": IMAGE,
             "pip_install_artifacts": [
-                {"name": n, "version": "1", "filename": n + "-" + FILENAME, "sha256": SHA}
+                {"name": n, "version": "1", "filename": n.replace("-", "_") + FILENAME.removeprefix("example"), "sha256": SHA}
                 for n in sorted(TARGETS)
             ],
         }
@@ -59,3 +59,54 @@ class StageExactGuardDogTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "published_wheel_identity_mismatch"):
                 authenticated_wheel(self.row, get)
             self.assertEqual(get.call_count, 1)
+
+
+    def _receipt_with_universal_wheels(self):
+        receipt = deepcopy(self.receipt)
+        for name in ("flask", "gunicorn", "requests", "setuptools", "stripe"):
+            tag = "py2.py3" if name == "stripe" else "py3"
+            receipt["pip_install_artifacts"].append({
+                "name": name, "version": "1", "filename": f"{name}-1-{tag}-none-any.whl", "sha256": SHA,
+            })
+        return receipt
+
+    def test_original_scope_unchanged_and_expanded_mode_selects_eight(self):
+        receipt = self._receipt_with_universal_wheels()
+        self.assertEqual(len(select(receipt, COMMIT, IMAGE)), 3)
+        rows = select(receipt, COMMIT, IMAGE, include_universal=True)
+        self.assertEqual(len(rows), 8)
+        self.assertEqual(sum(row[2].endswith("-none-any.whl") for row in rows), 5)
+
+    def test_expanded_mode_requires_complete_unambiguous_receipt(self):
+        for change in ("missing", "duplicate", "wrong_tag", "wrong_name", "wrong_version", "wrong_abi"):
+            receipt = self._receipt_with_universal_wheels()
+            rows = receipt["pip_install_artifacts"]
+            if change == "missing":
+                rows.pop()
+            elif change == "duplicate":
+                rows.append(rows[-1])
+            else:
+                rows[-1]["filename"] = {
+                    "wrong_tag": "stripe-1-py3-none-win_amd64.whl",
+                    "wrong_name": "flask-1-py3-none-any.whl",
+                    "wrong_version": "stripe-2-py3-none-any.whl",
+                    "wrong_abi": "stripe-1-py3-cp311-any.whl",
+                }[change]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                select(receipt, COMMIT, IMAGE, include_universal=True)
+
+    def test_universal_mode_does_not_relax_native_package_tags(self):
+        receipt = self._receipt_with_universal_wheels()
+        receipt["pip_install_artifacts"][0]["filename"] = "cryptography-1-py3-none-any.whl"
+        with self.assertRaisesRegex(ValueError, "invalid_wheel_identity"):
+            select(receipt, COMMIT, IMAGE, include_universal=True)
+
+    def test_workflow_retains_required_scanner_behavior(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent
+        workflow = (root / ".github/workflows/artifact-scanning.yml").read_text()
+        step = workflow.split("id: exact-linux-guarddog", 1)[1].split("Retain exact Linux wheel scan", 1)[0]
+        self.assertIn("--include-universal", step)
+        self.assertIn('--exit-non-zero-on-finding', step)
+        self.assertIn('scripts/check_guarddog_report.py', step)
+        self.assertNotIn('--no-sandbox', step)

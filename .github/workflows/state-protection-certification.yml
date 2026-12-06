@@ -18,6 +18,12 @@ on:
       - 'bot/authenticated_snapshot.py'
       - 'bot/state_hwm.py'
       - 'bot/state_checkpoint.py'
+      - 'bot/checkpoint_gate.py'
+      - 'scripts/checkpoint_startup.py'
+      - 'bot/kraken_startup_evidence_binding.py'
+      - 'bot/pretrade_independent_attestation.py'
+      - 'bot/account_order_admission.py'
+      - 'bot/startup_recovery_readonly.py'
       - 'bot/safe_model_io.py'
       - 'scripts/check_state_storage.py'
       - 'scripts/state_hwm_recovery.py'
@@ -36,6 +42,10 @@ on:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   certify:

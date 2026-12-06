@@ -463,7 +463,7 @@ class NIJAControlCenter:
         print(f"\n{Colors.OKGREEN}Control Center closed.{Colors.ENDC}\n")
 
 
-def main():
+def main(argv=None):
     """Main entry point"""
     parser = argparse.ArgumentParser(
         description="NIJA Control Center - Interactive CLI Dashboard",
@@ -491,7 +491,7 @@ Examples:
     parser.add_argument('--snapshot', action='store_true',
                         help='Show one-time snapshot and exit')
     
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     
     # Initialize database if available
     if DATABASE_AVAILABLE:

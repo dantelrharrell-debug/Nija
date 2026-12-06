@@ -1,4 +1,5 @@
-"""Stage the exact Linux distributions from the trading-image installation receipt."""
+"""Stage exact distributions from the trading-image installation receipt."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +10,8 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
 TARGETS = frozenset({"cryptography", "psycopg2-binary", "sqlalchemy"})
+UNIVERSAL_TARGETS = frozenset({"flask", "gunicorn", "requests", "setuptools", "stripe"})
+UNIVERSAL_TAGS = frozenset({"py3", "py2.py3"})
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
 COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+!-]{0,199}\Z")
 MAX_WHEEL = 32 * 1024 * 1024
@@ -32,26 +35,41 @@ def name_key(value):
     return re.sub(r"[-_.]+", "-", value).lower()
 
 
-def select(receipt, commit, image):
+def _wheel_matches(name, version, filename):
+    if not COMPONENT.fullmatch(filename) or not filename.endswith(".whl"):
+        return False
+    parts = filename[:-4].split("-")
+    if len(parts) not in (5, 6) or name_key(parts[0]) != name or parts[1] != version:
+        return False
+    if len(parts) == 6 and not re.fullmatch(r"[0-9][A-Za-z0-9_]*", parts[2]):
+        return False
+    python_tag, abi, platform = parts[-3:]
+    if name in UNIVERSAL_TARGETS:
+        return python_tag in UNIVERSAL_TAGS and abi == "none" and platform == "any"
+    return all(re.fullmatch(r"(?:manylinux|musllinux|linux)[a-z0-9_]*_x86_64", tag)
+               for tag in platform.split("."))
+
+
+def select(receipt, commit, image, *, include_universal=False):
     if (not re.fullmatch(r"[a-f0-9]{40}", commit)
             or not re.fullmatch(r"sha256:[a-f0-9]{64}", image)
             or receipt.get("commit") != commit or receipt.get("image_digest") != image):
         raise ValueError("receipt_identity_mismatch")
+    targets = TARGETS | UNIVERSAL_TARGETS if include_universal else TARGETS
     rows = {}
     for entry in receipt["pip_install_artifacts"]:
         key = name_key(entry["name"])
-        if key not in TARGETS:
+        if key not in targets:
             continue
         name, version, filename, digest = (
             key, entry["version"], entry["filename"], entry["sha256"],
         )
         if (key in rows or not COMPONENT.fullmatch(version)
-                or not COMPONENT.fullmatch(filename)
-                or not filename.endswith(".whl") or "linux" not in filename.rsplit("-", 1)[-1]
+                or not _wheel_matches(name, version, filename)
                 or not SHA256.fullmatch(digest)):
             raise ValueError("invalid_wheel_identity")
         rows[key] = (name, version, filename, digest)
-    if rows.keys() != TARGETS:
+    if rows.keys() != targets:
         raise ValueError("incomplete_wheel_coverage")
     return [rows[key] for key in sorted(rows)]
 
@@ -77,13 +95,20 @@ def authenticated_wheel(row, get=fetch):
 
 
 def main(args):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("receipt", type=Path)
+    parser.add_argument("commit")
+    parser.add_argument("image")
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--include-universal", action="store_true")
+    options = parser.parse_args(args)
     try:
-        receipt_path, commit, image, directory = args
-        path = Path(receipt_path)
+        path = options.receipt
         if path.stat().st_size > MAX_METADATA:
             raise ValueError("oversized_receipt")
-        rows = select(json.loads(path.read_text(encoding="utf-8")), commit, image)
-        target = Path(directory)
+        rows = select(json.loads(path.read_text(encoding="utf-8")), options.commit, options.image,
+                      include_universal=options.include_universal)
+        target = options.directory
         target.mkdir(mode=0o700)
         for row in rows:
             out = target / row[2]

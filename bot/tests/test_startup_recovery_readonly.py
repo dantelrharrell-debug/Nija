@@ -1,5 +1,6 @@
 """Offline recovery classifications: no broker calls or order side effects."""
 import unittest
+from unittest.mock import patch
 from bot.startup_recovery_readonly import classify_recovery, classify_observed_snapshot
 
 
@@ -17,7 +18,8 @@ class RecoveryTests(unittest.TestCase):
         return classify_recovery(self.ready if readiness is None else readiness, **flags)
 
     def test_fully_verified_never_authorizes_orders(self):
-        result = self.classify()
+        with patch("bot.checkpoint_gate.require_current", return_value=None):
+            result = self.classify()
         self.assertEqual(result.state, "VERIFICATION_COMPLETE")
         self.assertTrue(result.allow_readonly_checks)
         self.assertFalse(result.allow_new_orders)

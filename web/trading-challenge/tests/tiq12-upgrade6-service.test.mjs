@@ -1,10 +1,12 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createHmac} from 'node:crypto';
+import {createHmac, randomBytes} from 'node:crypto';
 import {Tiq12Upgrade6Store} from '../server/tiq12-upgrade6-store.mjs';
 import {createUpgrade6Service} from '../server/tiq12-upgrade6-service.mjs';
 import {validateTiq12Manifest} from '../server/tiq12-contract.mjs';
+// Format-only test data; never derived from Stripe or environment credentials.
+const syntheticSuffix = randomBytes(12).toString('hex');
 const now=new Date('2026-11-10T22:00:00.000Z');
-const config={mode:'test',enabled:true,stripeSecret:'sk_test_abcdefgh1234',webhookSecret:'whsec_abcdefgh1234',priceId:'price_test_123',productId:'prod_test_123',allowedOrigin:'https://nijaaitrading.com'};
+const config={mode:'test',enabled:true,stripeSecret:(`sk_test_${syntheticSuffix}`),webhookSecret:(`whsec_${syntheticSuffix}`),priceId:'price_test_123',productId:'prod_test_123',allowedOrigin:'https://nijaaitrading.com'};
 const sourceManifest={version:'nija-trading-iq-12-v1',rounds:Array.from({length:12},(_,i)=>({id:'round_'+(i+1),category:'risk',title:'Synthetic '+i,choices:[{label:'No',points:0,feedback:'Review downside',lesson:'Risk first'},{label:'Yes',points:5,feedback:'Study context',lesson:'Measure risk'}]}))};
 const manifest=validateTiq12Manifest(sourceManifest);
 const answers=manifest.rounds.map(r=>({roundId:r.id,choice:1}));

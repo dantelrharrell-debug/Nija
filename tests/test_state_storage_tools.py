@@ -75,6 +75,9 @@ def test_recovery_cli_round_trip_never_prints_key_material(env, monkeypatch, cap
     token = capsys.readouterr().out.strip()
     (env / "token").write_text(token)
     argv = ["apply", *identity, "--token-file", str(env / "token"), *evidence]
+    pinned = state_checkpoint.read_evidence(checkpoint, public, digest)
+    monkeypatch.setattr("bot.checkpoint_gate.expected_states",
+                        lambda: [(path, PURPOSE, SCHEMA, CTX, LIMIT, pinned.verify(), pinned)])
     assert state_hwm_recovery.main(argv) == 0
     assert _last_json(capsys) == {"result": "recovered", "purpose": PURPOSE, "seq": 1}
     assert state_hwm_recovery.main(argv) == 1
@@ -276,7 +279,7 @@ def test_readonly_diagnostic_makes_zero_redis_and_filesystem_writes(env, real_re
     assert _redis_state(real_redis) == redis_before and _fs_state(env) == fs_before
     used = {k for k in calls_after if calls_after[k] != calls_before.get(k)} - {"cmdstat_info"}
     assert used <= {"cmdstat_ping", "cmdstat_config|get", "cmdstat_scan", "cmdstat_get", "cmdstat_client|setinfo",
-                    "cmdstat_hello", "cmdstat_select"}, used  # connection setup and reads only
+                    "cmdstat_hello", "cmdstat_select", "cmdstat_auth"}, used  # connection setup and reads only
     [mark] = out["marks"]
     assert mark["envelope_valid"] and mark["matches_disk"] and mark["disk_seq"] == 2
     req = out["required"]

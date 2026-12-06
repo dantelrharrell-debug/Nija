@@ -29,7 +29,8 @@ def _vex(digest=IMAGE, version="3.54.1-r100"):
 
 
 def _package(library=LIBRARY):
-    return {"pkginfo": {"pkgver": ["3.54.1-r100"]},
+    return {"pkginfo": {"pkgname": ["sqlite-libs"], "origin": ["sqlite"],
+                        "pkgver": ["3.54.1-r100"], "arch": ["x86_64"]},
             "library_sha256": {"usr/lib/libsqlite3.so.3.54.1": hashlib.sha256(library).hexdigest()}}
 
 
@@ -96,3 +97,58 @@ def test_repository_vex_does_not_bind_a_different_image(tmp_path):
     digest, version, arch = vb._vex_binding(vex)
     assert digest.startswith("sha256:") and version == "3.54.1-r100" and arch == "x86_64"
     assert _run(vex=vex)["checks"]["product_digest_matches_scanned_image"] is False
+
+
+@pytest.mark.parametrize("apk_db", [
+    APK_DB + APK_DB.split("\n\n")[1] + "\n",
+    APK_DB.replace("P:sqlite-libs\n", "P:sqlite-libs\nA:x86_64\n"),
+])
+def test_ambiguous_installed_package_metadata_is_not_evidence(apk_db):
+    result = _run(rootfs=_rootfs(apk_db=apk_db))
+    assert result["binding_valid"] is False
+    assert result["checks"]["installed_sqlite_libs_matches_subcomponent"] is False
+
+
+@pytest.mark.parametrize("path,data", [
+    ("./lib/apk/db/installed", APK_DB.encode()),
+    ("./usr/lib/libsqlite3.so.3.54.1", LIBRARY),
+])
+def test_ambiguous_archive_members_are_not_evidence(path, data):
+    with pytest.raises(ValueError, match="ambiguous_rootfs_member"):
+        _run(rootfs=_rootfs(extra=((path, data),)))
+
+
+@pytest.mark.parametrize("field", ["arch", "pkgname", "origin"])
+def test_package_evidence_requires_the_reviewed_package_identity(field):
+    package = _package()
+    package["pkginfo"].pop(field)
+    assert _run(package=package)["checks"]["package_verification_matches_subcomponent"] is False
+
+
+def test_cli_reports_malformed_document_without_echoing_contents(tmp_path):
+    vex, package, rootfs, out = (tmp_path / name for name in ("vex", "package", "rootfs", "out"))
+    vex.write_text(json.dumps({"statements": [None]}))
+    package.write_text(json.dumps(_package()))
+    rootfs.write_bytes(_rootfs().getvalue())
+    code = vb.main(["--vex", str(vex), "--image-id", IMAGE, "--package-verification",
+                    str(package), "--rootfs-tar", str(rootfs), "--output", str(out)])
+    assert code == 1 and json.loads(out.read_text())["binding_valid"] is False
+
+
+@pytest.mark.parametrize("library_path, expected", [
+    ("usr/lib/libsqlite3.so.3.54.1", True),
+    ("opt/libsqlite3.so.3.54.1", False),
+])
+def test_cli_requires_the_package_evidence_to_name_the_installed_library(tmp_path, library_path, expected):
+    vex, package, rootfs, out = (tmp_path / name for name in ("vex", "package", "rootfs", "out"))
+    vex.write_text(json.dumps(_vex()))
+    record = _package()
+    record["library_sha256"] = {library_path: hashlib.sha256(LIBRARY).hexdigest()}
+    package.write_text(json.dumps(record))
+    rootfs.write_bytes(_rootfs().getvalue())
+    code = vb.main(["--vex", str(vex), "--image-id", IMAGE, "--package-verification",
+                    str(package), "--rootfs-tar", str(rootfs), "--output", str(out)])
+    result = json.loads(out.read_text())
+    assert code == (0 if expected else 1)
+    assert result["binding_valid"] is expected
+    assert result["applies_or_waives_anything"] is False

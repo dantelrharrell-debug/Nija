@@ -195,7 +195,11 @@ def _checkpoint(path, identity=None):
 
 def _recover(path, token, checkpoint=None):
     snap.reset_process_state_for_tests()
-    return snap.recover_hwm(path, PURPOSE, SCHEMA, CTX, LIMIT, token, checkpoint=checkpoint or _checkpoint(path))
+    from unittest.mock import patch
+    checkpoint = checkpoint or _checkpoint(path)
+    inventory = [(path, PURPOSE, SCHEMA, CTX, LIMIT, checkpoint.verify(), checkpoint)]
+    with patch("bot.checkpoint_gate.expected_states", return_value=inventory):
+        return snap.recover_hwm(path, PURPOSE, SCHEMA, CTX, LIMIT, token, checkpoint=checkpoint)
 
 
 def test_missing_mark_is_never_recreated_implicitly(store, tmp_path):
@@ -503,3 +507,88 @@ def test_missing_redis_client_fails_closed(store, tmp_path, monkeypatch):
     monkeypatch.setattr(builtins, "__import__", no_redis)
     assert _reason(_write, p, b"one") == "hwm_unavailable"
     assert not os.path.exists(p)
+
+
+def test_startup_requires_current_independent_custody(store, tmp_path, monkeypatch):
+    import json
+    from bot import checkpoint_gate as gate
+    from scripts import checkpoint_startup
+
+    p = _path(tmp_path)
+    monkeypatch.setattr(gate, "LIMITS", {PURPOSE: (SCHEMA, LIMIT)})
+    index = tmp_path / "independent-index.json"
+    monkeypatch.setattr(gate, "INDEX", index)
+    recovery = _recovery_key(monkeypatch)
+    assert checkpoint_startup.main() == 78
+    _write(p, b"one")
+    old_disk, old_mark = _backup(tmp_path, "first"), _raw(store)
+    _write(p, b"two")
+    evidence = _checkpoint(p)
+    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", evidence.public_key.hex())
+    row = {"path": p, "context": CTX, "record": evidence.record.decode(), "digest": evidence.expected_sha256}
+    def publish(expires):
+        raw = json.dumps({"expires_at": expires, "states": {PURPOSE: row}}).encode()
+        index.write_bytes(raw)
+        monkeypatch.setenv("NIJA_CHECKPOINT_INDEX_SHA256", hashlib.sha256(raw).hexdigest())
+
+    publish(1)
+    assert checkpoint_startup.main() == 78
+    publish(int(time.time()) + 300)
+    assert checkpoint_startup.main() == 0
+    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex())
+    assert checkpoint_startup.main() == 78
+    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", evidence.public_key.hex())
+    token = state_hwm.sign_recovery(recovery, PURPOSE, CTX, *_disk_header(p))
+    assert _reason(snap.recover_hwm, p, PURPOSE, SCHEMA, CTX, LIMIT, token,
+                   checkpoint=_checkpoint(p)) == "checkpoint_invalid"
+    _restore(tmp_path, old_disk)
+    assert store.cas(state_hwm.record_key(PURPOSE, CTX), _raw(store), old_mark)
+    assert checkpoint_startup.main() == 78
+    _flush(store)
+    token = state_hwm.sign_recovery(recovery, PURPOSE, CTX, *_disk_header(p))
+    assert _reason(snap.recover_hwm, p, PURPOSE, SCHEMA, CTX, LIMIT, token,
+                   checkpoint=_checkpoint(p)) == "checkpoint_invalid"
+    assert _raw(store) is None
+    shutil.rmtree(tmp_path / "data")
+    assert checkpoint_startup.main() == 78
+    index.unlink()
+    assert checkpoint_startup.main() == 78
+
+
+def test_complete_custody_catalog_in_final_interpreter(store, tmp_path, monkeypatch):
+    """Exercise all three real schemas and the runtime dependency path under -I -S."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    from bot import checkpoint_gate as gate
+
+    if isinstance(store, MemoryBackend):
+        pytest.skip("fresh interpreter requires its own connection to the disposable server")
+    monkeypatch.setenv(state_hwm.REDIS_URL_ENV, os.environ["NIJA_TEST_REDIS_URL"])
+    _recovery_key(monkeypatch)
+    signer = Ed25519PrivateKey.generate()
+    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", signer.public_key().public_bytes_raw().hex())
+    rows = {}
+    for purpose, (schema, limit) in gate.LIMITS.items():
+        path = str(tmp_path / "data" / "state" / (purpose + ".json"))
+        snap.write_state(path, purpose, schema, CTX, b"{}", limit)
+        state = snap.verify_readonly(path, purpose, schema, CTX, limit, export_checkpoint=True)["checkpoint"]
+        record = state_checkpoint.sign(state, signer.private_bytes_raw())
+        rows[purpose] = {"path": path, "context": CTX, "digest": hashlib.sha256(record).hexdigest(),
+                         "record": record.decode()}
+    index = tmp_path / "catalog.json"
+    raw = json.dumps({"states": rows, "expires_at": int(time.time()) + 600}).encode()
+    index.write_bytes(raw)
+    monkeypatch.setenv("NIJA_CHECKPOINT_INDEX_SHA256", hashlib.sha256(raw).hexdigest())
+    # Use the shipped bootstrap with only the provider's test file location substituted.
+    source = ("import runpy, sys; from pathlib import Path; "
+              "entry = runpy.run_path(sys.argv[1]); entry['isolated_import_paths'](); "
+              "from scripts.check_state_storage import _snapshot_module; _snapshot_module(); "
+              "from bot import checkpoint_gate; checkpoint_gate.INDEX = Path(sys.argv[2]); "
+              "raise SystemExit(entry['main']())")
+    script = Path(__file__).resolve().parents[1] / "scripts/checkpoint_startup.py"
+    argv = [sys.executable, "-I", "-S", "-c", source, str(script), str(index)]
+    assert subprocess.run(argv, check=False, timeout=20).returncode == 0
+    index.unlink()
+    assert subprocess.run(argv, check=False, timeout=20).returncode == 78

@@ -4,13 +4,15 @@ State and anchors share the single /data disk, as on Render. Each step runs in a
 multiprocessing's spawn method, which re-applies the parent's -S flag; no command line or code string is executed.
 """
 import glob, hashlib, json, multiprocessing, os, shutil, sys, tempfile, time
+from pathlib import Path
+from unittest.mock import patch
 
 SITE = glob.glob("/usr/local/lib/python3.11/site-packages")[0]
 sys.path.insert(0, SITE); sys.path.insert(0, "/src")
 import redis  # noqa: E402
 
 DATA = "/data"; STATE = DATA + "/nija/state"; ANCH = DATA + "/nija/anchors"
-P = STATE + "/live_rl_feedback.json"; PUR, SCH, MAX, CTX = "live_rl_feedback", 1, 1 << 20, "account=render-sim"
+P = STATE + "/live_rl_feedback.json"; PUR, SCH, MAX, CTX = "live_rl", 2, 1 << 20, "account=render-sim"
 res = []
 
 
@@ -22,6 +24,8 @@ def _child(conn, op, arg):
         elif op == "write":
             out = str(s.write_state(P, PUR, SCH, CTX, arg, MAX))
         elif op == "recover":
+            from bot import checkpoint_gate
+            checkpoint_gate.INDEX = Path(os.environ["STANDIN_CUSTODY_INDEX"])
             token, checkpoint = arg
             out = str(s.recover_hwm(P, PUR, SCH, CTX, MAX, token, checkpoint=checkpoint).seq)
         elif op == "sign":
@@ -100,6 +104,27 @@ def make_checkpoint(private, public, seq, digest, previous=None):
     return state_checkpoint.CheckpointEvidence(record, state_hwm._b64d(public), hashlib.sha256(record).hexdigest())
 
 
+def publish_standin_index(checkpoint, signer):
+    """Provision the disposable control-plane inventory outside the disk under rehearsal."""
+    from bot import authenticated_snapshot as snap, checkpoint_gate, state_checkpoint
+
+    rows = {}
+    for purpose, (schema, limit) in checkpoint_gate.LIMITS.items():
+        path = P if purpose == PUR else os.path.join(STATE, purpose + ".json")
+        record = checkpoint.record
+        if purpose != PUR:
+            snap.write_state(path, purpose, schema, CTX, b"{}", limit)
+            identity = snap.verify_readonly(path, purpose, schema, CTX, limit, export_checkpoint=True)["checkpoint"]
+            record = state_checkpoint.sign(identity, signer)
+        rows[purpose] = {"context": CTX, "path": path, "record": record.decode(),
+                         "digest": hashlib.sha256(record).hexdigest()}
+    raw = json.dumps({"expires_at": int(time.time()) + 3600, "states": rows}).encode()
+    path = Path(BACKUPS, "custody.json")
+    path.write_bytes(raw)
+    BASE.update(STANDIN_CUSTODY_INDEX=str(path), NIJA_CHECKPOINT_PUBLIC_KEY_HEX=checkpoint.public_key.hex(),
+                NIJA_CHECKPOINT_INDEX_SHA256=hashlib.sha256(raw).hexdigest())
+
+
 def main():
     global BASE, CTX_MP
     url = os.environ["NIJA_STATE_HWM_REDIS_URL"]
@@ -160,6 +185,8 @@ def main():
     check("anchor bootstrap flag cannot re-create the mark", c != 0 and o.startswith("hwm_missing") and not r.keys("nija:state-hwm:v1:*"), o)
     seq, sha = disk_header()
     checkpoint = make_checkpoint(checkpoint_private, checkpoint_public, seq, sha)
+    with patch.dict(os.environ, BASE):
+        publish_standin_index(checkpoint, checkpoint_private)
     c, bad, _ = run("sign", (other_private, seq, sha))
     c, o, _ = run("recover", (bad, checkpoint))
     check("recovery signed by an unknown key refused", c != 0 and o.startswith("hwm_recovery_refused"), o)
@@ -179,6 +206,8 @@ def main():
     snapshot("latest")
     latest_seq, latest_sha = disk_header()
     checkpoint = make_checkpoint(checkpoint_private, checkpoint_public, latest_seq, latest_sha, checkpoint)
+    with patch.dict(os.environ, BASE):
+        publish_standin_index(checkpoint, checkpoint_private)
     restore("pre-flush"); r.flushdb()
     c, o, _ = run("read")
     check("combined /data rollback + Redis flush: read refused", c != 0 and o.startswith("hwm_missing"), o)

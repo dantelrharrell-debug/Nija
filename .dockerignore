@@ -124,6 +124,8 @@ scripts/*
 !scripts/kraken_credential_aliases.sh
 !scripts/debug_startup_safe_mode.sh
 !scripts/production_bootstrap.sh
+!scripts/checkpoint_startup.py
+!scripts/check_state_storage.py
 !scripts/three_venue_config_check.py
 !scripts/render_entrypoint.sh
 !scripts/apply_startup_handoff_fix.py

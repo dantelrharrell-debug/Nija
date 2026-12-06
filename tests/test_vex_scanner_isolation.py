@@ -189,3 +189,23 @@ def test_pins_file_must_hold_exactly_the_five_reviewed_steps(repo):
     found = guard.violations(repo)
     assert any("pinned-candidate-workflow-steps.json" in v for v in found)
     assert any("evidence step changed" in v for v in found)
+
+
+@pytest.mark.parametrize("setting", ["true", "${{ matrix.allow_failure }}"])
+def test_candidate_scanner_job_must_propagate_failure(repo, setting):
+    found = _mutate(repo, "    runs-on: ubuntu-24.04\n",
+                    f"    runs-on: ubuntu-24.04\n    continue-on-error: {setting}\n")
+    assert any("scanner job must propagate failures" in v for v in found), found
+
+
+def test_artifact_scanner_step_must_propagate_failure(repo):
+    found = _mutate(repo, "      id: grype-scan\n",
+                    "      id: grype-scan\n      continue-on-error: true\n",
+                    rel=".github/workflows/artifact-scanning.yml")
+    assert any("scanner step must propagate failures" in v for v in found), found
+
+
+def test_explicit_false_preserves_scanner_job_failure_propagation(repo):
+    found = _mutate(repo, "    runs-on: ubuntu-24.04\n",
+                    "    runs-on: ubuntu-24.04\n    continue-on-error: false\n")
+    assert found == []

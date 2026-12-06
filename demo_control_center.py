@@ -9,7 +9,9 @@ Usage:
     python demo_control_center.py
 """
 
+import io
 import os
+from contextlib import redirect_stdout
 import sys
 from pathlib import Path
 
@@ -24,13 +26,22 @@ print()
 # Test 1: CLI Help
 print("✅ Test 1: CLI Help Output")
 print("-" * 80)
-os.system("python nija_control_center.py --help 2>/dev/null | head -20")
+from nija_control_center import main as control_center
+
+help_output = io.StringIO()
+try:
+    with redirect_stdout(help_output):
+        control_center(["--help"])
+except SystemExit as result:
+    if result.code:
+        raise
+print("\n".join(help_output.getvalue().splitlines()[:20]))
 print()
 
 # Test 2: CLI Snapshot (no database required)
 print("✅ Test 2: CLI Snapshot Mode (No Database)")
 print("-" * 80)
-os.system("python nija_control_center.py --snapshot 2>/dev/null")
+control_center(["--snapshot"])
 print()
 
 # Test 3: Verify API syntax

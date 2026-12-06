@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import {
  Upgrade6Error, requireTestConfiguration, requireBrowserOrigin, issueOwnerProof,
  hashOwnerProof, requireOwnerProof, fixedTiq12Checkout, verifyTiq12StripeWebhook,
  requireStripeTestSession, requireAdultOptIn,
 } from '../server/tiq12-upgrade6-security.mjs';
 
-const CONFIG = {mode:'test',enabled:true,stripeSecret:'sk_test_abcdefgh1234',
- webhookSecret:'whsec_abcdefgh1234',priceId:'price_test_123',
+// Format-only test data; never derived from Stripe or environment credentials.
+const syntheticSuffix = randomBytes(12).toString('hex');
+const CONFIG = {mode:'test',enabled:true,stripeSecret:(`sk_test_${syntheticSuffix}`),
+ webhookSecret:(`whsec_${syntheticSuffix}`),priceId:'price_test_123',
  productId:'prod_test_123',allowedOrigin:'https://nijaaitrading.com'};
 const EVENT = {id:'evt_test_12345',type:'checkout.session.completed',livemode:false,data:{object:{id:'cs_test_abcdefgh12345'}}};
 const secret=CONFIG.webhookSecret;
@@ -18,7 +20,7 @@ const sign=(body,time=now,secretValue=secret)=>`t=${time},v1=${createHmac('sha25
 test('test-mode config accepts exact secure origin and only test keys',()=>{
  const result=requireTestConfiguration(CONFIG);assert.equal(result.allowedOrigin,CONFIG.allowedOrigin);
  assert.equal('stripeSecret' in result,false);
- for(const patch of [{stripeSecret:'sk_live_abcdefgh1234'},{enabled:false},{mode:'live'},
+ for(const patch of [{stripeSecret:(`sk_live_${syntheticSuffix}`)},{enabled:false},{mode:'live'},
   {webhookSecret:'not-a-signing-secret'},{allowedOrigin:'http://nijaaitrading.com'},
   {allowedOrigin:'https://*.nijaaitrading.com'},{allowedOrigin:'https://nijaaitrading.com/path'},
   {allowedOrigin:'https://nijaaitrading.com/'},{priceId:'wrong'}, {productId:'wrong'}]){

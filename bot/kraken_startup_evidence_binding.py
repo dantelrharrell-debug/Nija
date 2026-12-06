@@ -174,6 +174,9 @@ def install_from_canonical_startup(manager: Any, strategy: Any) -> str:
                 or any(value is None for value in binding.receipts.values())
                 or verifier(binding) is not True):
             return "authenticated_release_receipts_required"
+        failure_status = "independent_checkpoint_unverified"
+        from bot.checkpoint_gate import require_current
+        require_current()
         failure_status = "collector_registration_failed"
         install_reviewed_kraken_collector(
             providers=binding.providers,

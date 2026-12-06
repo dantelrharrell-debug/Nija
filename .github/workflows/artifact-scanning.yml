@@ -246,7 +246,7 @@ jobs:
         python-version: '3.11'
         update-environment: false
 
-    - name: Scan installed Linux wheels with pinned GuardDog
+    - name: Scan exact native and universal trading wheels with pinned GuardDog
       id: exact-linux-guarddog
       if: ${{ !cancelled() && steps.scan-target.outcome == 'success' && matrix.dockerfile == 'Dockerfile' }}
       env:
@@ -265,14 +265,14 @@ jobs:
         commit=$(git rev-parse HEAD)
         image_digest=$(sed -n 's/^build_manifest_digest=//p' container-scan-target.txt)
         "$SCAN_PYTHON" -I -S scripts/stage_exact_guarddog_wheels.py \
-          trading-pip-install-artifacts.json "$commit" "$image_digest" "$workdir/wheels"
+          trading-pip-install-artifacts.json "$commit" "$image_digest" "$workdir/wheels" --include-universal
         "$SCAN_PYTHON" -m venv "$workdir/tool"
         # pygit2 must use a compatible wheel so CI does not compile against a runner-dependent libgit2.
         "$workdir/tool/bin/python" -I -m pip install --only-binary=pygit2 'guarddog==3.2.0'
         exit_status=0
         shopt -s nullglob
         wheels=("$workdir"/wheels/*.whl)
-        test "${#wheels[@]}" -eq 3
+        test "${#wheels[@]}" -eq 8
         for wheel in "${wheels[@]}"; do
           stem="$(basename "$wheel" .whl)"
           status=0
