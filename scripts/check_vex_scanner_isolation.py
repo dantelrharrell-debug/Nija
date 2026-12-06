@@ -50,11 +50,13 @@ FORBIDDEN_IN_EVIDENCE = re.compile(
     r"|dd|curl|wget|eval|source)(?![\w-])",
     re.IGNORECASE,
 )
+# " --option value" pairs; a value never contains whitespace or an unquoted '"', so matching is linear.
+_OPTIONS = r'(?: --[a-z-]+ (?:"[^"]*"|[^\s"]+))+'
 ALLOWED_EVIDENCE_COMMANDS = (
     re.compile(r'python3 -I -S scripts/bind_vex_to_image\.py --template docs/security/vex/CVE-2026-119586\.openvex'
-               r'\.json (?:--[a-z-]+ (?:"[^"]*"|[\w./$-]+) ?)+'),
-    re.compile(r'docker export "\$container" \| python3 -I -S scripts/validate_vex_image_binding\.py '
-               r'(?:--[a-z-]+ (?:"[^"]*"|[\w./$-]+) ?)+\|\| status=\$\?'),
+               r'\.json' + _OPTIONS),
+    re.compile(r'docker export "\$container" \| python3 -I -S scripts/validate_vex_image_binding\.py'
+               + _OPTIONS + r' \|\| status=\$\?'),
     re.compile(r"jq -e --arg image \"\$SCAN_IMAGE_ID\" '[^']*' \"[\w$/.-]+vex-[\w-]*binding\.json\" >/dev/null"),
     re.compile(r'echo "vex_[a-z_]+_exit=\$status"'),
 )

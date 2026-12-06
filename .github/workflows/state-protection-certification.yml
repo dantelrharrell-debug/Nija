@@ -31,7 +31,6 @@ jobs:
     env:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
       LIVE_TRADING: 'false'
-      OUT: ${{ runner.temp }}/nija-state-certification
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -42,6 +41,8 @@ jobs:
       - name: Install the pinned dependency set
         run: |
           set -euo pipefail
+          echo "OUT=$RUNNER_TEMP/nija-state-certification" >> "$GITHUB_ENV"
+          OUT="$RUNNER_TEMP/nija-state-certification"
           python -m pip install --disable-pip-version-check --retries 5 -r requirements.txt \
             pytest==8.2.2 pytest-asyncio==1.3.0
           mkdir -p "$OUT"
