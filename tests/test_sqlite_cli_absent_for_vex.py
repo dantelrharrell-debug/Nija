@@ -5,6 +5,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILES = ("Dockerfile", "Dockerfile.api", "Dockerfile.dashboard", "Dockerfile.gateway")
+EVIDENCE_ONLY_VEX_LINES = {
+    "- name: Record whether the CVE-2026-119586 VEX record binds this exact image",
+    "- name: Bind a draft CVE-2026-119586 VEX record to this exact scanned image",
+    "--template docs/security/vex/CVE-2026-119586.openvex.json \\",
+    '--output "$evidence/vex-build-bound-draft.openvex.json"',
+    '--vex "$evidence/vex-build-bound-draft.openvex.json" \\',
+}
 CLI_PACKAGE = re.compile(r"(?:apk\s+add|apt-get\s+install|apt\s+install)[^\n]*?(?<![\w-])(sqlite3?|sqlite-tools)(?![\w-])")
 
 
@@ -22,10 +29,10 @@ def test_vex_record_is_not_wired_into_scanners():
         text = workflow.read_text()
         for line in text.splitlines():
             if "CVE-2026-119586" in line or "openvex" in line.lower():
-                # Only the evidence-only binding validator may read the record.
+                # Only the evidence-only binder and binding validator may read the record.
                 assert workflow.name == "kraken-alpine-runtime-candidate.yml", workflow.name
                 assert ("--vex docs/security/vex/CVE-2026-119586.openvex.json" in line
-                        or line.strip() == "- name: Record whether the CVE-2026-119586 VEX record binds this exact image")
+                        or line.strip() in EVIDENCE_ONLY_VEX_LINES), line
         for scanner in ("trivy", "grype"):
             for line in text.splitlines():
                 if scanner in line.lower():
