@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 RULE = re.compile(r"[a-z][a-z0-9_-]{0,127}\Z")
+MAX_REPORT_BYTES = 16 * 1024 * 1024
 # Distinct status for a complete, finding-free report whose only analyzer
 # errors are registry throttling or network timeouts; the workflow may retry it.
 RETRYABLE = 75
@@ -60,9 +63,25 @@ def required_packages(path: Path) -> dict[str, str]:
 
 
 def _read_report(path: Path):
-    if path.stat().st_size > 16 * 1024 * 1024:
-        raise ValueError("oversized_report")
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+    # Validate the same descriptor we parse. Keep the actual read bounded
+    # independently of stat, in case a scanner is still writing the result.
+    if path.is_symlink():
+        raise ValueError("unsafe_report")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        metadata = os.fstat(fd)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("unsafe_report")
+        if metadata.st_size > MAX_REPORT_BYTES:
+            raise ValueError("oversized_report")
+        with os.fdopen(fd, "rb", closefd=False) as report:
+            payload = report.read(MAX_REPORT_BYTES + 1)
+        if len(payload) > MAX_REPORT_BYTES:
+            raise ValueError("oversized_report")
+    finally:
+        os.close(fd)
+    return json.loads(payload.decode("utf-8"), object_pairs_hook=_unique)
 
 
 def _transient_only(failures: dict) -> bool:

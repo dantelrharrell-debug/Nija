@@ -17,8 +17,14 @@ from typing import Any
 
 
 TABLE_SPECS = {
-    "intake": ("website_leads", {"event_key", "form_name", "email", "submitted_at", "received_at", "source_payload_json"}),
-    "forward": ("website_lead_forwarding", {"event_key", "state", "lease_until", "lease_token"}),
+    "intake": (
+        "website_leads", {"event_key", "form_name", "email", "submitted_at", "received_at", "source_payload_json"},
+        "PRAGMA table_info(website_leads)", "SELECT COUNT(*) FROM website_leads",
+    ),
+    "forward": (
+        "website_lead_forwarding", {"event_key", "state", "lease_until", "lease_token"},
+        "PRAGMA table_info(website_lead_forwarding)", "SELECT COUNT(*) FROM website_lead_forwarding",
+    ),
 }
 
 
@@ -65,7 +71,7 @@ def _unsafe_live_sqlite_state(path: Path) -> str | None:
 
 def inspect_database(path: Path, expected_root: Path, kind: str) -> dict[str, Any]:
     """Inspect aggregate counts only. Do not fetch customer email or payload."""
-    table, required = TABLE_SPECS[kind]
+    table, required, schema_sql, count_sql = TABLE_SPECS[kind]
     result: dict[str, Any] = {
         "path": str(path), "exists": False, "under_expected_root": False,
         "sqlite_integrity": "unverified", "schema": "unverified", "row_count": None,
@@ -122,13 +128,13 @@ def inspect_database(path: Path, expected_root: Path, kind: str) -> dict[str, An
                 result["schema"] = "missing_required_table"
                 result["reason"] = "missing_required_table"
                 return result
-            columns = {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')}
+            columns = {row[1] for row in conn.execute(schema_sql)}
             if not required.issubset(columns):
                 result["schema"] = "missing_required_columns"
                 result["reason"] = "missing_required_columns"
                 return result
             result["schema"] = "expected_columns_present"
-            result["row_count"] = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+            result["row_count"] = conn.execute(count_sql).fetchone()[0]
             if kind == "forward":
                 alias = "website_lead_forward_aliases"
                 exists = conn.execute(
@@ -138,13 +144,13 @@ def inspect_database(path: Path, expected_root: Path, kind: str) -> dict[str, An
                     result["alias_schema"] = "missing_required_table"
                     result["reason"] = "missing_forward_alias_table"
                     return result
-                alias_columns = {row[1] for row in conn.execute(f'PRAGMA table_info("{alias}")')}
+                alias_columns = {row[1] for row in conn.execute("PRAGMA table_info(website_lead_forward_aliases)")}
                 if not {"source_key", "legacy_key", "created_at"}.issubset(alias_columns):
                     result["alias_schema"] = "missing_required_columns"
                     result["reason"] = "missing_forward_alias_columns"
                     return result
                 result["alias_schema"] = "expected_columns_present"
-                result["alias_row_count"] = conn.execute(f'SELECT COUNT(*) FROM "{alias}"').fetchone()[0]
+                result["alias_row_count"] = conn.execute("SELECT COUNT(*) FROM website_lead_forward_aliases").fetchone()[0]
     except (sqlite3.Error, OSError, ValueError) as exc:
         result["reason"] = "sqlite_read_failed:" + type(exc).__name__
         return result

@@ -30,6 +30,8 @@ from datetime import datetime, timedelta
 import logging
 from pathlib import Path
 
+from bot import authenticated_snapshot
+
 logger = logging.getLogger("nija.ai_filter")
 
 # ML imports
@@ -375,6 +377,8 @@ class AITradeQualityFilter:
             won: Whether trade was profitable
             pnl: Optional profit/loss amount
         """
+        if authenticated_snapshot.is_protected():
+            return
         self.training_data.append((features, won))
         
         logger.debug(f"Trade outcome added: {'WIN' if won else 'LOSS'} (total samples: {len(self.training_data)})")
@@ -393,6 +397,8 @@ class AITradeQualityFilter:
             test_size: Fraction of data to use for testing
             cv_folds: Number of cross-validation folds
         """
+        if authenticated_snapshot.is_protected():
+            return  # Keep the reviewed model active; no in-process replacement.
         if not HAS_ML:
             logger.warning("ML libraries not available, cannot train model")
             return
@@ -489,7 +495,9 @@ class AITradeQualityFilter:
         self.save_model()
     
     def save_model(self):
-        """Save trained model to disk"""
+        """Save trained model only outside protected runtime."""
+        if authenticated_snapshot.is_protected():
+            return
         if not self.is_trained or not HAS_ML:
             logger.warning("No trained model to save")
             return

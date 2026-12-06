@@ -1,6 +1,10 @@
 """Value-free Render build-setting tests. Never connect to Render or modify deployment."""
 from copy import deepcopy
+from http.client import HTTPException
+import json
+import ssl
 import unittest
+from unittest.mock import Mock, patch
 
 from scripts import tiq72_update_isolated_render_build as update
 
@@ -128,6 +132,62 @@ class IsolatedBuildRepairTests(unittest.TestCase):
             apply=True, approval="", request=api, token="inert_test_token_value")
         self.assertEqual(result, "existing_isolated_build_setting_already_updated")
         self.assertEqual(api.calls, [("GET", None)])
+
+
+class IsolatedBuildTransportTests(unittest.TestCase):
+    def setUp(self):
+        factory = patch.object(update, "HTTPSConnection")
+        self.open = factory.start()
+        self.addCleanup(factory.stop)
+        self.connection = self.open.return_value
+        self.response = self.connection.getresponse.return_value
+        self.response.status = 200
+        self.response.read.return_value = b'{"serviceDetails":{}}'
+        self.token = "".join(("synthetic", "-", "render", "-", "fixture"))
+
+    def test_patch_uses_fixed_endpoint_and_verified_tls(self):
+        payload = {"serviceDetails": {"buildCommand": update.NEW_BUILD}}
+        self.assertEqual(update.http_json("PATCH", self.token, payload),
+                         {"serviceDetails": {}})
+        self.assertEqual(self.open.call_count, 1)
+        self.assertEqual(self.open.call_args.args, ("api.render.com",))
+        self.assertEqual(self.open.call_args.kwargs["port"], 443)
+        context = self.open.call_args.kwargs["context"]
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        args, kwargs = self.connection.request.call_args
+        self.assertEqual(args, ("PATCH", f"/v1/services/{update.SERVICE}"))
+        self.assertEqual(json.loads(kwargs["body"]), payload)
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer " + self.token)
+        self.response.read.assert_called_once_with(update.MAX_BODY_BYTES + 1)
+        self.connection.close.assert_called_once_with()
+
+    def test_redirects_are_denied_without_following_or_reading(self):
+        for status in (301, 302, 307, 308):
+            with self.subTest(status=status):
+                self.open.reset_mock()
+                self.response.status = status
+                self.response.getheader = Mock()
+                with self.assertRaisesRegex(update.GuardDenied, "render_api_unexpected_status"):
+                    update.http_json("PATCH", self.token, {"serviceDetails": {}})
+                self.assertEqual(self.open.call_count, 1)
+                self.assertEqual(self.connection.request.call_count, 1)
+                self.response.getheader.assert_not_called()
+                self.response.read.assert_not_called()
+                self.connection.close.assert_called_once_with()
+
+    def test_oversized_body_denied_and_connection_closed(self):
+        self.response.read.return_value = b" " * (update.MAX_BODY_BYTES + 1)
+        with self.assertRaisesRegex(update.GuardDenied, "render_api_response_too_large"):
+            update.http_json("GET", self.token)
+        self.response.read.assert_called_once_with(update.MAX_BODY_BYTES + 1)
+        self.connection.close.assert_called_once_with()
+
+    def test_transport_failure_retains_only_stable_category(self):
+        self.connection.getresponse.side_effect = HTTPException(self.token)
+        with self.assertRaisesRegex(update.GuardDenied, "^render_api_unavailable_or_denied$"):
+            update.http_json("GET", self.token)
+        self.connection.close.assert_called_once_with()
 
 
 if __name__ == "__main__":

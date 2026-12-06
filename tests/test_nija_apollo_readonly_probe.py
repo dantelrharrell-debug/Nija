@@ -58,3 +58,57 @@ def test_probe_scope_rejected_is_non_sensitive(monkeypatch):
     assert result["contacts_search"] == "http_403"
     assert result["status"] == "requires_review"
     assert "sensitive-token" not in str(result)
+
+
+def test_probe_transport_uses_fixed_tls_target_and_bounded_reads(monkeypatch):
+    import ssl
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("APOLLO_API_KEY", "local-fixture")
+    transport = Mock()
+    factory = Mock(return_value=transport)
+    monkeypatch.setattr(probe, "HTTPSConnection", factory)
+    response = transport.getresponse.return_value
+    response.status = 200
+    response.read.return_value = b'{"healthy":true}'
+    assert probe._safe_request("/auth/health") == {"healthy": True}
+    assert factory.call_args.args == ("api.apollo.io",)
+    assert factory.call_args.kwargs["port"] == 443
+    context = factory.call_args.kwargs["context"]
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    assert transport.request.call_args.args == ("GET", "/api/v1/auth/health")
+    response.read.assert_called_once_with(100_001)
+    transport.close.assert_called_once_with()
+
+
+def test_probe_transport_denies_redirect_and_oversized_body(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("APOLLO_API_KEY", "local-fixture")
+    transport = Mock()
+    factory = Mock(return_value=transport)
+    monkeypatch.setattr(probe, "HTTPSConnection", factory)
+    response = transport.getresponse.return_value
+    response.status = 302
+    assert probe._safe_request("/contacts/search", data={"page": 1}) == {
+        "_error": "redirect_refused"
+    }
+    factory.assert_called_once()
+    transport.request.assert_called_once()
+    transport.close.assert_called_once_with()
+    response.read.assert_not_called()
+    response.status = 200
+    response.read.return_value = b" " * 100_001
+    assert probe._safe_request("/auth/health") == {"_error": "body_too_large"}
+
+
+def test_probe_transport_rejects_unapproved_method_and_path_before_connecting(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("APOLLO_API_KEY", "local-fixture")
+    factory = Mock(side_effect=AssertionError("must not access network"))
+    monkeypatch.setattr(probe, "HTTPSConnection", factory)
+    assert probe._safe_request("/contacts/search") == {"_error": "endpoint_not_allowed"}
+    assert probe._safe_request("/auth/health", data={}) == {"_error": "endpoint_not_allowed"}
+    assert probe._safe_request("/not-allowed") == {"_error": "endpoint_not_allowed"}
+    factory.assert_not_called()

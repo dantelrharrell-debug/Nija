@@ -29,7 +29,7 @@ an uncertified Debian rebuild to pass the gate.
    custodian confirm the signed records, independently held digest, approved
    service/release policy and readback via the independent custody log. Distinct
    checkpoint and recovery signing keys stay offline. Use the [checkpoint
-   policy](security/protected-startup-checkpoint-policy.md) and Work's custody
+   policy](security/protected-startup-checkpoint-policy.md) and [dual-custodian procedure](security/independent-checkpoint-custody-followup.md) and Work's custody
    runbook. Generate no production keys, trust records, or marks under this procedure.
 
 

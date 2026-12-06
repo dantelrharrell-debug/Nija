@@ -105,9 +105,12 @@ def make_checkpoint(private, public, seq, digest, previous=None):
     return state_checkpoint.CheckpointEvidence(record, state_hwm._b64d(public), hashlib.sha256(record).hexdigest())
 
 
-def publish_standin_index(checkpoint, signer):
+def publish_standin_index(checkpoint, signer, witness):
     """Provision the disposable control-plane inventory outside the disk under rehearsal."""
-    from bot import authenticated_snapshot as snap, checkpoint_gate, state_checkpoint
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from bot import authenticated_snapshot as snap, checkpoint_custody as custody
+    from bot import checkpoint_gate, state_checkpoint, state_hwm
 
     rows = {}
     for purpose, (filename, schema, limit) in checkpoint_gate.SLOTS.items():
@@ -127,8 +130,27 @@ def publish_standin_index(checkpoint, signer):
     raw = json.dumps(policy).encode()
     path = Path(BACKUPS, checkpoint_gate.POLICY_NAME)
     path.write_bytes(raw)
-    BASE.update(STANDIN_POLICY_ROOT=BACKUPS, NIJA_CHECKPOINT_PUBLIC_KEY_HEX=checkpoint.public_key.hex(),
-                NIJA_PROTECTED_CHECKPOINT_POLICY_SHA256=hashlib.sha256(raw).hexdigest())
+    policy_sha = hashlib.sha256(raw).hexdigest()
+    witness_key = Ed25519PrivateKey.from_private_bytes(witness)
+    statement = {
+        "version": 1, "service": checkpoint_gate.SERVICE, "release": policy["release"],
+        "issued_at": now, "expires_at": policy["expires_at"], "image_sha256": "2" * 64,
+        "generation": 1, "previous_sha256": None, "policy_sha256": policy_sha,
+        "evidence_sha256": "1" * 64,
+        "recovery_public_key": state_hwm._b64d(BASE[state_hwm.RECOVERY_PUBKEY_ENV]).hex(),
+    }
+    record = custody.canonical({"statement": statement, "signatures": {
+        "checkpoint": Ed25519PrivateKey.from_private_bytes(signer).sign(
+            custody.signing_bytes("checkpoint", statement)).hex(),
+        "witness": witness_key.sign(custody.signing_bytes("witness", statement)).hex(),
+    }})
+    Path(BACKUPS, checkpoint_gate.CUSTODY_NAME).write_bytes(record)
+    BASE.update({
+        "STANDIN_POLICY_ROOT": BACKUPS, checkpoint_gate.CHECKPOINT_KEY_ENV: checkpoint.public_key.hex(),
+        checkpoint_gate.WITNESS_KEY_ENV: witness_key.public_key().public_bytes_raw().hex(),
+        checkpoint_gate.CUSTODY_SHA_ENV: hashlib.sha256(record).hexdigest(),
+        checkpoint_gate.IMAGE_ENV: statement["image_sha256"], checkpoint_gate.POLICY_SHA_ENV: policy_sha,
+    })
 
 
 def main():
@@ -143,6 +165,7 @@ def main():
     recovery_private, BASE["NIJA_STATE_HWM_RECOVERY_PUBKEY"] = keypair()
     other_private, _ = keypair()
     checkpoint_private, checkpoint_public = keypair()
+    witness_private, _ = keypair()
     r = redis.Redis.from_url(url); r.flushdb()
     st = os.stat(DATA)
     check("uid is non-root", os.getuid() != 0, f"uid={os.getuid()} gid={os.getgid()}")
@@ -194,7 +217,7 @@ def main():
     seq, sha = disk_header()
     checkpoint = make_checkpoint(checkpoint_private, checkpoint_public, seq, sha)
     with patch.dict(os.environ, BASE):
-        publish_standin_index(checkpoint, checkpoint_private)
+        publish_standin_index(checkpoint, checkpoint_private, witness_private)
     c, bad, _ = run("sign", (other_private, seq, sha))
     c, o, _ = run("recover", (bad, checkpoint))
     check("recovery signed by an unknown key refused", c != 0 and o.startswith("hwm_recovery_refused"), o)
@@ -215,7 +238,7 @@ def main():
     latest_seq, latest_sha = disk_header()
     checkpoint = make_checkpoint(checkpoint_private, checkpoint_public, latest_seq, latest_sha, checkpoint)
     with patch.dict(os.environ, BASE):
-        publish_standin_index(checkpoint, checkpoint_private)
+        publish_standin_index(checkpoint, checkpoint_private, witness_private)
     restore("pre-flush"); r.flushdb()
     c, o, _ = run("read")
     check("combined /data rollback + Redis flush: read refused", c != 0 and o.startswith("hwm_missing"), o)

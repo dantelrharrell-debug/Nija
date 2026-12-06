@@ -20,7 +20,17 @@ import time
 
 MAX_BYTES = 128 * 1024 * 1024
 MAX_ROWS = 100000
-MAPPING_COLUMNS = ("stop_order_id", "take_profit_order_id")
+_MAPPING_COLUMN_SQL = {
+    "stop_order_id": (
+        "ALTER TABLE open_positions ADD COLUMN stop_order_id TEXT",
+        "SELECT COUNT(*) FROM open_positions WHERE stop_order_id IS NOT NULL",
+    ),
+    "take_profit_order_id": (
+        "ALTER TABLE open_positions ADD COLUMN take_profit_order_id TEXT",
+        "SELECT COUNT(*) FROM open_positions WHERE take_profit_order_id IS NOT NULL",
+    ),
+}
+MAPPING_COLUMNS = tuple(_MAPPING_COLUMN_SQL)
 REQUIRED_TABLES = {"open_positions", "trade_ledger", "completed_trades", "pending_kraken_closes"}
 
 
@@ -82,9 +92,10 @@ def _snapshot(db: sqlite3.Connection, columns: dict | None = None) -> dict:
 
 def _add_columns(db: sqlite3.Connection, missing: list[str]) -> None:
     for name in missing:
-        if name not in MAPPING_COLUMNS:
+        statements = _MAPPING_COLUMN_SQL.get(name)
+        if statements is None:
             raise RehearsalDenied("unapproved_schema_change")
-        db.execute("ALTER TABLE open_positions ADD COLUMN " + _quoted(name) + " TEXT")
+        db.execute(statements[0])
 
 
 def _schema_except_positions(db: sqlite3.Connection) -> list:
@@ -156,8 +167,7 @@ def prepare_candidate(backup: Path, candidate: Path, expected_backup_sha256: str
                     if target.execute("PRAGMA foreign_key_check").fetchall():
                         raise RehearsalDenied("foreign_keys_unverified")
                     for name in missing:
-                        if target.execute("SELECT COUNT(*) FROM open_positions WHERE " + _quoted(name)
-                                          + " IS NOT NULL").fetchone()[0]:
+                        if target.execute(_MAPPING_COLUMN_SQL[name][1]).fetchone()[0]:
                             raise RehearsalDenied("fabricated_mapping_refused")
                     target.execute("COMMIT")
                 except Exception:

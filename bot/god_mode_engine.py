@@ -43,6 +43,7 @@ from datetime import datetime
 import os
 
 # Import all God Mode components
+from bot import authenticated_snapshot
 from bot.bayesian_regime_detector import BayesianRegimeDetector, RegimeProbabilities
 from bot.meta_optimizer import MetaLearningOptimizer
 from bot.walk_forward_optimizer import WalkForwardOptimizer
@@ -284,6 +285,8 @@ class GodModeEngine:
             entry_price: Entry price
             parameters_used: Parameters used for this trade
         """
+        if authenticated_snapshot.is_protected():
+            return  # Only learning feedback is frozen; order/ledger state is unaffected.
         # Record for RL
         if self.live_rl:
             market_state = self._create_market_state(market_data, indicators)
@@ -314,6 +317,8 @@ class GodModeEngine:
             profit_loss: Profit/loss in dollars
             parameters_used: Parameters used for this trade
         """
+        if authenticated_snapshot.is_protected():
+            return  # This callback only updates the learning subsystems.
         # Calculate trade result
         trade_result = {
             'profit': profit_loss,
@@ -416,8 +421,8 @@ class GodModeEngine:
         return "\n".join(lines)
     
     def save_state(self):
-        """Save state of all learning systems"""
-        if not self.config.auto_save:
+        """Save learning snapshots only outside protected runtime."""
+        if authenticated_snapshot.is_protected() or not self.config.auto_save:
             return
         
         try:
@@ -434,12 +439,13 @@ class GodModeEngine:
             logger.error(f"Failed to save God Mode state: {e}")
     
     def load_state(self):
-        """Load state of all learning systems"""
+        """Load learning snapshots without rotating the protected signed bytes."""
+        allow_reseal = not authenticated_snapshot.is_protected()
         try:
             if self.meta_optimizer:
                 path = os.path.join(self.config.state_dir, "meta_optimizer.json")
                 if os.path.exists(path):
-                    if not self.meta_optimizer.load_state(path):
+                    if not self.meta_optimizer.load_state(path, allow_reseal=allow_reseal):
                         logger.warning("Meta-optimizer snapshot was not restored")
                 elif os.path.exists(os.path.join(self.config.state_dir, "meta_optimizer.pkl")):
                     logger.warning("Legacy meta-optimizer snapshot left untouched; it was not loaded")
@@ -447,7 +453,7 @@ class GodModeEngine:
             if self.live_rl:
                 path = os.path.join(self.config.state_dir, "live_rl.json")
                 if os.path.exists(path):
-                    if not self.live_rl.load_state(path):
+                    if not self.live_rl.load_state(path, allow_reseal=allow_reseal):
                         logger.warning("Live-learning snapshot was not restored")
                 elif os.path.exists(os.path.join(self.config.state_dir, "live_rl.pkl")):
                     logger.warning("Legacy live-learning snapshot left untouched; it was not loaded")

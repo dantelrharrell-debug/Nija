@@ -561,7 +561,12 @@ def test_god_mode_protected_roundtrip_and_refusal(monkeypatch, tmp_path):
     state.mkdir()
     eng = GodModeEngine(GodModeConfig(state_dir=str(state)))
     eng.meta_optimizer.best_performance_score = 0.66
+    # Explicit offline fixture preparation, not the runtime writer.
+    eng.meta_optimizer.save_state(str(state / "meta_optimizer.json"))
+    eng.live_rl.save_state(str(state / "live_rl.json"))
+    before = {path.name: path.read_bytes() for path in state.iterdir()}
     eng.save_state()
+    assert before == {path.name: path.read_bytes() for path in state.iterdir()}
     assert (state / "meta_optimizer.json").read_bytes().startswith(snap.MAGIC)
     eng2 = GodModeEngine(GodModeConfig(state_dir=str(state)))
     eng2.load_state()

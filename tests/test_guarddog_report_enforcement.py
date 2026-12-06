@@ -127,6 +127,24 @@ def test_missing_truncated_and_duplicate_json_keys_deny(tmp_path, requirements):
     assert checker.check_report(path, 0, requirements) == 2
 
 
+def test_report_must_be_regular_bounded_and_not_a_symbolic_link(tmp_path, requirements, monkeypatch):
+    clean = report(tmp_path, [row(), row("other", "4.0")])
+    assert checker.check_report(clean, 0, requirements) == 0
+    link = tmp_path / "linked-report.json"
+    try:
+        link.symlink_to(clean)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symbolic links are not available on this platform")
+    assert checker.check_report(link, 0, requirements) == 2
+    assert checker.check_report(tmp_path, 0, requirements) == 2
+
+    size = clean.stat().st_size
+    monkeypatch.setattr(checker, "MAX_REPORT_BYTES", size)
+    assert checker.check_report(clean, 0, requirements) == 0
+    clean.write_bytes(clean.read_bytes() + b" ")
+    assert checker.check_report(clean, 0, requirements) == 2
+
+
 @pytest.mark.parametrize("status", [-1, 256, True, "0"])
 def test_invalid_scanner_status_denies(tmp_path, requirements, status):
     assert checker.check_report(report(tmp_path, [row(), row("other", "4.0")]), status, requirements) == 2

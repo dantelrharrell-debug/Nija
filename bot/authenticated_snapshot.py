@@ -105,7 +105,8 @@ def _production_signal() -> bool:
     for name in _PRODUCTION_ENVS:
         if os.environ.get(name, "").strip().lower() in ("production", "prod"):
             return True
-    return (os.environ.get("RENDER", "").strip().lower() == "true"
+    return (bool(os.environ.get("RENDER_SERVICE_ID", "").strip())
+            or os.environ.get("RENDER", "").strip().lower() == "true"
             or os.environ.get("LIVE_CAPITAL_VERIFIED", "").strip().lower() in ("1", "true", "yes", "on"))
 
 
@@ -113,7 +114,8 @@ def is_protected() -> bool:
     """Protected unless standard is EXPLICITLY selected, and never standard on a production signal.
 
     A missing or empty NIJA_STATE_INTEGRITY_MODE, an unrecognised value, or any production signal
-    (NIJA_ENV/APP_ENV/ENVIRONMENT=production, RENDER=true, LIVE_CAPITAL_VERIFIED=true) yields
+    (NIJA_ENV/APP_ENV/ENVIRONMENT=production, a Render service ID, RENDER=true,
+    LIVE_CAPITAL_VERIFIED=true) yields
     protected. Removing environment variables therefore can only tighten the mode, never relax it.
     """
     if _production_signal():

@@ -7,10 +7,10 @@ No API token, response body, secret, database URL, or customer record is printed
 from __future__ import annotations
 
 import argparse
+from http.client import HTTPException, HTTPSConnection
 import json
 import os
-import urllib.error
-import urllib.request
+import ssl
 
 SERVICE = "srv-dbqeqgqfngtc73fcphhg"
 WORKSPACE = "tea-d3qjmmc9c44c73cqvpug"
@@ -27,7 +27,9 @@ OLD_BUILD = (
 PREVIOUS_BUILD = "bash scripts/tiq72-isolated-render-build.sh"
 NEW_BUILD = "sh scripts/tiq72_install_isolated_dependencies.sh"
 START = "node web/trading-challenge/server/tiq72-upgrade6-holding-http.mjs"
-API_URL = f"https://api.render.com/v1/services/{SERVICE}"
+API_HOST = "api.render.com"
+API_PATH = f"/v1/services/{SERVICE}"
+MAX_BODY_BYTES = 131_072
 APPROVAL = "APPROVE_EXISTING_ISOLATED_TEST_BUILD_ONLY"
 
 
@@ -80,26 +82,30 @@ def http_json(method: str, token: str, payload: dict | None = None) -> dict:
     if method not in ("GET", "PATCH"):
         raise GuardDenied("invalid_http_method")
     data = json.dumps(payload, separators=(",", ":")).encode() if payload is not None else None
-    req = urllib.request.Request(
-        API_URL, data=data,
-        headers={"Authorization": "Bearer " + token,
-                 "Accept": "application/json", "Content-Type": "application/json"},
-        method=method,
-    )
+    headers = {"Authorization": "Bearer " + token,
+               "Accept": "application/json", "Content-Type": "application/json"}
+    connection = None
     try:
-        with urllib.request.urlopen(req, timeout=12) as response:
-            if response.status != 200:
-                raise GuardDenied("render_api_unexpected_status")
-            raw = response.read(131073)
-        if len(raw) > 131072:
+        # A single request to the fixed official origin, with no redirect path.
+        connection = HTTPSConnection(API_HOST, port=443, timeout=12,
+                                     context=ssl.create_default_context())
+        connection.request(method, API_PATH, body=data, headers=headers)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise GuardDenied("render_api_unexpected_status")
+        raw = response.read(MAX_BODY_BYTES + 1)
+        if len(raw) > MAX_BODY_BYTES:
             raise GuardDenied("render_api_response_too_large")
         body = json.loads(raw)
         if not isinstance(body, dict):
             raise GuardDenied("render_api_response_shape_invalid")
         return body
-    except (urllib.error.URLError, ValueError, OSError):
+    except (HTTPException, ValueError, OSError):
         # Never include raw provider diagnostics: they can contain auth context.
         raise GuardDenied("render_api_unavailable_or_denied") from None
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 def reconcile_build(*, apply: bool, approval: str = "",

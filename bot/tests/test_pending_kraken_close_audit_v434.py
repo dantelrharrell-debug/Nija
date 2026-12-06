@@ -201,9 +201,20 @@ def test_booked_replay_preserves_pending_on_ambiguous_or_mismatched_ledger(tmp_p
     with ledger._get_connection() as conn:
         conn.execute("UPDATE pending_kraken_closes SET state='pending', matched_position_id=NULL")
         if corruption == "duplicate_close":
-            columns = [row[1] for row in conn.execute("PRAGMA table_info(trade_ledger)") if row[1] != "id"]
-            names = ",".join(columns)
-            conn.execute(f"INSERT INTO trade_ledger ({names}) SELECT {names} FROM trade_ledger WHERE action='CLOSE'")
+            # The offline fixture duplicates exactly the reviewed close row.
+            # Keep its projection fixed even if the database gains fields.
+            conn.execute(
+                """INSERT INTO trade_ledger (
+                    timestamp, user_id, symbol, side, action, price, quantity,
+                    size_usd, fee, order_id, position_id, platform_trade_id,
+                    notes, created_at
+                )
+                SELECT timestamp, user_id, symbol, side, action, price, quantity,
+                       size_usd, fee, order_id, position_id, platform_trade_id,
+                       notes, created_at
+                FROM trade_ledger WHERE action = ?""",
+                ("CLOSE",),
+            )
         elif corruption == "other_broker":
             conn.execute("UPDATE trade_ledger SET notes='broker=coinbase' WHERE action='CLOSE'")
         elif corruption == "fee_mismatch":

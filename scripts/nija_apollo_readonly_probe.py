@@ -9,43 +9,60 @@ Requires only the Python standard library and an existing APOLLO_API_KEY.
 """
 from __future__ import annotations
 
+from http.client import HTTPException, HTTPSConnection
 import json
 import os
-import urllib.error
-import urllib.request
+import ssl
 
-_BASE = "https://api.apollo.io/api/v1"
+_APOLLO_HOST = "api.apollo.io"
+_ALLOWED_ENDPOINTS = {
+    "/auth/health": "GET",
+    "/users/api_profile": "GET",
+    "/contacts/search": "POST",
+}
+_MAX_BODY_BYTES = 100_000
 _EXPECTED_NIJA_TEAM = "6a92e744cf82cd0010f5753c"
 
 
 def _safe_request(path: str, *, data: dict | None = None) -> dict:
     """Return bounded JSON or a non-sensitive error category."""
+    method = "POST" if data is not None else "GET"
+    if _ALLOWED_ENDPOINTS.get(path) != method:
+        return {"_error": "endpoint_not_allowed"}
     key = os.getenv("APOLLO_API_KEY", "").strip()
     if not key:
         return {"_error": "key_missing"}
     payload = json.dumps(data).encode("utf-8") if data is not None else None
-    req = urllib.request.Request(
-        _BASE + path,
-        data=payload,
-        headers={
-            "x-api-key": key,
-            "accept": "application/json",
-            "content-type": "application/json",
-            "user-agent": "NIJA-ReadOnly-Apollo-Probe/1.0",
-        },
-        method="POST" if data is not None else "GET",
-    )
+    headers = {
+        "x-api-key": key,
+        "accept": "application/json",
+        "content-type": "application/json",
+        "user-agent": "NIJA-ReadOnly-Apollo-Probe/1.0",
+    }
+    connection = None
     try:
-        with urllib.request.urlopen(req, timeout=12.0) as response:
-            raw = response.read(100000)
-            parsed = json.loads(raw.decode("utf-8"))
-            return parsed if isinstance(parsed, dict) else {"_error": "unexpected_json_shape"}
-    except urllib.error.HTTPError as exc:
-        return {"_error": f"http_{int(exc.code)}"}
-    except (urllib.error.URLError, OSError, TimeoutError):
+        # Connect only to Apollo over verified TLS. HTTPSConnection does not
+        # follow redirects, so an API key never accompanies a redirect.
+        connection = HTTPSConnection(_APOLLO_HOST, port=443, timeout=12.0,
+                                     context=ssl.create_default_context())
+        connection.request(method, "/api/v1" + path, body=payload, headers=headers)
+        response = connection.getresponse()
+        if 300 <= response.status < 400:
+            return {"_error": "redirect_refused"}
+        if not 200 <= response.status < 300:
+            return {"_error": f"http_{response.status}"}
+        raw = response.read(_MAX_BODY_BYTES + 1)
+        if len(raw) > _MAX_BODY_BYTES:
+            return {"_error": "body_too_large"}
+        parsed = json.loads(raw.decode("utf-8"))
+        return parsed if isinstance(parsed, dict) else {"_error": "unexpected_json_shape"}
+    except (HTTPException, OSError):
         return {"_error": "network_unavailable"}
     except (UnicodeError, ValueError):
         return {"_error": "invalid_json"}
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 def check() -> dict:

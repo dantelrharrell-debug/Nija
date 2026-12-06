@@ -19,6 +19,9 @@ on:
       - 'bot/state_hwm.py'
       - 'bot/state_checkpoint.py'
       - 'bot/checkpoint_gate.py'
+      - 'bot/checkpoint_custody.py'
+      - 'scripts/verify_checkpoint_custody.py'
+      - 'tests/test_checkpoint_custody_followup.py'
       - 'bot/bot_main.py'
       - 'scripts/checkpoint_startup.py'
       - 'bot/kraken_startup_evidence_binding.py'
@@ -87,6 +90,7 @@ jobs:
         run: |
           python -m pytest -v -p no:cacheprovider -rs --junitxml="$OUT/real-redis-junit.xml" \
             tests/test_snapshot_storage_rollback.py tests/test_state_hwm_redis.py tests/test_state_storage_tools.py \
+            tests/test_checkpoint_custody_followup.py \
             2>&1 | tee "$OUT/real-redis-pytest-verbose.txt"
       - name: Pinned selected suite
         run: |

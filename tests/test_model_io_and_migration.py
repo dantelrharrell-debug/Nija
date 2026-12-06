@@ -339,8 +339,15 @@ def test_filter_roundtrip_uses_frozen_model_and_has_no_joblib(monkeypatch, tmp_p
     a = f.AITradeQualityFilter(model_path=str(path))
     a.model, a.scaler, a.is_trained, a.model_accuracy = data["model"], data["scaler"], True, 0.9
     a.save_model()
-    assert path.read_bytes().startswith(snap.MAGIC)
+    assert not path.parent.exists()  # Protected runtime must never install a model.
+    # Stage synthetic authenticated bytes through the explicit offline codec.
+    path.parent.mkdir()
+    smio.save_model(data, str(path))
+    sealed = path.read_bytes()
+    assert sealed.startswith(snap.MAGIC)
     b = f.AITradeQualityFilter(model_path=str(path))
+    b.save_model()
+    assert path.read_bytes() == sealed
     assert b.is_trained is True
     Z = X[:20]
     assert np.allclose(a.model.predict_proba(a.scaler.transform(Z)), b.model.predict_proba(b.scaler.transform(Z)), atol=1e-12)

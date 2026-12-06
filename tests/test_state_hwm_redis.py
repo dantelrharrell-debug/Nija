@@ -511,7 +511,7 @@ def test_missing_redis_client_fails_closed(store, tmp_path, monkeypatch):
 @pytest.fixture
 def startup_checkpoint_policy(store, tmp_path, monkeypatch):
     import json
-    from bot import checkpoint_gate as gate
+    from bot import checkpoint_custody as custody, checkpoint_gate as gate
 
     _recovery = _recovery_key(monkeypatch)
     monkeypatch.setenv("RENDER_SERVICE_ID", gate.SERVICE)
@@ -522,7 +522,10 @@ def startup_checkpoint_policy(store, tmp_path, monkeypatch):
     disk = tmp_path / "data" / "state"
     monkeypatch.setattr(gate, "STATE_ROOT", disk)
     signer = Ed25519PrivateKey.generate()
-    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", signer.public_key().public_bytes_raw().hex())
+    witness = Ed25519PrivateKey.generate()
+    monkeypatch.setenv(gate.CHECKPOINT_KEY_ENV, signer.public_key().public_bytes_raw().hex())
+    monkeypatch.setenv(gate.WITNESS_KEY_ENV, witness.public_key().public_bytes_raw().hex())
+    monkeypatch.setenv(gate.IMAGE_ENV, "2" * 64)
     now = int(time.time())
     policy = {
         "version": 1, "service": gate.SERVICE, "release": "a" * 40,
@@ -544,10 +547,27 @@ def startup_checkpoint_policy(store, tmp_path, monkeypatch):
                 "record_sha256": hashlib.sha256(record).hexdigest(),
             }
 
-    def persist():
+    def persist(*, generation=1, parent=None, install=True):
         raw = json.dumps(policy, sort_keys=True).encode()
-        (protected / gate.POLICY_NAME).write_bytes(raw)
-        monkeypatch.setenv(gate.POLICY_SHA_ENV, hashlib.sha256(raw).hexdigest())
+        policy_digest = hashlib.sha256(raw).hexdigest()
+        statement = {
+            "version": 1, "service": gate.SERVICE, "release": policy["release"],
+            "issued_at": policy["issued_at"], "expires_at": policy["expires_at"],
+            "image_sha256": "2" * 64, "generation": generation, "previous_sha256": parent,
+            "policy_sha256": policy_digest, "evidence_sha256": "1" * 64,
+            "recovery_public_key": state_hwm._b64d(os.environ[state_hwm.RECOVERY_PUBKEY_ENV]).hex(),
+        }
+        record = custody.canonical({"statement": statement, "signatures": {
+            name: key.sign(custody.signing_bytes(name, statement)).hex()
+            for name, key in (("checkpoint", signer), ("witness", witness))
+        }})
+        digest = hashlib.sha256(record).hexdigest()
+        if install:
+            (protected / gate.POLICY_NAME).write_bytes(raw)
+            monkeypatch.setenv(gate.POLICY_SHA_ENV, policy_digest)
+            (protected / gate.CUSTODY_NAME).write_bytes(record)
+            monkeypatch.setenv(gate.CUSTODY_SHA_ENV, digest)
+        return record, raw, digest
 
     update(b"before")
     persist()
@@ -573,6 +593,162 @@ def test_startup_checkpoint_rejects_coordinated_disk_and_backend_rollback(
     with pytest.raises(gate.GateDenied, match="checkpoint_state_mismatch"):
         gate.require_current()
     assert all(store.get(key) == raw for key, raw in previous.items())
+
+
+def test_d1_signed_renewal_after_real_state_write(store, tmp_path, startup_checkpoint_policy):
+    from bot import checkpoint_custody as custody, checkpoint_lifecycle as life
+
+    gate, policy, config, update, persist, _ = startup_checkpoint_policy
+    gate.require_current()
+    previous = persist()
+    old_disk = _backup(tmp_path, "d1-parent")
+    old_marks = {state_hwm.record_key(p, row[2]): store.get(state_hwm.record_key(p, row[2]))
+                 for p, row in config.items()}
+    update(b"legitimate-advance")
+    # Old static pins deny, including after a restart, even when the stores agree.
+    snap.reset_process_state_for_tests()
+    with pytest.raises(gate.GateDenied, match="checkpoint_state_mismatch"):
+        gate.require_current()
+
+    policy["issued_at"] += 1
+    policy["expires_at"] += 1
+    successor = persist(generation=2, parent=previous[2], install=False)
+    signer = Ed25519PrivateKey.generate()
+    challenge, now = life.new_challenge(), int(time.time())
+    observed = {
+        purpose: snap.verify_readonly(str(path), purpose, schema, ctx, cap,
+                                      export_checkpoint=True)["checkpoint"]
+        for purpose, (path, schema, ctx, cap) in config.items()
+    }
+    statement = {
+        "version": 1, "nonce": challenge, "service": gate.SERVICE, "release": policy["release"],
+        "image_sha256": "2" * 64, "head_sha256": successor[2], "generation": 2,
+        "issued_at": now, "expires_at": now + 5,
+    }
+    args = {
+        "candidate": successor, "previous": previous, "observed": observed,
+        "trust": custody.Trust(bytes.fromhex(os.environ[gate.CHECKPOINT_KEY_ENV]),
+                               bytes.fromhex(os.environ[gate.WITNESS_KEY_ENV]),
+                               state_hwm._b64d(os.environ[state_hwm.RECOVERY_PUBKEY_ENV])),
+        "freshness_key": signer.public_key().public_bytes_raw(),
+        "attestation": custody.canonical({"statement": statement, "signature":
+            signer.sign(life.freshness_signing_bytes(statement)).hex()}),
+        "challenge": challenge, "now": now, "service": gate.SERVICE,
+        "release": policy["release"], "image": "2" * 64,
+    }
+    assert life.verify_renewal(**args).digest == successor[2]
+    # Offline rehearsal of independently approved pin replacement, not a live API.
+    assert persist(generation=2, parent=previous[2]) == successor
+    gate.require_current()
+
+    _restore(tmp_path, old_disk)
+    _flush(store)
+    for key, raw in old_marks.items():
+        assert store.cas(key, None, raw)
+    snap.reset_process_state_for_tests()
+    with pytest.raises(gate.GateDenied, match="checkpoint_state_mismatch"):
+        gate.require_current()
+    rolled_back = {
+        purpose: snap.verify_readonly(str(path), purpose, schema, ctx, cap,
+                                      export_checkpoint=True)["checkpoint"]
+        for purpose, (path, schema, ctx, cap) in config.items()
+    }
+    with pytest.raises(custody.CustodyError, match="renewal_state_mismatch"):
+        life.verify_renewal(**(args | {"observed": rolled_back}))
+
+
+def test_initial_frozen_runtime_expiry_and_offline_renewal(store, startup_checkpoint_policy, monkeypatch):
+    """Rehearse the frozen runtime with real signed slot/mark verification on each backend."""
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from bot import checkpoint_custody as custody, checkpoint_lifecycle as life
+    from bot.ai_trade_quality_filter import AITradeQualityFilter
+    from bot.god_mode_engine import GodModeEngine
+
+    gate, policy, slots, _, persist, _ = startup_checkpoint_policy
+    gate.require_current()
+    previous = persist()
+    before = {slot[0]: slot[0].read_bytes() for slot in slots.values()}
+    marks = {state_hwm.record_key(purpose, context): store.get(state_hwm.record_key(purpose, context))
+             for purpose, (_, _, context, _) in slots.items()}
+    assert all(marks.values())
+
+    god = GodModeEngine.__new__(GodModeEngine)
+    god.config = SimpleNamespace(auto_save=True, state_dir=str(Path(gate.STATE_ROOT)))
+    god.meta_optimizer, god.live_rl = Mock(), Mock()
+    quality = AITradeQualityFilter.__new__(AITradeQualityFilter)
+    quality.training_data = []
+    model = object()
+    quality.model = model
+    for _ in range(2):
+        god.record_trade_entry("synthetic", None, {}, 0, 1.0, {})
+        god.record_trade_exit("synthetic", None, {}, 1.0, 0.0, {})
+        god.save_state()
+        quality.add_trade_outcome(None, True)
+        quality.train()
+        quality.save_model()
+        gate.require_current()
+    assert not god.meta_optimizer.mock_calls and not god.live_rl.mock_calls
+    assert not quality.training_data and quality.model is model
+    assert {path: path.read_bytes() for path in before} == before
+    assert {key: store.get(key) for key in marks} == marks
+
+    # Advance only the test clock. An unchanged snapshot does not excuse expiry.
+    now = policy["expires_at"]
+    monotonic_policy_time = Mock(return_value=now)
+    monkeypatch.setattr(gate, "time", SimpleNamespace(time=monotonic_policy_time))
+    with pytest.raises(gate.GateDenied, match="checkpoint_policy_stale"):
+        gate.require_current()
+
+    policy.update(issued_at=now, expires_at=now + 900)
+    renewed = persist(generation=2, parent=previous[2], install=False)
+    observed = {purpose: snap.verify_readonly(str(path), purpose, schema, context, cap,
+                                              export_checkpoint=True)["checkpoint"]
+                for purpose, (path, schema, context, cap) in slots.items()}
+    trust = custody.Trust(bytes.fromhex(os.environ[gate.CHECKPOINT_KEY_ENV]),
+                          bytes.fromhex(os.environ[gate.WITNESS_KEY_ENV]),
+                          state_hwm._b64d(os.environ[state_hwm.RECOVERY_PUBKEY_ENV]))
+    assert json.loads(renewed[1])["slots"] == json.loads(previous[1])["slots"]
+    offline = custody.verify_transition(renewed[0], renewed[1], trust, renewed[2],
+                                        now=now, service=gate.SERVICE, release=policy["release"],
+                                        image="2" * 64, previous=previous)
+    assert offline.slots == observed
+    # Preserve the isolated freshness-reference test, but it is not required
+    # by the selected offline installation/verification flow.
+    signer = Ed25519PrivateKey.generate()
+    nonce = life.new_challenge()
+    statement = {
+        "version": 1, "nonce": nonce, "service": gate.SERVICE, "release": policy["release"],
+        "image_sha256": "2" * 64, "head_sha256": renewed[2], "generation": 2,
+        "issued_at": now, "expires_at": now + 5,
+    }
+    attestation = custody.canonical({"statement": statement, "signature":
+                                     signer.sign(life.freshness_signing_bytes(statement)).hex()})
+    assert life.verify_renewal(candidate=renewed, previous=previous, observed=observed, trust=trust,
+                               freshness_key=signer.public_key().public_bytes_raw(),
+                               attestation=attestation, challenge=nonce, now=now, service=gate.SERVICE,
+                               release=policy["release"], image="2" * 64).digest == renewed[2]
+    # The verifier did not hot-install anything. Change pins only inside fixtures.
+    with pytest.raises(gate.GateDenied, match="checkpoint_policy_stale"):
+        gate.require_current()
+    assert persist(generation=2, parent=previous[2]) == renewed
+    snap.reset_process_state_for_tests()
+    gate.require_current()
+    assert {path: path.read_bytes() for path in before} == before
+
+    # A restart after missing high-water marks is held until trustworthy state returns.
+    _flush(store)
+    snap.reset_process_state_for_tests()
+    with pytest.raises(gate.GateDenied, match="checkpoint_state_unavailable_or_inconsistent"):
+        gate.require_current()
+    assert all(store.get(key) is None for key in marks)
+    # Restore only saved synthetic fixture bytes; no production recovery path invoked.
+    for key, blob in marks.items():
+        assert store.cas(key, None, blob)
+    snap.reset_process_state_for_tests()
+    gate.require_current()
 
 
 @pytest.mark.parametrize("problem,reason", [
@@ -708,5 +884,27 @@ def test_policy_in_isolated_final_interpreter(store, startup_checkpoint_policy):
     env = dict(os.environ, NIJA_STATE_HWM_REDIS_URL=os.environ["NIJA_TEST_REDIS_URL"])
     argv = [sys.executable, "-I", "-S", "-c", source, str(entry), str(gate.PROTECTED_ROOT), str(gate.STATE_ROOT)]
     assert subprocess.run(argv, env=env, timeout=20, check=False).returncode == 0
+    head = gate.PROTECTED_ROOT / gate.CUSTODY_NAME
+    head_bytes = head.read_bytes()
+    head.unlink()
+    assert subprocess.run(argv, env=env, timeout=20, check=False).returncode == 78
+    head.write_bytes(head_bytes)
     (gate.PROTECTED_ROOT / gate.POLICY_NAME).unlink()
     assert subprocess.run(argv, env=env, timeout=20, check=False).returncode == 78
+
+
+@pytest.mark.parametrize("problem", ["missing_record", "old_external_head", "wrong_witness", "missing_image"])
+def test_protected_runtime_requires_the_independent_custody_record(
+    startup_checkpoint_policy, monkeypatch, problem,
+):
+    gate, *_ = startup_checkpoint_policy
+    if problem == "missing_record":
+        (gate.PROTECTED_ROOT / gate.CUSTODY_NAME).unlink()
+    elif problem == "old_external_head":
+        monkeypatch.setenv(gate.CUSTODY_SHA_ENV, "0" * 64)
+    elif problem == "wrong_witness":
+        monkeypatch.setenv(gate.WITNESS_KEY_ENV, Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex())
+    else:
+        monkeypatch.delenv(gate.IMAGE_ENV)
+    with pytest.raises(gate.GateDenied, match="checkpoint_custody_unavailable_or_invalid"):
+        gate.require_current()

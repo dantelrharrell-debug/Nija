@@ -69,12 +69,21 @@ def _sqlite_summary(path: Path, *, forward: bool = False) -> dict:
                 budget[0] += 1
                 return int(budget[0] > 5000)
             db.set_progress_handler(limited, 1000)
-            table = "website_lead_forwarding" if forward else "website_leads"
-            required = {"event_key", "state"} if forward else {"event_key", "form_name", "email", "received_at"}
-            cols = {row[1] for row in db.execute("PRAGMA table_info(" + table + ")")}
+            # Both quoted SQLite table identifiers are source literals. The
+            # boolean selects a fixed statement; paths and environment values
+            # never contribute SQL identifiers.
+            if forward:
+                required = {"event_key", "state"}
+                schema_sql = 'PRAGMA table_info("website_lead_forwarding")'
+                count_sql = 'SELECT COUNT(*) FROM "website_lead_forwarding"'
+            else:
+                required = {"event_key", "form_name", "email", "received_at"}
+                schema_sql = 'PRAGMA table_info("website_leads")'
+                count_sql = 'SELECT COUNT(*) FROM "website_leads"'
+            cols = {row[1] for row in db.execute(schema_sql)}
             summary["schema_valid"] = required.issubset(cols)
             if summary["schema_valid"]:
-                summary["row_count"] = int(db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0])
+                summary["row_count"] = int(db.execute(count_sql).fetchone()[0])
     except (OSError, sqlite3.Error, RuntimeError, ValueError):
         summary["read_error"] = "read_only_inspection_failed"
     return summary

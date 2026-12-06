@@ -452,7 +452,7 @@ class LiveRLFeedbackLoop:
         base = getattr(self, "state_context", None) or authenticated_snapshot.default_context()
         return f"{base}|strategies={self.num_strategies}" if base else ""
 
-    def load_state(self, filepath: str) -> bool:
+    def load_state(self, filepath: str, *, allow_reseal: bool = True) -> bool:
         """Authenticate and parse ONE bounded byte string; refuse anything unauthenticated in protected mode."""
         try:
             loaded = authenticated_snapshot.read_state(str(filepath), _STATE_PURPOSE, _STATE_SCHEMA,
@@ -465,7 +465,7 @@ class LiveRLFeedbackLoop:
             return False
         if not self.load_state_bytes(loaded.payload):
             return False
-        if loaded.rotate:  # sealed with the previous key: re-seal under the current key
+        if loaded.rotate and allow_reseal:  # only re-seal a snapshot outside frozen runtime
             try:
                 self.save_state(filepath)
             except (OSError, ValueError, authenticated_snapshot.SnapshotError):
