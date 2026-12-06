@@ -28,6 +28,10 @@ on:
       - 'scripts/run_trivy_scan.sh'
   workflow_dispatch:
     inputs:
+      retain_bounded_evidence:
+        description: Retain compressed review evidence (up to 128 MiB per job for one day)
+        type: boolean
+        default: false
       retain_artifacts:
         description: Retain image archives and evidence as billed-storage artifacts
         type: boolean
@@ -503,6 +507,24 @@ jobs:
               cat "$file"
             fi
           done
+      - name: Package bounded review evidence
+        id: bounded
+        if: ${{ !cancelled() && inputs.retain_bounded_evidence && !inputs.retain_artifacts }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/review-evidence.tar.gz"
+          tar -czf "$archive" --exclude='./image.tar.gz' --exclude='./startup-probe.py' \
+            -C "$RUNNER_TEMP/nija-alpine" .
+          test "$(stat -c %s "$archive")" -le 134217728
+      - name: Upload bounded review evidence
+        if: ${{ !cancelled() && steps.bounded.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-alpine-review-main-${{ github.sha }}
+          path: ${{ runner.temp }}/review-evidence.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
       - name: Retain actual candidate results even when gates fail
         if: ${{ always() && steps.recipe.outcome == 'success' && (github.event_name == 'pull_request' || inputs.retain_artifacts) }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -647,6 +669,24 @@ jobs:
             cat scan-target.json
             awk '$2 == "./image.tar.gz" {print}' SHA256SUMS.txt
           fi
+      - name: Package bounded review evidence
+        id: bounded
+        if: ${{ !cancelled() && inputs.retain_bounded_evidence && !inputs.retain_artifacts }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/review-evidence.tar.gz"
+          tar -czf "$archive" --exclude='./image.tar.gz' --exclude='./startup-probe.py' \
+            -C "$RUNNER_TEMP/nija-service-evidence" .
+          test "$(stat -c %s "$archive")" -le 134217728
+      - name: Upload bounded review evidence
+        if: ${{ !cancelled() && steps.bounded.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-alpine-review-${{ matrix.service }}-${{ github.sha }}
+          path: ${{ runner.temp }}/review-evidence.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
       - name: Retain service evidence even when a gate fails
         if: ${{ !cancelled() && steps.service-image.outcome != 'skipped' && (github.event_name == 'pull_request' || inputs.retain_artifacts) }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
