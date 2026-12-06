@@ -47,7 +47,7 @@ def _fixture(tmp_path, *, symbol='XXBTZUSD', side='sell',
              csv_order='EXIT-1', csv_symbol=None, csv_side=None,
              exact_match='MATCH', operator_claim='NOT_VERIFIED',
              tamper_manifest=False, duplicate_manifest_key=False,
-             traversal=False):
+             traversal=False, has_position_link_column=False, position_link=None):
     sql = tmp_path / 'synthetic.db'
     with sqlite3.connect(sql) as conn:
         for name in audit.REQUIRED_TABLES:
@@ -60,6 +60,9 @@ def _fixture(tmp_path, *, symbol='XXBTZUSD', side='sell',
         conn.execute('INSERT INTO pending_kraken_closes VALUES (?,?,?,?,?,?,?)',
                      ('EXIT-1', symbol, side, 'kraken', 'platform:kraken',
                       'pending', 'unverified'))
+        if has_position_link_column:
+            conn.execute('ALTER TABLE pending_kraken_closes ADD COLUMN matched_position_id TEXT')
+            conn.execute('UPDATE pending_kraken_closes SET matched_position_id=?', (position_link,))
     ledger = sql.read_bytes()
     tracked = {'trade_ledger.db': {
         'bytes':len(ledger), 'sha256':hashlib.sha256(ledger).hexdigest()}}
@@ -101,9 +104,40 @@ def test_clean_synthetic_crosswalk_preserves_input_bytes_and_denies_trading(tmp_
     assert result['isolated_restore_integrity'] == 'ok'
     assert result['sqlite_integrity'] == 'ok'
     assert result['sqlite_table_counts']['pending_kraken_closes'] == 1
+    assert result['archived_pending_with_matched_position_id'] is None
     assert result['current_production_sqlite_integrity_verified'] is False
     assert result['live_trading_authorized'] is False
     assert original == (archive.read_bytes(), csv_file.read_bytes())
+
+
+@pytest.mark.parametrize('link,expected', [(None, 0), (' ', 0), ('synthetic-position', 1)])
+def test_reports_archived_position_links_without_certifying_ownership(tmp_path, link, expected):
+    archive, crosswalk, digest = _fixture(tmp_path, has_position_link_column=True, position_link=link)
+    result = audit.audit(archive, crosswalk, digest)
+    assert result['archived_pending_with_matched_position_id'] == expected
+    assert 'synthetic-position' not in json.dumps(result)
+    assert result['independently_authenticated_account_records'] == 0
+    assert result['live_trading_authorized'] is False
+
+
+def test_crosswalk_normalizes_order_id_before_lookup(tmp_path):
+    archive, crosswalk, digest = _fixture(tmp_path, csv_order='  EXIT-1 ')
+    assert audit.audit(archive, crosswalk, digest)['crosswalk_all_evidence_ids_matched'] == 1
+
+
+@pytest.mark.parametrize('damage', ['missing_field', 'extra_field', 'unclosed_quote'])
+def test_crosswalk_rejects_truncated_or_invalid_csv_rows(tmp_path, damage):
+    archive, crosswalk, digest = _fixture(tmp_path)
+    header, row = crosswalk.read_text().splitlines()
+    truncated = row.rsplit(',', 1)[0]
+    broken_row = {
+        'missing_field': truncated,
+        'extra_field': row + ',EXTRA',
+        'unclosed_quote': truncated + ',"unterminated',
+    }[damage]
+    crosswalk.write_text(f'{header}\n{broken_row}\n')
+    with pytest.raises(ValueError, match='malformed crosswalk CSV'):
+        audit.audit(archive, crosswalk, digest)
 
 
 def test_missing_margin_trade_fails_independent_broker_verification(tmp_path):

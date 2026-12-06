@@ -1,33 +1,33 @@
 # 🍎 NIJA - Final App Store Submission Note
 
-**Document Type:** Quick Reference for App Store Review Team  
-**Submission Date:** February 2026  
-**App Version:** 7.2.0  
+**Document Type:** Quick Reference for App Store Review Team
+**Submission Date:** February 2026
+**App Version:** 7.2.0
 **Review Contact:** support@nija.app
 
 ---
 
 ## ⚡ TL;DR - 60 Second Review Summary
 
-**What is NIJA?**  
+**What is NIJA?**
 Trading automation software that runs algorithmic strategies on users' exchange accounts via API.
 
-**Is it safe?**  
+**Is it safe?**
 Yes. Funds stay on user's exchange. Multiple safety mechanisms. User maintains full control.
 
-**Is it copy trading?**  
+**Is it copy trading?**
 No. Each account runs the shared software logic with independent per-account evaluation and proportional position sizing.
 
-**Is it financial advice?**  
+**Is it financial advice?**
 No. It's software. User makes decision to use it. User responsible for outcomes.
 
-**Are risks disclosed?**  
+**Are risks disclosed?**
 Yes. Comprehensive warnings at launch, activation, daily notifications, and settings.
 
-**Can users lose money?**  
+**Can users lose money?**
 Yes, and we're very clear about this. Trading has risk. We don't guarantee profits.
 
-**Compliance status?**  
+**Compliance status?**
 ✅ All Apple financial app requirements met. See detailed checklist below.
 
 ---
@@ -74,14 +74,14 @@ Yes, and we're very clear about this. Trading has risk. We don't guarantee profi
 
 **A:** No.
 
-**Explanation:**  
+**Explanation:**
 - Copy trading = Account A copies trades from Account B (synchronized, same sizes)
 - NIJA = Each account runs shared software logic with independent per-account evaluation (different timing, proportional sizes)
 - Position sizes scale to account balance ($100 account → $2 trade, $10k account → $200 trade)
 - No signal distribution between accounts
 - Each account makes own decisions based on market analysis
 
-**Verification:**  
+**Verification:**
 See [APP_STORE_SAFETY_EXPLANATION.md](APP_STORE_SAFETY_EXPLANATION.md) Section: "Comparison to Prohibited Models"
 
 ---
@@ -90,15 +90,15 @@ See [APP_STORE_SAFETY_EXPLANATION.md](APP_STORE_SAFETY_EXPLANATION.md) Section: 
 
 **A:** Because of timing, account size, and execution differences.
 
-**Explanation:**  
+**Explanation:**
 1. **Timing:** Network latency (milliseconds), independent scan schedules, market price changes
 2. **Account factors:** Balance size (position scaling), existing positions, available capital, risk settings
 3. **Execution:** Fill prices vary, slippage, order book depth, exchange choice
 
-**User Education:**  
+**User Education:**
 We created FAQ section "Why do my trades differ from others?" that explains this transparently. Users see this BEFORE activating live trading.
 
-**Verification:**  
+**Verification:**
 See [APP_STORE_SAFETY_EXPLANATION.md](APP_STORE_SAFETY_EXPLANATION.md) Section: "Why Results Differ Between Users"
 
 ---
@@ -107,17 +107,17 @@ See [APP_STORE_SAFETY_EXPLANATION.md](APP_STORE_SAFETY_EXPLANATION.md) Section: 
 
 **A:** No. We provide software, not advice.
 
-**Clear Distinction:**  
+**Clear Distinction:**
 - **NIJA is:** Software tool, algorithmic automation, technology platform
 - **NIJA is NOT:** Financial advisor, broker-dealer, investment advisor, fiduciary
 
-**User Understands:**  
+**User Understands:**
 - User decides whether to use the tool
 - User is responsible for all trading decisions
 - User is responsible for outcomes
 - We provide no personalized investment recommendations
 
-**Verification:**  
+**Verification:**
 See [APPLE_APP_REVIEW_SUBMISSION_NOTES.md](APPLE_APP_REVIEW_SUBMISSION_NOTES.md) Section: "NOT Financial Advice"
 
 ---
@@ -147,7 +147,7 @@ See [APPLE_APP_REVIEW_SUBMISSION_NOTES.md](APPLE_APP_REVIEW_SUBMISSION_NOTES.md)
 - Position size limits based on account tier
 - Exchange minimum enforcement (prevents unprofitable micro-trades)
 
-**Verification:**  
+**Verification:**
 See [RISK_DISCLOSURE.md](RISK_DISCLOSURE.md) - Complete risk statement
 
 ---
@@ -178,7 +178,7 @@ NIJA App (User's Device)
 - NIJA immediately loses all access
 - User retains complete control of funds
 
-**Verification:**  
+**Verification:**
 See [APPLE_APP_REVIEW_SUBMISSION_NOTES.md](APPLE_APP_REVIEW_SUBMISSION_NOTES.md) Section: "User Control & Fund Security"
 
 ---
@@ -202,7 +202,7 @@ See [APPLE_APP_REVIEW_SUBMISSION_NOTES.md](APPLE_APP_REVIEW_SUBMISSION_NOTES.md)
 - ❌ Guarantee returns
 - ❌ Hold or custody funds
 
-**Verification:**  
+**Verification:**
 See [REGULATORY_COMPLIANCE_FRAMEWORK.md](REGULATORY_COMPLIANCE_FRAMEWORK.md)
 
 ---
@@ -259,7 +259,7 @@ User receives: **Daily notifications**
 
 **If you need a test account:**
 
-📧 **Email:** support@nija.app  
+📧 **Email:** support@nija.app
 📝 **Subject:** "App Review Demo Account Request"
 
 **We'll provide:**
@@ -337,8 +337,8 @@ Before submitting, we verified:
 
 ## 📞 Contact for Review Questions
 
-**Primary Contact:**  
-📧 support@nija.app  
+**Primary Contact:**
+📧 support@nija.app
 ⏱️ Response time: Within 24 hours
 
 **Available For:**
@@ -366,7 +366,7 @@ This submission includes:
 
 ---
 
-**Document Version:** 1.0  
-**Created:** February 4, 2026  
-**For:** Apple App Store Review Team  
+**Document Version:** 1.0
+**Created:** February 4, 2026
+**For:** Apple App Store Review Team
 **App:** NIJA - Algorithmic Trading Platform v7.2.0

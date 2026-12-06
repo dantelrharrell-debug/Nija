@@ -1,0 +1,211 @@
+"""Render stand-in for /data snapshots plus the Redis high-water mark (python -S, non-root, read-only root fs).
+
+State and anchors share the single /data disk, as on Render. Each step runs in a fresh interpreter started by
+multiprocessing's spawn method, which re-applies the parent's -S flag; no command line or code string is executed.
+"""
+import glob, json, multiprocessing, os, shutil, sys, time
+
+SITE = glob.glob("/usr/local/lib/python3.11/site-packages")[0]
+sys.path.insert(0, SITE); sys.path.insert(0, "/src")
+import redis  # noqa: E402
+
+DATA = "/data"; STATE = DATA + "/nija/state"; ANCH = DATA + "/nija/anchors"
+P = STATE + "/live_rl_feedback.json"; PUR, SCH, MAX, CTX = "live_rl_feedback", 1, 1 << 20, "account=render-sim"
+res = []
+
+
+def _child(conn, op, arg):
+    try:
+        from bot import authenticated_snapshot as s
+        if op == "probe":
+            out = "ok"
+        elif op == "write":
+            out = str(s.write_state(P, PUR, SCH, CTX, arg, MAX))
+        elif op == "recover":
+            out = str(s.recover_hwm(P, PUR, SCH, CTX, MAX, arg).seq)
+        elif op == "sign":
+            from bot import state_hwm
+            out = state_hwm.sign_recovery(arg[0], PUR, CTX, arg[1], arg[2], ttl=300)
+        elif op == "loop":
+            while True:
+                s.write_state(P, PUR, SCH, CTX, arg, MAX)
+        else:
+            loaded = s.read_state(P, PUR, SCH, CTX, MAX, allow_anchor_bootstrap=bool(arg))
+            out = loaded.payload.decode() + " " + str(loaded.seq)
+        conn.send((0, out))
+    except Exception as exc:  # report the refusal reason to the parent
+        conn.send((1, str(exc)))
+
+
+def run(op, arg=None, timeout=30, **env):
+    saved = dict(os.environ)
+    for k in [k for k in os.environ if k.startswith("NIJA_STATE")]:
+        del os.environ[k]
+    os.environ.update(BASE); os.environ.update(env)
+    try:
+        rx, tx = CTX_MP.Pipe(duplex=False)
+        pr = CTX_MP.Process(target=_child, args=(tx, op, arg))
+        t0 = time.monotonic(); pr.start()
+    finally:
+        os.environ.clear(); os.environ.update(saved)
+    tx.close()
+    if op == "loop":
+        return pr
+    pr.join(timeout)
+    if pr.is_alive():
+        pr.kill(); pr.join()
+        return 1, "timeout", time.monotonic() - t0
+    c, o = rx.recv() if rx.poll() else (pr.exitcode or 1, "")
+    return c, o, time.monotonic() - t0
+
+
+def check(name, ok, detail=""):
+    res.append(bool(ok)); print(("PASS " if ok else "FAIL ") + name + (f" [{detail}]" if detail else ""))
+
+
+def snapshot(tag):
+    shutil.rmtree(f"/tmp/{tag}", ignore_errors=True)
+    shutil.copytree(DATA + "/nija", f"/tmp/{tag}", symlinks=True)
+
+
+def restore(tag):
+    shutil.rmtree(DATA + "/nija")
+    shutil.copytree(f"/tmp/{tag}", DATA + "/nija", symlinks=True)
+
+
+def disk_header():
+    with open(P, "rb") as fh:
+        header = json.loads(fh.read().split(b"\n", 2)[1])
+    return header["seq"], header["sha256"]
+
+
+def keypair():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+    import base64
+    k = Ed25519PrivateKey.generate()
+    pub = base64.urlsafe_b64encode(k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)).rstrip(b"=").decode()
+    return k.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()), pub
+
+
+def main():
+    global BASE, CTX_MP
+    url = os.environ["NIJA_STATE_HWM_REDIS_URL"]
+    BASE = {"NIJA_STATE_INTEGRITY_MODE": "protected", "NIJA_STATE_ANCHOR_DIR": ANCH, "NIJA_STATE_CONTEXT": CTX,
+            "NIJA_STATE_HMAC_KEY": os.urandom(32).hex(), "NIJA_STATE_HWM_BACKEND": "redis",
+            "NIJA_STATE_HWM_REDIS_URL": url, "ALLOW_NEW_ORDERS": "false"}
+    CTX_MP = multiprocessing.get_context("spawn")
+    recovery_private, BASE["NIJA_STATE_HWM_RECOVERY_PUBKEY"] = keypair()
+    other_private, _ = keypair()
+    r = redis.Redis.from_url(url); r.flushdb()
+    st = os.stat(DATA)
+    check("uid is non-root", os.getuid() != 0, f"uid={os.getuid()} gid={os.getgid()}")
+    check("root filesystem read-only", not os.access("/app", os.W_OK) and not os.access("/usr", os.W_OK))
+    check("/data writable by service user", os.access(DATA, os.W_OK), f"/data owner={st.st_uid}:{st.st_gid} mode={oct(st.st_mode & 0o7777)}")
+    os.makedirs(STATE, mode=0o700, exist_ok=True); os.makedirs(ANCH, mode=0o700, exist_ok=True)
+    check("bootstrap of python -S path imports bot + redis", run("probe")[1] == "ok")
+
+    c, o, _ = run("write", b'{"v":1}')
+    check("first write seq1 establishes the mark", c == 0 and o == "1", o)
+    snapshot("seq1")
+    c, o, _ = run("write", b'{"v":2}')
+    check("write seq2", c == 0 and o == "2", o)
+    c, o, _ = run("read")
+    check("restart: fresh process reads seq2", c == 0 and o.startswith('{"v":2}'), o)
+    mode = {p: oct(os.stat(p).st_mode & 0o777) for p in (STATE, ANCH, P)}
+    check("state/anchor paths are not group/world accessible", all(m in ("0o700", "0o600") for m in mode.values()), str(mode))
+
+    restore("seq1")
+    c, o, _ = run("read")
+    check("whole-/data rollback (state+anchor) refused on read", c != 0 and o.startswith("hwm_rollback"), o)
+    c, o, _ = run("write", b'{"v":"overwrite"}')
+    check("whole-/data rollback refused on write", c != 0 and o.startswith("hwm_rollback"), o)
+    restore_ok = True
+
+    # restore the current disk by writing nothing: put back seq2 image from a fresh snapshot of Redis-consistent state
+    r.flushdb(); shutil.rmtree(DATA + "/nija"); os.makedirs(STATE, mode=0o700); os.makedirs(ANCH, mode=0o700)
+    c, o, _ = run("write", b'{"v":10}')
+    check("clean re-initialisation after wipe", c == 0 and o == "1", o)
+
+    key = r.keys("nija:state-hwm:v1:*")
+    check("one Redis record, context hashed (no account label in key)", len(key) == 1 and b"render-sim" not in key[0], key[0].decode() if key else "")
+    good = r.get(key[0])
+    r.set(key[0], good.replace(b'"seq":1', b'"seq":7'))
+    c, o, _ = run("read")
+    check("unauthorized Redis write (no key) refused", c != 0 and o.startswith("hwm_invalid"), o)
+    r.set(key[0], b"{}")
+    c, o, _ = run("write", b'{"v":11}')
+    check("garbage Redis record refuses writes", c != 0 and o.startswith("hwm_invalid"), o)
+    r.set(key[0], good)
+
+    r.delete(key[0])
+    c, o, _ = run("read")
+    check("Redis key deleted: read refused", c != 0 and o.startswith("hwm_missing"), o)
+    c, o, _ = run("write", b'{"v":11}')
+    check("Redis key deleted: write refused (no silent re-creation)", c != 0 and o.startswith("hwm_missing"), o)
+    c, o, _ = run("read", True)
+    check("anchor bootstrap flag cannot re-create the mark", c != 0 and o.startswith("hwm_missing") and not r.keys("nija:state-hwm:v1:*"), o)
+    seq, sha = disk_header()
+    c, bad, _ = run("sign", (other_private, seq, sha))
+    c, o, _ = run("recover", bad)
+    check("recovery signed by an unknown key refused", c != 0 and o.startswith("hwm_recovery_refused"), o)
+    c, stale, _ = run("sign", (recovery_private, seq + 1, sha))
+    c, o, _ = run("recover", stale)
+    check("recovery for other state refused", c != 0 and o.startswith("hwm_recovery_refused"), o)
+    c, token, _ = run("sign", (recovery_private, seq, sha))
+    c, o, _ = run("recover", token)
+    check("offline-signed recovery re-creates the exact mark", c == 0 and o == str(seq), o)
+    c, o, _ = run("recover", token)
+    check("recovery token cannot overwrite an existing mark", c != 0 and o.startswith("hwm_recovery_refused"), o)
+    c, o, _ = run("read")
+    check("read after recovery", c == 0 and o.endswith(" %d" % seq), o)
+
+    snapshot("pre-flush")
+    c, o, _ = run("write", b'{"v":13}')
+    restore("pre-flush"); r.flushdb()
+    c, o, _ = run("read")
+    check("combined /data rollback + Redis flush: read refused", c != 0 and o.startswith("hwm_missing"), o)
+    c, o, _ = run("write", b'{"v":14}')
+    check("combined /data rollback + Redis flush: write refused", c != 0 and o.startswith("hwm_missing"), o)
+    c, token, _ = run("sign", (recovery_private, seq + 1, "0" * 64))
+    c, o, _ = run("recover", token)
+    check("recovery for the real (newer) state does not match the rolled-back disk", c != 0 and o.startswith("hwm_recovery_refused"), o)
+    seq, sha = disk_header()
+    c, token, _ = run("sign", (recovery_private, seq, sha))
+    run("recover", token)
+    for value in ("", "off"):
+        c, o, _ = run("read", NIJA_STATE_HWM_BACKEND=value)
+        check(f"protected mode with NIJA_STATE_HWM_BACKEND={value!r} refused", c != 0 and o.startswith("hwm_required"), o)
+
+    before = open(P, "rb").read()
+    c, o, dt = run("write", b'{"v":12}', NIJA_STATE_HWM_REDIS_URL="redis://127.0.0.1:1/0")
+    check("Redis refused connection: write fails closed", c != 0 and o.startswith("hwm_unavailable"), f"{o} {dt:.1f}s")
+    c, o, dt = run("read", NIJA_STATE_HWM_REDIS_URL="redis://10.255.255.1:6379/0")
+    check("Redis black-holed: read fails closed within timeout", c != 0 and o.startswith("hwm_unavailable") and dt < 15, f"{o} {dt:.1f}s")
+    check("no file change while Redis unavailable", open(P, "rb").read() == before)
+    c, o, _ = run("read", NIJA_STATE_HWM_BACKEND="sqlite")
+    check("unknown backend value fails closed", c != 0 and o.startswith("hwm_config_invalid"), o)
+    c, o, _ = run("read", NIJA_STATE_HWM_REDIS_URL="", REDIS_URL="")
+    check("backend enabled without URL fails closed", c != 0 and o.startswith("hwm_config_invalid"), o)
+
+    last = 0
+    for i in range(15):
+        pr = run("loop", b'{"v":20}')
+        time.sleep(1.0 + i * 0.041); pr.kill(); pr.join()
+        c, o, _ = run("read")
+        seq = int(o.split()[-1]) if c == 0 else -1
+        if c != 0 or seq < last:
+            break
+        last = seq
+    check("15 SIGKILLs mid-write: every restart authenticates, mark rolls forward, seq never regresses",
+          c == 0 and seq >= last, o)
+
+    print(f"SUMMARY {sum(res)}/{len(res)} passed")
+    return 0 if all(res) else 1
+
+
+BASE: dict = {}
+CTX_MP = None
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,8 +1,8 @@
 # 🎯 NIJA Final Pre-Submission Checklist
 ## 48-Hour Launch Verification - REJECT-PROOF Edition
 
-> **Purpose**: This is your final checklist before clicking "Submit for Review". Complete every item to minimize rejection risk.  
-> **Timeline**: Complete in 48 hours before submission  
+> **Purpose**: This is your final checklist before clicking "Submit for Review". Complete every item to minimize rejection risk.
+> **Timeline**: Complete in 48 hours before submission
 > **Sign-off Required**: All items must be ✅ before submission
 
 ---
@@ -84,7 +84,7 @@ frontend/templates/index.html - Includes onboarding script
 Demo Account (if login added):
   Email: reviewer@nija.app
   Password: NijaReview2026!
-  
+
 Testing Instructions:
   1. App starts in Education Mode (safe simulation)
   2. No broker credentials needed to explore features
@@ -269,14 +269,14 @@ from bot.kill_switch import get_kill_switch
 
 def test_all_functions():
     results = []
-    
+
     # Test 1: Execution engine initializes
     try:
         engine = ExecutionEngine('test_user', dry_run=True)
         results.append(('Execution Engine Init', 'PASS'))
     except Exception as e:
         results.append(('Execution Engine Init', f'FAIL: {e}'))
-    
+
     # Test 2: Risk manager works
     try:
         risk_mgr = RiskManager()
@@ -284,7 +284,7 @@ def test_all_functions():
         results.append(('Risk Manager', 'PASS'))
     except Exception as e:
         results.append(('Risk Manager', f'FAIL: {e}'))
-    
+
     # Test 3: Kill switch functional
     try:
         ks = get_kill_switch()
@@ -293,7 +293,7 @@ def test_all_functions():
         results.append(('Kill Switch', 'PASS'))
     except Exception as e:
         results.append(('Kill Switch', f'FAIL: {e}'))
-    
+
     return results
 
 if __name__ == '__main__':

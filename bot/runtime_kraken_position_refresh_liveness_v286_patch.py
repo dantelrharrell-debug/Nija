@@ -42,7 +42,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import wraps
 from typing import Any
 
@@ -54,6 +54,56 @@ _PATCH_ATTR = "_nija_kraken_position_refresh_liveness_v286"
 _LOCK = threading.RLock()
 _INSTANCE_GATE_LOCK = threading.RLock()
 _AUTH_LOCK = threading.RLock()
+# The authenticated Balance flight owned by the current worker thread, if any.
+_WORKER_CONTEXT = threading.local()
+
+
+def _current_worker_flight(method: str) -> dict[str, Any] | None:
+    """Return this thread's v286 flight only for its own Balance request."""
+    if method != "Balance":
+        return None
+    flight = getattr(_WORKER_CONTEXT, "flight", None)
+    return flight if isinstance(flight, dict) else None
+
+
+# Per-broker read-gate activity: latest time any holder made or expects progress.
+_GATE_PROGRESS_UNTIL: dict[int, float] = {}
+
+
+def _mark_gate_progress(broker: Any, expected_s: float = 0.0) -> None:
+    """Record that the shared read gate is moving (including a configured pacing wait)."""
+    _GATE_PROGRESS_UNTIL[id(broker)] = time.monotonic() + max(0.0, float(expected_s))
+
+
+def _abort_if_flight_retired(broker: Any, flight: Any) -> None:
+    """Refuse to pace or send for a Balance flight the v287 fence already retired."""
+    if flight is None:
+        return
+    with _AUTH_LOCK:
+        retired = bool(flight.get("retired"))
+    if retired:
+        LOGGER.warning(
+            "KRAKEN_AUTHORITATIVE_BALANCE_V286_RETIRED_BEFORE_REQUEST marker=%s account=%s "
+            "request_sent=false nonce_consumed=false readiness_changed=false",
+            MARKER,
+            str(getattr(broker, "account_identifier", "unknown")),
+        )
+        raise RuntimeError("kraken_authoritative_position_flight_retired_before_request")
+
+
+def gate_progress_until(broker: Any) -> float:
+    """Diagnostic read of the broker's gate activity; 0.0 when unknown."""
+    return float(_GATE_PROGRESS_UNTIL.get(id(broker), 0.0))
+
+
+def _mark_flight_progress(flight: dict[str, Any] | None, phase: str, expected_s: float = 0.0) -> None:
+    """Record diagnostic progress for stall detection; never alters ownership or readiness."""
+    if flight is None:
+        return
+    now = time.monotonic()
+    flight["progress_at"] = now
+    flight["progress_until"] = now + max(0.0, float(expected_s))
+    flight["progress_phase"] = phase
 _CAPITAL_WAKE_LOCK = threading.Lock()
 _MONITOR_STOP = threading.Event()
 _MONITOR_THREAD: threading.Thread | None = None
@@ -201,6 +251,75 @@ def _read_rate_delay(broker: Any, method: str, args: tuple[Any, ...], kwargs: di
     return max(0.0, remaining), "global"
 
 
+_BALANCE_PRIORITY_ENV = "NIJA_KRAKEN_BALANCE_PRIORITY_ENABLED"
+_BALANCE_PRIORITY_MAX_YIELD_S = 15.0
+_BALANCE_PRIORITY_COND = threading.Condition()
+_BALANCE_WAITERS: dict[int, int] = {}
+
+
+def _balance_priority_enabled() -> bool:
+    """Balance-first gate ordering is opt-in; default ordering is unchanged."""
+    return os.getenv(_BALANCE_PRIORITY_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _balance_waiter(broker: Any, delta: int) -> None:
+    key = id(broker)
+    with _BALANCE_PRIORITY_COND:
+        count = _BALANCE_WAITERS.get(key, 0) + delta
+        if count > 0:
+            _BALANCE_WAITERS[key] = count
+        else:
+            _BALANCE_WAITERS.pop(key, None)
+        _BALANCE_PRIORITY_COND.notify_all()
+
+
+def _acquire_read_gate(broker: Any, gate: Any, method: str) -> None:
+    """Acquire the per-broker read gate, letting a waiting Balance read go first.
+
+    Only ordering changes: every caller still holds the same gate, computes the
+    same configured pacing inside it and signs through the unchanged private
+    call. A non-Balance read defers to a waiting Balance read for at most
+    ``_BALANCE_PRIORITY_MAX_YIELD_S`` and then proceeds in normal order.
+    """
+    if method == "Balance" or not _balance_priority_enabled():
+        gate.acquire()
+        return
+    key = id(broker)
+    deadline = time.monotonic() + _BALANCE_PRIORITY_MAX_YIELD_S
+    yielded = False
+    while True:
+        with _BALANCE_PRIORITY_COND:
+            while _BALANCE_WAITERS.get(key, 0) > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                yielded = True
+                _BALANCE_PRIORITY_COND.wait(remaining)
+        gate.acquire()
+        with _BALANCE_PRIORITY_COND:
+            pending = _BALANCE_WAITERS.get(key, 0) > 0
+        if not pending or time.monotonic() >= deadline:
+            if pending:
+                LOGGER.warning(
+                    "KRAKEN_READ_BALANCE_PRIORITY_V286_YIELD_BOUND marker=%s account=%s method=%s "
+                    "max_yield_s=%.1f proceeding_in_normal_order=true",
+                    MARKER,
+                    str(getattr(broker, "account_identifier", "unknown")),
+                    method or "unknown",
+                    _BALANCE_PRIORITY_MAX_YIELD_S,
+                )
+            elif yielded:
+                LOGGER.info(
+                    "KRAKEN_READ_BALANCE_PRIORITY_V286_YIELDED marker=%s account=%s method=%s",
+                    MARKER,
+                    str(getattr(broker, "account_identifier", "unknown")),
+                    method or "unknown",
+                )
+            return
+        gate.release()
+        yielded = True
+
+
 def _instance_rate_gate(broker: Any) -> threading.Lock:
     gate = getattr(broker, "_nija_kraken_read_rate_gate_v286", None)
     if gate is not None and callable(getattr(gate, "acquire", None)):
@@ -237,8 +356,20 @@ def _patch_private_read_prewait() -> bool:
         if method in _mutating_methods():
             return original(self, *args, **kwargs)
         gate = _instance_rate_gate(self)
-        with gate:
+        balance_waiting = method == "Balance" and _balance_priority_enabled()
+        if balance_waiting:
+            _balance_waiter(self, +1)
+        try:
+            _acquire_read_gate(self, gate, method)
+        finally:
+            if balance_waiting:
+                _balance_waiter(self, -1)
+        try:
+            flight = _current_worker_flight(method)
+            _abort_if_flight_retired(self, flight)
+            _mark_flight_progress(flight, "gate_acquired")
             delay_s, category = _read_rate_delay(self, method, args, kwargs)
+            _mark_gate_progress(self, delay_s if delay_s > 0.001 else 0.0)
             if delay_s > 0.001:
                 LOGGER.info(
                     "KRAKEN_READ_PREWAIT_V286 marker=%s account=%s method=%s category=%s delay_s=%.3f global_api_lock_held=false configured_rate_interval_preserved=true mutating_calls_unchanged=true",
@@ -248,8 +379,18 @@ def _patch_private_read_prewait() -> bool:
                     category,
                     delay_s,
                 )
+                _mark_flight_progress(flight, "rate_prewait", expected_s=delay_s)
                 time.sleep(delay_s)
-            return original(self, *args, **kwargs)
+            _abort_if_flight_retired(self, flight)
+            _mark_flight_progress(flight, "request_started")
+            _mark_gate_progress(self)
+            try:
+                return original(self, *args, **kwargs)
+            finally:
+                _mark_gate_progress(self)
+                _mark_flight_progress(flight, "request_finished")
+        finally:
+            gate.release()
 
     private_v286.__name__ = "private_v286"
     setattr(private_v286, _PATCH_ATTR, True)
@@ -296,8 +437,29 @@ _PUBLIC_QUOTE_BACKOFF_S = 20.0
 _PUBLIC_QUOTE_CALLER_WAIT_S = 0.15
 
 
-def _strict_public_quote_payload(payload: Any) -> float:
-    """Accept only one successful native Kraken Ticker response."""
+# Exact legacy result keys verified against Kraken's public AssetPairs feed.
+# For ordinary pairs, require the exact requested compact pair. Do not strip
+# Kraken asset prefixes heuristically: X-prefixed assets can be distinct.
+_KRAKEN_USD_TICKER_ALIASES = {
+    "BTCUSD": ("XBTUSD", "XXBTZUSD"),
+    "XBTUSD": ("XXBTZUSD",),
+    "DOGEUSD": ("XDGUSD",),
+    "ETCUSD": ("XETCZUSD",),
+    "ETHUSD": ("XETHZUSD",),
+    "EURUSD": ("ZEURZUSD",),
+    "GBPUSD": ("ZGBPZUSD",),
+    "LTCUSD": ("XLTCZUSD",),
+    "MLNUSD": ("XMLNZUSD",),
+    "USDTUSD": ("USDTZUSD",),
+    "XLMUSD": ("XXLMZUSD",),
+    "XMRUSD": ("XXMRZUSD",),
+    "XRPUSD": ("XXRPZUSD",),
+    "ZECUSD": ("XZECZUSD",),
+}
+
+
+def _strict_public_quote_payload(payload: Any, requested_pair: str) -> float:
+    """Accept only one successful native Kraken ticker for the requested USD pair."""
     if not isinstance(payload, Mapping):
         return 0.0
     if payload.get("error") != []:
@@ -305,7 +467,9 @@ def _strict_public_quote_payload(payload: Any) -> float:
     results = payload.get("result")
     if not isinstance(results, Mapping) or len(results) != 1:
         return 0.0
-    row = next(iter(results.values()))
+    pair, row = next(iter(results.items()))
+    if pair != requested_pair and pair not in _KRAKEN_USD_TICKER_ALIASES.get(requested_pair, ()):
+        return 0.0
     if not isinstance(row, Mapping):
         return 0.0
     last = row.get("c")
@@ -355,8 +519,9 @@ def _bounded_public_usd_quote(broker: Any, symbol: str) -> float:
             def read_public_price() -> None:
                 price = 0.0
                 try:
-                    response = reader("Ticker", {"pair": symbol.replace("-", "")})
-                    price = _strict_public_quote_payload(response)
+                    requested_pair = symbol.replace("-", "")
+                    response = reader("Ticker", {"pair": requested_pair})
+                    price = _strict_public_quote_payload(response, requested_pair)
                 except BaseException:
                     price = 0.0
                 finally:
@@ -507,6 +672,11 @@ def _record_snapshot_success(broker: Any, rows: list[dict[str, Any]]) -> int:
         try:
             setattr(broker, "_nija_authoritative_position_raw_rows_v286", prepared_rows)
             setattr(broker, "_nija_authoritative_position_raw_generation_v286", generation)
+            # Bind this authenticated success to the last failure already seen.
+            # An overlapping ordinary read can then distinguish a superseded
+            # failure from one that occurred after this publication.
+            failure_serial = getattr(broker, "_nija_authoritative_position_failure_serial_v286", 0)
+            setattr(broker, "_nija_authoritative_position_success_epoch_v286", (generation, failure_serial))
         except Exception as exc:
             reason = "v286_raw_snapshot_publication_failed"
             # v285 otherwise retains fetch_ok=True from its earlier publication.
@@ -549,45 +719,48 @@ class _InFlightBalanceRows(list):
         self.generation = generation
 
 
-def _fetch_unpublished_authoritative_rows(broker: Any) -> list[dict[str, Any]]:
+def _fetch_unpublished_authoritative_rows(
+    broker: Any, *, record_failure: Callable[[Any, str], None] | None = None
+) -> list[dict[str, Any]]:
+    fail = record_failure if record_failure is not None else _record_snapshot_failure
     if broker is None or not _connected(broker):
         if broker is not None:
-            _record_snapshot_failure(broker, "kraken_broker_not_connected")
+            fail(broker, "kraken_broker_not_connected")
         raise RuntimeError("kraken_broker_not_connected")
     private_call = getattr(broker, "_kraken_private_call", None)
     if not callable(private_call):
-        _record_snapshot_failure(broker, "kraken_private_call_unavailable")
+        fail(broker, "kraken_private_call_unavailable")
         raise RuntimeError("kraken_private_call_unavailable")
     before_seq = _busy_seq(broker)
     category = _category_from_call(broker, "Balance", ("Balance",), {})
     try:
         response = private_call("Balance", category=category)
     except BaseException as exc:
-        _record_snapshot_failure(broker, f"{type(exc).__name__}:{exc}")
+        fail(broker, f"{type(exc).__name__}:{exc}")
         raise
     after_seq = _busy_seq(broker)
     if after_seq > before_seq:
         reason = f"local_read_contention_during_authoritative_position_fetch:{before_seq}->{after_seq}"
-        _record_snapshot_failure(broker, reason)
+        fail(broker, reason)
         raise RuntimeError(reason)
     if not isinstance(response, Mapping):
         reason = f"invalid_kraken_balance_payload:{type(response).__name__}"
-        _record_snapshot_failure(broker, reason)
+        fail(broker, reason)
         raise RuntimeError(reason)
     errors = response.get("error")
     if errors:
         reason = "kraken_balance_error:" + ",".join(str(value) for value in list(errors))
-        _record_snapshot_failure(broker, reason)
+        fail(broker, reason)
         raise RuntimeError(reason)
     result = response.get("result")
     if not isinstance(result, Mapping):
         reason = f"kraken_balance_result_missing:{type(result).__name__}"
-        _record_snapshot_failure(broker, reason)
+        fail(broker, reason)
         raise RuntimeError(reason)
     try:
         rows = _build_authoritative_rows(broker, result)
     except Exception as exc:
-        _record_snapshot_failure(broker, "kraken_balance_rows_build_failed")
+        fail(broker, "kraken_balance_rows_build_failed")
         raise RuntimeError("kraken_balance_rows_build_failed") from exc
     return rows
 
@@ -609,17 +782,30 @@ def _fetch_authoritative_rows_sync(broker: Any) -> list[dict[str, Any]]:
 
 
 def _finish_auth_flight(flight: dict[str, Any], broker: Any) -> None:
+    def record_current_failure(current: Any, reason: str) -> None:
+        with _AUTH_LOCK:
+            if not flight.get("retired"):
+                _record_snapshot_failure(current, reason)
+
+    _WORKER_CONTEXT.flight = flight
+    _mark_flight_progress(flight, "worker_started")
     result = None
     error = None
     try:
-        rows = _fetch_unpublished_authoritative_rows(broker)
+        # This check only avoids unnecessary I/O. The lock-protected
+        # checks at publication and failure handling enforce retirement.
+        rows = None if flight.get("retired") else _fetch_unpublished_authoritative_rows(
+            broker, record_failure=record_current_failure
+        )
     except BaseException as exc:
         rows = None
         error = exc
     # Publish the exact worker generation and make it visible to a provisional
     # caller in one critical section. Broker I/O and valuation stay outside.
     with _AUTH_LOCK:
-        if rows is not None:
+        if flight.get("retired"):
+            error = RuntimeError("kraken_authoritative_position_flight_retired")
+        elif rows is not None:
             try:
                 result = _PublishedBalanceRows(rows, _record_snapshot_success(broker, rows))
             except BaseException as exc:
@@ -639,7 +825,7 @@ def _balance_rows_while_waiting(broker: Any, flight: dict[str, Any]) -> list[dic
     try:
         v312 = importlib.import_module("bot.runtime_kraken_balance_epoch_handoff_v312_patch")
         with _AUTH_LOCK:
-            if flight["event"].is_set():
+            if flight.get("retired") or flight["event"].is_set():
                 return None
             observation = v312._fresh_observation(broker, not_before=float(flight["started_at"]))
             if observation is None:
@@ -684,6 +870,7 @@ def _authoritative_positions(broker: Any) -> list[dict[str, Any]]:
                 "error": None,
                 "started_at": time.monotonic(),
                 "finished_at": 0.0,
+                "broker": broker,
             }
             thread = threading.Thread(
                 target=_finish_auth_flight,
@@ -765,6 +952,8 @@ def _check_v98_fetch_result(broker: Any, result: Any, verify: Any) -> tuple[bool
         return False, result
     with _AUTH_LOCK:
         flight = result.flight
+        if flight.get("retired"):
+            return False, result
         worker = flight.get("result") if flight["event"].is_set() and flight.get("error") is None else None
         generation = getattr(real, "_nija_authoritative_position_raw_generation_v286", 0)
         replaced = (

@@ -203,7 +203,7 @@ def test_failed_collection_records_safe_reason_and_keeps_claim(root, caplog, sce
     assert (root / (ID + ".claimed.json")).exists()
     assert "sensitive-canary" not in raw + caplog.text
     assert "KRAKEN_HISTORY_COLLECTION_FAILED" in caplog.text
-    assert len(calls) == {"api": 1, "count": 2, "pages": 2}[scenario]
+    assert len(calls) == {"api": 1, "count": 2, "pages": 3}[scenario]
     assert not run(root, [broker])
 
 
@@ -281,7 +281,7 @@ def test_explicit_eleven_page_history_request_retains_fail_closed_authority(root
     assert not run(root, [broker])
 
 
-def test_history_count_exceeding_explicit_budget_stops_on_first_page(root):
+def test_full_pages_exhaust_explicit_budget_without_guessing_total(root):
     request(root, max_pages=11)
     broker = Broker()
     calls = []
@@ -293,8 +293,12 @@ def test_history_count_exceeding_explicit_budget_stops_on_first_page(root):
             return {"error": [], "result": {"open": {}}}
         if endpoint == "Balance":
             return {"error": [], "result": {"ZUSD": "100"}}
-        assert endpoint == "TradesHistory" and params == {"ofs": 0, "consolidate_taker": False, "ledgers": True}
-        return {"error": [], "result": {"count": 551, "trades": {"first": {"vol": "1"}}}}
+        assert endpoint == "TradesHistory"
+        offset = params["ofs"]
+        assert params == {"ofs": offset, "consolidate_taker": False, "ledgers": True}
+        assert offset == (len(calls) - 2) * 50
+        batch = {str(i): {"vol": "1"} for i in range(offset, offset + 50)}
+        return {"error": [], "result": {"count": 50, "trades": batch}}
 
     broker._kraken_private_call = read
     assert run(root, [broker])
@@ -302,15 +306,15 @@ def test_history_count_exceeding_explicit_budget_stops_on_first_page(root):
     assert result["collection_succeeded"] is False
     assert result["error_code"] == "page_limit"
     assert result["error_endpoint"] == "TradesHistory"
-    assert result["required_pages"] == 12
-    assert result["requested_pages"] == 11
+    assert "required_pages" not in result
+    assert "requested_pages" not in result
     assert result["trading_authorized"] is False
-    assert calls == ["Balance", "TradesHistory"]
+    assert calls == ["Balance"] + ["TradesHistory"] * 11
     assert (root / (ID + ".claimed.json")).exists()
     assert not run(root, [broker])
 
 
-def test_closed_orders_page_budget_reported_only_in_private_receipt(root, caplog):
+def test_closed_orders_page_budget_does_not_expose_raw_records(root, caplog):
     request(root, max_pages=11)
     broker = Broker()
     calls = []
@@ -323,8 +327,11 @@ def test_closed_orders_page_budget_reported_only_in_private_receipt(root, caplog
         field = {"TradesHistory": "trades", "ClosedOrders": "closed"}[endpoint]
         if endpoint == "TradesHistory":
             return {"error": [], "result": {"count": 0, field: {}}}
-        assert endpoint == "ClosedOrders" and params == {"ofs": 0, "trades": True, "consolidate_taker": False}
-        return {"error": [], "result": {"count": 552, field: {"order-id": {"vol": "1"}}}}
+        assert endpoint == "ClosedOrders"
+        offset = params["ofs"]
+        assert params == {"ofs": offset, "trades": True, "consolidate_taker": False}
+        batch = {f"order-id-{i}": {"vol": "1"} for i in range(offset, offset + 50)}
+        return {"error": [], "result": {"count": 552, field: batch}}
 
     broker._kraken_private_call = read
     with caplog.at_level("WARNING"):
@@ -334,15 +341,14 @@ def test_closed_orders_page_budget_reported_only_in_private_receipt(root, caplog
     assert result["collection_succeeded"] is False
     assert result["error_code"] == "page_limit"
     assert result["error_endpoint"] == "ClosedOrders"
-    assert result["requested_pages"] == 11
-    assert result["required_pages"] == 12
+    assert "requested_pages" not in result
+    assert "required_pages" not in result
     assert result["trading_authorized"] is False
     assert "552" not in caplog.text
     assert "order-id" not in caplog.text
     assert calls == [
         ("Balance", {}), ("TradesHistory", {"ofs": 0, "consolidate_taker": False, "ledgers": True}),
-        ("ClosedOrders", {"ofs": 0, "trades": True, "consolidate_taker": False}),
-    ]
+    ] + [("ClosedOrders", {"ofs": i * 50, "trades": True, "consolidate_taker": False}) for i in range(11)]
     assert (root / (ID + ".claimed.json")).exists()
     assert not run(root, [broker])
 
@@ -641,7 +647,6 @@ def test_window_uses_existing_broker_and_scoped_evidence(root, event_time, succe
 @pytest.mark.parametrize("changes", [
     {"history_start": 1}, {"history_end": 2}, {"history_start": 2, "history_end": 2},
     {"history_start": True, "history_end": 2}, {"history_start": 1, "history_end": 1001},
-    {"history_start": 1, "history_end": 2, "use_cursor": True},
 ])
 def test_invalid_window_never_calls_broker(root, changes):
     request(root, **changes)
@@ -656,3 +661,48 @@ def test_other_recovery_modes_reject_window_fields(root, filename):
     request(root, history_start=100, history_end=200).rename(root / filename)
     with pytest.raises(ValueError, match="window_invalid"):
         api._request(root, NOW, filename=filename)
+
+
+@pytest.mark.parametrize("when,success", [(100, False), (101, True), (200, True), (201, False)])
+def test_bounded_cursor_history_keeps_bounds_on_every_page(root, when, success):
+    request(root, history_start=100, history_end=200, use_cursor=True)
+    fields = {"TradesHistory": "trades", "ClosedOrders": "closed", "Ledgers": "ledger"}
+
+    class WindowBroker(Broker):
+        def _kraken_private_call(self, endpoint, params, *, category):
+            assert category is CATEGORY
+            self.calls.append((endpoint, dict(params)))
+            assert endpoint in fields and "ofs" not in params
+            assert params["with_cursor"] is True
+            assert (params["start"], params["end"]) == (100, 200)
+            assert params.get("closetime") == ("close" if endpoint == "ClosedOrders" else None)
+            field = fields[endpoint]
+            stamp = "closetm" if endpoint == "ClosedOrders" else "time"
+            if "cursor" not in params:
+                return {"error": [], "result": {field: {"first": {stamp: 150}}, "cursor": {"next": "page-two"}}}
+            assert params["cursor"] == "page-two"
+            return {"error": [], "result": {field: {"last": {stamp: when}}}}
+
+    broker = WindowBroker()
+    assert run(root, [broker])
+    result = json.loads((root / (ID + ".window") / (ID + ".evidence.json")).read_text())
+    assert result["collection_succeeded"] is success
+    assert result["trading_authorized"] is False
+    if success:
+        evidence = result["evidence"]
+        assert evidence["history_window"] == {"start_exclusive": 100, "end_inclusive": 200}
+        assert evidence["history_pagination"] == "cursor"
+        assert set(evidence["history"]) == set(fields.values())
+        assert all(len(rows) == 2 for rows in evidence["history"].values())
+        assert len(broker.calls) == 12
+    else:
+        assert result["error_code"] == "invalid_record"
+        assert len(broker.calls) == 2
+
+
+def test_bounded_request_requires_boolean_cursor(root):
+    request(root, history_start=100, history_end=200, use_cursor=1)
+    broker = Broker()
+    with pytest.raises(ValueError, match="cursor_invalid"):
+        run(root, [broker])
+    assert not broker.calls

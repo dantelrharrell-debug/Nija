@@ -8,24 +8,24 @@ We're here to help you succeed with NIJA. Choose the support channel that best f
 
 ### 📧 Email Support
 
-**General Support:**  
+**General Support:**
 support@nija-trading.com
 
-**Technical Issues:**  
+**Technical Issues:**
 technical@nija-trading.com
 
-**Billing & Subscriptions:**  
+**Billing & Subscriptions:**
 billing@nija-trading.com
 
 **Response Times:**
 - Free Tier: Within 72 hours
-- Basic Tier: Within 48 hours  
+- Basic Tier: Within 48 hours
 - Pro Tier: Within 24 hours
 - Enterprise Tier: Within 12 hours
 
 ### 💬 Community Support
 
-**Discord Community:**  
+**Discord Community:**
 Join our Discord server for:
 - Community discussions
 - Strategy tips and insights
@@ -80,7 +80,7 @@ We value your feedback! Submit feature requests via:
 
 ### 🔐 Security Concerns
 
-**Report security vulnerabilities:**  
+**Report security vulnerabilities:**
 security@nija-trading.com
 
 Please do not disclose security issues publicly. We will respond within 24 hours.
@@ -106,14 +106,14 @@ To help us assist you quickly, please have the following ready:
 
 ### ⏰ Support Hours
 
-**Email Support:**  
-Monday - Friday: 9:00 AM - 6:00 PM EST  
+**Email Support:**
+Monday - Friday: 9:00 AM - 6:00 PM EST
 Saturday - Sunday: Limited support (urgent issues only)
 
-**Community Discord:**  
+**Community Discord:**
 24/7 (community-driven, staff monitoring during business hours)
 
-**Emergency Support:**  
+**Emergency Support:**
 24/7 for Pro and Enterprise tier subscribers
 
 ### 🌍 International Support
@@ -124,10 +124,10 @@ Currently, we provide support in English. For non-English speakers:
 
 ### 📱 Contact Information
 
-**NIJA Trading Platform**  
-Email: support@nija-trading.com  
-Business Phone: 425-765-0283  
-Website: https://nija-trading.com *(placeholder for production)*  
+**NIJA Trading Platform**
+Email: support@nija-trading.com
+Business Phone: 425-765-0283
+Website: https://nija-trading.com *(placeholder for production)*
 Discord: https://discord.gg/nija-trading *(placeholder for production)*
 
 ---

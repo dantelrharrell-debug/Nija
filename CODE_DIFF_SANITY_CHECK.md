@@ -192,7 +192,7 @@ def place_market_order(self, symbol, side, quantity, ...):
         'user_id': self.user_id
     }
     self.orders_placed.append(order)  # Track order
-    
+
     # Simulate balance change
     if side == 'buy':
         self.balance -= quantity
@@ -200,7 +200,7 @@ def place_market_order(self, symbol, side, quantity, ...):
     else:
         self.balance += quantity
         self.positions = [p for p in self.positions if p['symbol'] != symbol]
-    
+
     return order
 ```
 
@@ -402,7 +402,7 @@ assert len(platform_broker.positions) == 8  # Platform at cap
 $ python bot/tests/test_platform_user_separation.py
 
 ✅ TEST 1 PASSED: Platform trades never execute on user brokers
-✅ TEST 2 PASSED: Platform entry affects only PLATFORM equity  
+✅ TEST 2 PASSED: Platform entry affects only PLATFORM equity
 ✅ TEST 3 PASSED: User positions excluded from platform caps
 
 ✅ ALL TESTS PASSED

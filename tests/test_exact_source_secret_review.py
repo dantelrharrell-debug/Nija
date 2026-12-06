@@ -13,7 +13,9 @@ from detect_secrets.pre_commit_hook import main as hook_main
 import pytest
 import yaml
 
-from scripts.check_reviewed_secret_context import MANIFEST, TIQ72_MANIFEST, check_context, check_all_context
+from scripts.check_reviewed_secret_context import (
+    MANIFEST, REFRESH_MANIFEST, TIQ72_MANIFEST, check_context, check_all_context,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -84,10 +86,12 @@ def test_documentation_removal_normalization_rejects_unreviewed_context(tmp_path
 
 
 def normalize_reviewed_recovery_pin_replacements(current):
-    """Check three public file digests before comparing the historical baseline."""
+    """Check four public file digests before comparing the historical baseline."""
     name = "ops/recovery/render_readonly_baseline.json"
     pins = json.loads((ROOT / name).read_text())["source_sha256"]
     replacements = (
+        ("bot/kraken_sqlite_readonly_preflight_v488.py", 9,
+         "74:a6:40:ec:17:e0:7e:5d:86:8b:8f:e2:63:00:53:03:35:68:d9:ee"),
         ("bot/kraken_live_history_recovery.py", 10,
          "bf:d7:45:d6:8e:48:69:7f:37:d8:7a:82:8f:f9:5f:9a:d0:0f:81:b6"),
         ("bot/broker_manager.py", 15,
@@ -109,6 +113,7 @@ def normalize_reviewed_recovery_pin_replacements(current):
 
 
 @pytest.mark.parametrize("source", [
+    "bot/kraken_sqlite_readonly_preflight_v488.py",
     "bot/kraken_live_history_recovery.py", "bot/broker_manager.py", "start.sh",
 ])
 def test_public_recovery_digest_review_rejects_substitution(tmp_path, monkeypatch, source):
@@ -188,6 +193,43 @@ def _reviewed_source_drift_summary(root: Path, review: dict) -> str:
     )
 
 
+def approved_refreshes() -> dict:
+    """Exact previous-to-current digests from the dated 2026-12-05 refresh."""
+    return json.loads((ROOT / REFRESH_MANIFEST).read_text())["refreshes"]
+
+
+def normalize_baseline_refresh_for_historical_comparison(current):
+    """Undo only the listed 2026-12-05 refresh identities in a comparison copy."""
+    assert check_all_context(ROOT)
+    assert current.pop("reviewed_refresh_manifest") == REFRESH_MANIFEST
+    review = json.loads((ROOT / REFRESH_MANIFEST).read_text())
+    assert len(review["entries"]) == 41
+    assert len(review["removed_identities"]) == 11
+    assert len(review["moved_identities"]) == 13
+    for item in review["entries"]:
+        rows = current["results"][item["path"]]
+        matches = [row for row in rows
+                   if (row["line_number"], row["type"], row["hashed_secret"])
+                   == (item["line"], item["type"], item["detector_sha1"].replace(":", ""))]
+        assert len(matches) == 1
+        assert matches[0]["is_secret"] is False and matches[0]["is_verified"] is False
+        rows.remove(matches[0])
+        if not rows:
+            del current["results"][item["path"]]
+    for item in review["moved_identities"]:
+        matches = [row for row in current["results"][item["path"]]
+                   if (row["line_number"], row["type"], row["hashed_secret"])
+                   == (item["new_line"], item["type"], item["detector_sha1"].replace(":", ""))]
+        assert len(matches) == 1
+        matches[0]["line_number"] = item["old_line"]
+    for item in review["removed_identities"]:
+        hashed = item["detector_sha1"].replace(":", "")
+        rows = current["results"].setdefault(item["path"], [])
+        assert not any(row["type"] == item["type"] and row["hashed_secret"] == hashed for row in rows)
+        rows.append({"type": item["type"], "filename": item["path"], "hashed_secret": hashed,
+                     "is_verified": False, "line_number": item["line"], "is_secret": False})
+
+
 def normalize_additional_tiq72_review_for_historical_comparison(current):
     """Remove only separately source-pinned 2026-11-18 identities in a copy.
 
@@ -225,15 +267,15 @@ def normalize_additional_tiq72_review_for_historical_comparison(current):
 
 
 def test_supplemental_tiq72_review_is_source_bound_and_exact():
-    assert check_context(ROOT), "historical_review_source_mismatch"
-    assert check_context(ROOT, TIQ72_MANIFEST), "supplemental_review_source_mismatch"
+    refreshes = approved_refreshes()
+    assert check_context(ROOT, MANIFEST, refreshes[MANIFEST]), "historical_review_source_mismatch"
+    assert check_context(ROOT, TIQ72_MANIFEST, refreshes[TIQ72_MANIFEST]), "supplemental_review_source_mismatch"
     assert check_all_context(ROOT), "reviewed_candidate_mapping_mismatch"
     baseline = json.loads((ROOT / ".secrets.baseline").read_text())
     review = json.loads((ROOT / TIQ72_MANIFEST).read_text())
     assert baseline["reviewed_additional_context_manifest"] == TIQ72_MANIFEST
     assert len(review["entries"]) == 6
     assert len(review["files"]) == 6
-    assert check_context(ROOT, TIQ72_MANIFEST)
     observed = {
         (e["path"], e["line"], e["type"], e["detector_sha1"])
         for e in review["entries"]
@@ -242,7 +284,10 @@ def test_supplemental_tiq72_review_is_source_bound_and_exact():
     assert {e["category"] for e in review["entries"]} == {
         "provider_public_price_id", "language_type_check", "source_sha256_digest"
     }
-    for path, line, kind, hashed in observed:
+    removed = {(x["path"], x["line"], x["type"], x["detector_sha1"]) for x in
+               json.loads((ROOT / REFRESH_MANIFEST).read_text())["removed_identities"]}
+    assert len(observed & removed) == 3
+    for path, line, kind, hashed in observed - removed:
         matches = [
             x for x in baseline["results"][path]
             if (x["line_number"], x["type"], x["hashed_secret"])
@@ -271,6 +316,7 @@ def test_review_adds_only_the_exact_142_reviewed_identities():
         json.loads((ROOT / ".secrets.baseline").read_text()), ROOT,
     )
     normalize_reviewed_recovery_pin_replacements(current)
+    normalize_baseline_refresh_for_historical_comparison(current)
     normalize_additional_tiq72_review_for_historical_comparison(current)
     # Normalize only the separately reviewed public source-digest replacement
     # before checking the original 142-candidate review. All other identities,
@@ -299,7 +345,7 @@ def test_review_adds_only_the_exact_142_reviewed_identities():
     }
     assert len(review["entries"]) == 142
     assert len(review["files"]) == 78
-    assert check_context(ROOT), (
+    assert check_context(ROOT, MANIFEST, approved_refreshes()[MANIFEST]), (
         "Reviewed context invalid (paths only): "
         + _reviewed_source_drift_summary(ROOT, review)
     )
@@ -483,3 +529,88 @@ def test_mandatory_workflow_and_precommit_validate_context():
     hook = next(h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "reviewed-secret-context")
     assert hook["always_run"] is True and hook["pass_filenames"] is False
     assert hook["entry"] == "python3 -S scripts/check_reviewed_secret_context.py"
+
+
+def _copy_reviewed_root(tmp_path):
+    """Copy only the reviewed sources, manifests and baseline into an isolated root."""
+    names = {".secrets.baseline", MANIFEST, TIQ72_MANIFEST, REFRESH_MANIFEST}
+    for manifest in (MANIFEST, TIQ72_MANIFEST, REFRESH_MANIFEST):
+        names |= set(json.loads((ROOT / manifest).read_text())["files"])
+    for name in names:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / name).read_bytes())
+    return tmp_path
+
+
+def _edit_json(path, change):
+    data = json.loads(path.read_text())
+    change(data)
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+@pytest.mark.parametrize("tamper", [
+    "refreshed_source_changed_again", "previous_digest_not_historical_pin",
+    "removed_identity_reintroduced", "moved_identity_left_at_old_line",
+    "new_identity_missing_from_baseline", "new_identity_marked_verified",
+    "new_identity_source_changed", "refresh_pointer_redirected",
+    "refresh_for_unreviewed_manifest",
+])
+def test_baseline_refresh_is_exact_and_fails_closed(tmp_path, tamper):
+    """The 2026-12-05 refresh accepts only its listed digests and identities."""
+    root = _copy_reviewed_root(tmp_path)
+    assert check_all_context(root)
+    review_path = root / REFRESH_MANIFEST
+    baseline_path = root / ".secrets.baseline"
+    review = json.loads(review_path.read_text())
+    if tamper == "refreshed_source_changed_again":
+        name = next(iter(review["refreshes"][MANIFEST]))
+        (root / name).write_bytes((root / name).read_bytes() + b"\n# unreviewed change\n")
+    elif tamper == "previous_digest_not_historical_pin":
+        name = next(iter(review["refreshes"][MANIFEST]))
+        _edit_json(review_path, lambda d: d["refreshes"][MANIFEST][name].update(
+            previous_sha256="00:" * 31 + "00"))
+    elif tamper == "removed_identity_reintroduced":
+        item = review["removed_identities"][0]
+        _edit_json(baseline_path, lambda d: d["results"].setdefault(item["path"], []).append({
+            "type": item["type"], "filename": item["path"],
+            "hashed_secret": item["detector_sha1"].replace(":", ""),
+            "is_verified": False, "line_number": item["line"], "is_secret": False}))
+    elif tamper == "moved_identity_left_at_old_line":
+        item = review["moved_identities"][0]
+        def back(d):
+            for row in d["results"][item["path"]]:
+                if (row["line_number"], row["hashed_secret"]) == (
+                        item["new_line"], item["detector_sha1"].replace(":", "")):
+                    row["line_number"] = item["old_line"]
+        _edit_json(baseline_path, back)
+    elif tamper in {"new_identity_missing_from_baseline", "new_identity_marked_verified"}:
+        item = review["entries"][0]
+        def edit(d):
+            rows = d["results"][item["path"]]
+            row = next(r for r in rows if r["line_number"] == item["line"]
+                       and r["hashed_secret"] == item["detector_sha1"].replace(":", ""))
+            if tamper == "new_identity_marked_verified":
+                row["is_verified"] = True
+            else:
+                rows.remove(row)
+        _edit_json(baseline_path, edit)
+    elif tamper == "new_identity_source_changed":
+        name = review["entries"][0]["path"]
+        (root / name).write_bytes((root / name).read_bytes() + b"\n")
+    elif tamper == "refresh_pointer_redirected":
+        _edit_json(baseline_path, lambda d: d.update(
+            reviewed_refresh_manifest="docs/security/other-refresh.json"))
+    else:
+        _edit_json(review_path, lambda d: d["refreshes"].update(
+            {"docs/security/unreviewed.json": {"x.py": {}}}))
+    assert not check_all_context(root)
+
+
+def test_historical_manifests_still_reject_refreshed_bytes_without_refresh(tmp_path):
+    """The historical pins are unchanged; only the dated refresh admits new bytes."""
+    root = _copy_reviewed_root(tmp_path)
+    assert not check_context(root)
+    assert not check_context(root, TIQ72_MANIFEST)
+    _edit_json(root / ".secrets.baseline", lambda d: d.pop("reviewed_refresh_manifest"))
+    assert not check_all_context(root)

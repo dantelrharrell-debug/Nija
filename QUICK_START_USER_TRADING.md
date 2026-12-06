@@ -13,7 +13,7 @@ Add to `.env` file or export as environment variables:
 KRAKEN_USER_DAIVON_API_KEY=your_api_key_here
 KRAKEN_USER_DAIVON_API_SECRET=your_api_secret_here
 
-# Tania Gilbert (User #2)  
+# Tania Gilbert (User #2)
 KRAKEN_USER_TANIA_API_KEY=your_api_key_here
 KRAKEN_USER_TANIA_API_SECRET=your_api_secret_here
 
@@ -54,7 +54,7 @@ NIJA will automatically:
 3. Enable permissions:
    - ✅ Query Funds
    - ✅ Query Open Orders & Trades
-   - ✅ Query Closed Orders & Trades  
+   - ✅ Query Closed Orders & Trades
    - ✅ Create & Modify Orders
    - ✅ Cancel/Close Orders
 4. Copy API Key and Private Key

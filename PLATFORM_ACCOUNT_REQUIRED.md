@@ -1,7 +1,7 @@
 # Platform Account Configuration - Required for Full Operation
 
-**Version:** 1.2  
-**Last Updated:** March 2026  
+**Version:** 1.2
+**Last Updated:** March 2026
 **Status:** REQUIRED — without Platform account, new entries are blocked (standalone mode)
 
 ---
@@ -200,7 +200,7 @@ For full trading capability, **Platform account is required**.
 
 **A:** NIJA continues to manage them automatically:
 - 🔄 Stop-loss orders are enforced
-- 🎯 Take-profit targets are tracked  
+- 🎯 Take-profit targets are tracked
 - 📈 Trailing stops are active
 - ⏱️  Exit cycles run every 2.5 minutes
 
@@ -260,7 +260,7 @@ System will continue attempting connection and display warnings until Platform a
    ```bash
    # Local development
    cat .env | grep KRAKEN_PLATFORM
-   
+
    # Production (Railway)
    # Check Variables tab in Railway dashboard
    ```

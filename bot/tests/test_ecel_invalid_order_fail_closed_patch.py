@@ -16,17 +16,19 @@ class PipelineResult:
     latency_ms: float
 
 
-class RejectingPipeline:
-    def _on_order_rejected(self, request, error):
-        raise SystemError("ECEL FAILURE — INVALID ORDER ESCAPED")
+def rejecting_pipeline_type():
+    class RejectingPipeline:
+        def _on_order_rejected(self, request, error):
+            raise SystemError("ECEL FAILURE — INVALID ORDER ESCAPED")
 
-    def execute(self, request):
-        raise SystemError("ECEL FAILURE — INVALID ORDER ESCAPED")
+        def execute(self, request):
+            raise SystemError("ECEL FAILURE — INVALID ORDER ESCAPED")
 
+    return RejectingPipeline
 
 def test_on_order_rejected_ecel_failure_is_fail_closed():
     module = ModuleType("bot.execution_pipeline")
-    module.ExecutionPipeline = RejectingPipeline
+    module.ExecutionPipeline = rejecting_pipeline_type()
     module.PipelineResult = PipelineResult
 
     assert patch._patch_execution_pipeline(module) is True
@@ -39,7 +41,7 @@ def test_on_order_rejected_ecel_failure_is_fail_closed():
 
 def test_execute_ecel_failure_returns_rejected_pipeline_result():
     module = ModuleType("bot.execution_pipeline")
-    module.ExecutionPipeline = RejectingPipeline
+    module.ExecutionPipeline = rejecting_pipeline_type()
     module.PipelineResult = PipelineResult
 
     assert patch._patch_execution_pipeline(module) is True

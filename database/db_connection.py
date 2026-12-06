@@ -14,6 +14,7 @@ import os
 from typing import Optional, Dict, Any
 from contextlib import contextmanager
 from sqlalchemy import create_engine, event, pool, text
+from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker, Session, scoped_session
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import QueuePool
@@ -47,13 +48,20 @@ def get_database_url() -> str:
         db_user = os.getenv('POSTGRES_USER', 'nija_user')
         db_password = os.getenv('POSTGRES_PASSWORD')
 
-        if not db_password:
+        if db_password in (None, ""):
             raise ValueError(
                 "POSTGRES_PASSWORD environment variable is required for database connection. "
                 "Please set POSTGRES_PASSWORD or provide a complete DATABASE_URL with credentials."
             )
 
-        db_url = f"postgresql://{db_user}:{db_password}@{db_host}:{db_port}/{db_name}"
+        try:
+            port = int(db_port)
+        except ValueError:
+            raise ValueError("POSTGRES_PORT must be an integer.") from None
+        db_url = URL.create(
+            "postgresql", username=db_user, password=db_password,
+            host=db_host, port=port, database=db_name,
+        ).render_as_string(hide_password=False)
     else:
         # Validate that DATABASE_URL contains a password
         # Format: postgresql://user:password@host:port/database
@@ -139,6 +147,7 @@ def init_database(
             pool_timeout=pool_timeout,
             pool_recycle=pool_recycle,
             echo=echo,
+            hide_parameters=True,
             connect_args=connect_args
         )
 
@@ -170,7 +179,7 @@ def init_database(
         logger.info(f"   Pool recycle: {pool_recycle}s")
 
     except Exception as e:
-        logger.error(f"Failed to initialize database: {e}")
+        logger.error("Failed to initialize database (%s)", type(e).__name__)
         raise
 
 
@@ -221,7 +230,7 @@ def get_db_session():
         session.commit()
     except Exception as e:
         session.rollback()
-        logger.error(f"Database session error: {e}")
+        logger.error("Database session error (%s)", type(e).__name__)
         raise
     finally:
         session.close()
@@ -277,10 +286,10 @@ def check_database_health() -> Dict[str, Any]:
         }
 
     except Exception as e:
-        logger.error(f"Database health check failed: {e}")
+        logger.error("Database health check failed (%s)", type(e).__name__)
         return {
             'healthy': False,
-            'error': str(e)
+            'error': 'Database health check failed'
         }
 
 
@@ -306,7 +315,7 @@ def test_connection() -> bool:
                 return False
 
     except Exception as e:
-        logger.error(f"Database connection test failed: {e}")
+        logger.error("Database connection test failed (%s)", type(e).__name__)
         return False
 
 

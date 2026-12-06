@@ -4,8 +4,8 @@
 
 The Entry Quality Scoring system provides a 0-100 score for each trade entry based on multiple technical factors. This score helps filter low-quality entries and maintain high win rates.
 
-**Version:** 1.0  
-**Date:** February 2026  
+**Version:** 1.0
+**Date:** February 2026
 **Status:** Production Ready
 
 ---
@@ -30,7 +30,7 @@ Entries scoring below 60 are rejected as low-quality trades.
 
 ### 1. Signal Strength (0-30 points)
 
-**Weight:** 30% of total score  
+**Weight:** 30% of total score
 **Purpose:** Evaluate momentum and reversal signals
 
 #### Sub-components:
@@ -92,7 +92,7 @@ else:  # SHORT
 
 ### 2. Trend Alignment (0-25 points)
 
-**Weight:** 25% of total score  
+**Weight:** 25% of total score
 **Purpose:** Ensure entry aligns with dominant trend
 
 #### Sub-components:
@@ -131,7 +131,7 @@ else:
 
 ### 3. Volatility Context (0-20 points)
 
-**Weight:** 20% of total score  
+**Weight:** 20% of total score
 **Purpose:** Ensure volatility is appropriate for the entry
 
 #### Sub-components:
@@ -174,7 +174,7 @@ else:                           # Poorly calibrated
 
 ### 4. Volume Confirmation (0-15 points)
 
-**Weight:** 15% of total score  
+**Weight:** 15% of total score
 **Purpose:** Validate entry with volume strength
 
 #### Formula:
@@ -200,7 +200,7 @@ else:                           # Low volume (risky)
 
 ### 5. Risk/Reward Setup (0-10 points)
 
-**Weight:** 10% of total score  
+**Weight:** 10% of total score
 **Purpose:** Ensure favorable risk/reward ratio
 
 #### Formula:
@@ -493,7 +493,7 @@ ATR = Moving Average of TR
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** February 2026  
-**Status:** Production Ready  
+**Document Version:** 1.0
+**Last Updated:** February 2026
+**Status:** Production Ready
 **Tested:** ✅ Yes (5-year backtest + live validation)

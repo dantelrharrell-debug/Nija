@@ -38,6 +38,7 @@ import threading
 import time
 import uuid
 from urllib.parse import urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, build_opener
 
 from bot.redis_env import get_redis_url
 
@@ -952,15 +953,20 @@ def _get_ntp_backward_drift_ms() -> int:
     return lag_ms if lag_ms >= 100 else 0
 
 
+class _KrakenTimeRedirectHandler(HTTPRedirectHandler):
+    """Keep public clock calibration on Kraken's configured HTTPS endpoint."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
+        return None
+
+
 def _fetch_kraken_server_time_ms() -> "int | None":
     """
     Query Kraken's public server-time endpoint and return the value in milliseconds.
 
-    Uses ``urllib.request`` (stdlib) so there is no dependency on ``requests``
-    or ``krakenex``.  The endpoint is unauthenticated and does not consume rate
-    limit budget.  ``urlopen`` validates the TLS certificate via the system CA
-    bundle by default (Python 3.4+), so MITM protection is in place without
-    any additional configuration.
+    Uses the standard library's normal proxy and TLS configuration. The
+    request is unauthenticated and redirects are rejected so time calibration
+    only uses the fixed Kraken endpoint.
 
     Returns ``None`` silently on any error: network failure, timeout (5 s),
     non-200 response, JSON parse error, or a non-empty Kraken error list.
@@ -971,10 +977,11 @@ def _fetch_kraken_server_time_ms() -> "int | None":
         {"error": [], "result": {"unixtime": 1712345678, "rfc1123": "..."}}
     """
     try:
-        import urllib.request as _ur
-        import json as _j
-        with _ur.urlopen("https://api.kraken.com/0/public/Time", timeout=5) as _resp:
-            _payload = _j.loads(_resp.read().decode("utf-8"))
+        opener = build_opener(_KrakenTimeRedirectHandler())
+        with opener.open("https://api.kraken.com/0/public/Time", timeout=5) as response:
+            if response.status != 200:
+                return None
+            _payload = json.loads(response.read())
         if _payload.get("error"):
             return None
         _unixtime = _payload.get("result", {}).get("unixtime")

@@ -28,7 +28,6 @@ from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
-import pickle
 from pathlib import Path
 
 logger = logging.getLogger("nija.ai_filter")
@@ -39,7 +38,6 @@ try:
     from sklearn.model_selection import train_test_split, cross_val_score
     from sklearn.preprocessing import StandardScaler
     from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
-    import joblib
     
     try:
         import xgboost as xgb
@@ -508,7 +506,13 @@ class AITradeQualityFilter:
             'timestamp': datetime.now()
         }
         
-        joblib.dump(model_data, self.model_path)
+        from bot.safe_model_io import ModelIntegrityError, save_model
+
+        try:
+            save_model(model_data, str(self.model_path))
+        except ModelIntegrityError as exc:
+            logger.error(f"Model not saved: {exc}")
+            return
         logger.info(f"Model saved to {self.model_path}")
     
     def load_model(self):
@@ -522,7 +526,13 @@ class AITradeQualityFilter:
             return
         
         try:
-            model_data = joblib.load(self.model_path)
+            from bot.safe_model_io import ModelIntegrityError, load_model
+
+            try:
+                model_data = load_model(str(self.model_path))
+            except ModelIntegrityError as exc:
+                logger.error(f"Model refused ({exc}); filter stays untrained until it is retrained or re-sealed")
+                return
             
             self.model = model_data['model']
             self.scaler = model_data['scaler']

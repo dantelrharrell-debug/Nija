@@ -8,7 +8,6 @@ replays, execution flags, or trading orders are performed.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sqlite3
 from pathlib import Path
@@ -16,6 +15,13 @@ from typing import Any
 
 REQUIRED_TABLES = ("trade_ledger", "open_positions", "completed_trades")
 OPTIONAL_TABLES = ("strategy_order_intents", "pending_kraken_closes")
+COUNT_SQL = {
+    "trade_ledger": "SELECT COUNT(*) FROM trade_ledger",
+    "open_positions": "SELECT COUNT(*) FROM open_positions",
+    "completed_trades": "SELECT COUNT(*) FROM completed_trades",
+    "strategy_order_intents": "SELECT COUNT(*) FROM strategy_order_intents",
+    "pending_kraken_closes": "SELECT COUNT(*) FROM pending_kraken_closes",
+}
 
 
 def _table_counts(conn: sqlite3.Connection) -> dict[str, int | None]:
@@ -30,7 +36,7 @@ def _table_counts(conn: sqlite3.Connection) -> dict[str, int | None]:
             output[table] = None
         else:
             output[table] = int(
-                conn.execute('SELECT COUNT(*) FROM "' + table + '"').fetchone()[0]
+                conn.execute(COUNT_SQL[table]).fetchone()[0]
             )
     return output
 
@@ -83,13 +89,8 @@ def compare_archive(archive: Path, live_counts: dict[str, int | None]) -> dict[s
     # Same-directory import also works when the operator invokes this script
     # directly as python scripts/nija_ledger_evidence_v438.py.
     from nija_trade_ledger_snapshot_v436 import verify_snapshot
-    import hashlib
 
     manifest = verify_snapshot(archive)
-    with archive.open("rb") as stream:
-        h = hashlib.sha256()
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(block)
     saved = manifest.get("sqlite_tables") or {}
     differences = {
         table: {
@@ -101,7 +102,7 @@ def compare_archive(archive: Path, live_counts: dict[str, int | None]) -> dict[s
     }
     return {
         "archive_path": str(archive),
-        "archive_sha256": h.hexdigest(),
+        "archive_sha256": manifest["verified_archive_sha256"],
         "archive_sqlite_and_member_hashes_verified": True,
         "archive_table_counts": {
             name: saved.get(name) for name in REQUIRED_TABLES + OPTIONAL_TABLES

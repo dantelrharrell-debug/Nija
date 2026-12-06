@@ -75,7 +75,7 @@ system = PaperTradingGraduationSystem(user_id="user123")
 PAPER TRADING (30 days)
     ↓
 24-Hour Cooling-Off ⏰
-    ↓  
+    ↓
 RESTRICTED LIVE ($500 max, 14 days)
     ↓
 FULL ACCESS (unrestricted)
@@ -231,17 +231,17 @@ For complete details, see:
 
 ## ❓ Questions?
 
-**Technical:** Review API in `bot/graduation_api.py`  
-**UX:** All copy in `UX_COPY_GRADUATION_SCREENS.md`  
-**Legal:** See `TERMS_OF_SERVICE.md` and `RISK_DISCLOSURE.md`  
+**Technical:** Review API in `bot/graduation_api.py`
+**UX:** All copy in `UX_COPY_GRADUATION_SCREENS.md`
+**Legal:** See `TERMS_OF_SERVICE.md` and `RISK_DISCLOSURE.md`
 **Demo:** Run `python demo_graduation_system.py`
 
 ---
 
 ## ✅ Status: Production Ready
 
-**Complete:** Backend, legal docs, UX copy, tests, demo  
-**Pending:** Legal review, frontend implementation  
+**Complete:** Backend, legal docs, UX copy, tests, demo
+**Pending:** Legal review, frontend implementation
 **Compliance:** 100% (18/18 checks passed)
 
 ---

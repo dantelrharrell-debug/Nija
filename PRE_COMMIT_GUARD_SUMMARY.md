@@ -81,7 +81,7 @@ All tests passing:
 🔍 TERMINOLOGY CHECK HOOK - TEST SUITE
 
 TEST 1: Prohibited Terms Detection        ✅ PASS
-TEST 2: Neutral Terminology Acceptance    ✅ PASS  
+TEST 2: Neutral Terminology Acceptance    ✅ PASS
 TEST 3: Allowed Exceptions                ✅ PASS
 TEST 4: Test File Exclusion               ✅ PASS
 

@@ -13,6 +13,15 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .nija_offline_archive_reconciliation_audit_v460 import (
+        _no_duplicate_json_keys, _pinned_read_file, _reject_nonfinite_json_constant,
+    )
+else:
+    from nija_offline_archive_reconciliation_audit_v460 import (
+        _no_duplicate_json_keys, _pinned_read_file, _reject_nonfinite_json_constant,
+    )
+
 # The preflight is stdlib-only. Loading its fixed path avoids bot package startup hooks.
 _compare_history = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bot" /
                                       "kraken_sqlite_readonly_preflight_v488.py"))["_compare_history"]
@@ -21,6 +30,7 @@ SCOPE = "platform:kraken"
 ASSETS = {"ZUSD": "USD", "USD": "USD", "XXBT": "BTC", "XBT": "BTC", "BTC": "BTC", "BABY": "BABY"}
 HASH = re.compile(r"[0-9a-f]{64}")
 LIMIT = 8 * 1024 * 1024
+LEDGER_LIMIT = 32 * 1024 * 1024
 
 
 def require(condition: bool, reason: str) -> None:
@@ -29,12 +39,19 @@ def require(condition: bool, reason: str) -> None:
         raise ValueError(reason)
 
 
-def historical_exceptions(ledger: Path, backup: Path, backup_sha256: str) -> int:
+def historical_exceptions(ledger: Path, ledger_sha256: str, backup: Path, backup_sha256: str) -> int:
     """Compare immutable close terms on two standalone offline database copies."""
     require(not ledger.is_symlink() and ledger.is_file() and not ledger.samefile(backup), "distinct_copies_required")
-    require(not any(Path(str(ledger) + s).exists() for s in ("-wal", "-journal")), "standalone_ledger_required")
-    db = sqlite3.connect(ledger.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+    sidecars = tuple(Path(str(ledger) + suffix) for suffix in ("-wal", "-journal"))
+    require(not any(p.exists() or p.is_symlink() for p in sidecars), "standalone_ledger_required")
+    require(HASH.fullmatch(ledger_sha256) is not None, "ledger_pin_invalid")
+    data = _pinned_read_file(ledger, LEDGER_LIMIT)
+    require(not any(p.exists() or p.is_symlink() for p in sidecars), "standalone_ledger_required")
+    require(hashlib.sha256(data).hexdigest() == ledger_sha256, "ledger_digest_mismatch")
+    # SQLite only sees the bytes we hashed, never a re-opened path.
+    db = sqlite3.connect(":memory:")
     try:
+        db.deserialize(data)
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
@@ -102,22 +119,23 @@ def observe(report: dict) -> tuple[float, float, dict]:
 
 
 def read_pinned(path: Path, digest: str) -> dict:
-    """Read JSON matching an externally supplied digest, rejecting duplicate keys."""
-    def unique(pairs: list) -> dict:
-        obj = dict(pairs)
-        require(len(obj) == len(pairs), "duplicate_json_key")
-        return obj
-
-    require(HASH.fullmatch(digest) is not None and path.is_file() and not path.is_symlink(), "source_pin_invalid")
-    with path.open("rb") as stream:
-        data = stream.read(LIMIT + 1)
-    require(len(data) <= LIMIT and hashlib.sha256(data).hexdigest() == digest, "source_digest_mismatch")
-    return json.loads(data, object_pairs_hook=unique)
+    """Read a pinned regular file containing one unambiguous JSON object."""
+    require(HASH.fullmatch(digest) is not None, "source_pin_invalid")
+    data = _pinned_read_file(path, LIMIT)
+    require(hashlib.sha256(data).hexdigest() == digest, "source_digest_mismatch")
+    result = json.loads(data, object_pairs_hook=_no_duplicate_json_keys,
+                        parse_constant=_reject_nonfinite_json_constant)
+    require(isinstance(result, dict), "invalid_source_document")
+    return result
 
 
-def rehearse(boundary: dict, before: dict, after: dict, ledger: Path, backup: Path, backup_sha256: str) -> dict:
+def rehearse(
+    boundary: dict, before: dict, after: dict, ledger: Path, ledger_sha256: str,
+    backup: Path, backup_sha256: str,
+) -> dict:
     """Compare supplied observations only; a matching rehearsal cannot approve a cutover."""
-    exceptions = historical_exceptions(ledger, backup, backup_sha256)
+    require(boundary["ledger_sha256"] == ledger_sha256, "boundary_ledger_pin_mismatch")
+    exceptions = historical_exceptions(ledger, ledger_sha256, backup, backup_sha256)
     require(boundary["account_scope"] == SCOPE and boundary["wallet"] == "default", "boundary_scope_mismatch")
     require(before["request_id"] != after["request_id"] and all(
         re.fullmatch(r"[a-f0-9]{32}", r["request_id"]) for r in (before, after)), "distinct_reads_required")
@@ -146,13 +164,14 @@ def main() -> int:
         parser.add_argument("--" + key, required=True, type=Path)
         parser.add_argument("--" + key + "-sha256", required=True)
     parser.add_argument("--ledger", required=True, type=Path)
+    parser.add_argument("--ledger-sha256", required=True)
     args = parser.parse_args()
     try:
         inputs = [read_pinned(getattr(args, k), getattr(args, k + "_sha256")) for k in ("boundary", "before", "after")]
         require(inputs[0]["inventory_sha256"] == [args.before_sha256, args.after_sha256]
                 and inputs[0]["historical_sha256"] == args.backup_sha256, "boundary_pin_mismatch")
-        result = rehearse(*inputs, args.ledger, args.backup, args.backup_sha256)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, sqlite3.Error, ArithmeticError):
+        result = rehearse(*inputs, args.ledger, args.ledger_sha256, args.backup, args.backup_sha256)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, sqlite3.Error, ArithmeticError):
         print('{"comparison":"denied","period_created":false,"authorizes_orders":false}')
         return 2
     del result["opening_inventory"]  # Exact quantities stay inside the private rehearsal.

@@ -580,8 +580,13 @@ def create_control_center_api(app: Optional[Flask] = None) -> Flask:
             }
         }
         
-        # Overall health
-        if not all(health['components'].values()):
+        # A database report is a dict even when the underlying check failed.
+        components = health['components']
+        database = components['database']
+        database_healthy = isinstance(database, dict) and database.get('healthy') is True
+        if not database_healthy or not all(
+            available for name, available in components.items() if name != 'database'
+        ):
             health['status'] = 'degraded'
         
         return jsonify(health)

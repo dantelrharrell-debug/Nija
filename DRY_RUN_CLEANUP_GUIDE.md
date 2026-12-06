@@ -113,7 +113,7 @@ import re
 
 with open('cleanup-dryrun.log', 'r') as f:
     log_content = f.read()
-    
+
 # Extract positions that would be closed
 would_close = re.findall(r'\[DRY RUN\]\[WOULD_CLOSE\].*?Symbol: (\S+)', log_content)
 print(f"Would close {len(would_close)} positions: {would_close}")
@@ -325,10 +325,10 @@ python run_forced_cleanup.py  # No --dry-run flag
 
 Dry-run mode is a **critical safety feature** that allows you to:
 
-✅ Test cleanup logic without risk  
-✅ Validate position selection  
-✅ Audit cap enforcement  
-✅ Debug issues safely  
-✅ Generate alerts for monitoring  
+✅ Test cleanup logic without risk
+✅ Validate position selection
+✅ Audit cap enforcement
+✅ Debug issues safely
+✅ Generate alerts for monitoring
 
 **Always use dry-run mode first** before enabling live cleanup in production!

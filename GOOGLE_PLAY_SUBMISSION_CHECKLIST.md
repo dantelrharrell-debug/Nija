@@ -1,7 +1,7 @@
 # 🚀 Google Play Store Submission Checklist
 ## NIJA Trading App - Android Submission
 
-> **CRITICAL SAFETY GUARANTEE**  
+> **CRITICAL SAFETY GUARANTEE**
 > **Tier-based capital protection is enforced in all environments and cannot be bypassed.**
 
 ### Pre-Submission Checklist - Complete Before Submission
@@ -415,8 +415,8 @@ Start learning crypto trading safely in education mode!
 - [ ] Description accurate
 - [ ] Ready for submission
 
-**Submission Date**: ________________  
-**Submitted By**: ________________  
+**Submission Date**: ________________
+**Submitted By**: ________________
 **Version**: ________________
 
 ---

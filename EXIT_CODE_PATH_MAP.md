@@ -19,7 +19,7 @@
 if self.safety.is_trading_allowed():
     if not trading_allowed and not user_mode:
         user_mode = True  # Force management-only mode
-        
+
 # Managing-only mode determined by:
 managing_only = user_mode OR entries_blocked OR (positions >= MAX_POSITIONS)
 ```
@@ -45,7 +45,7 @@ if managing_only and len(current_positions) > 0:
     logger.info("💰 PROFIT REALIZATION ACTIVE (Management Mode)")
     # Lists all active exit logic:
     # - Take-profit targets
-    # - Trailing stops  
+    # - Trailing stops
     # - Stop-loss protection
     # - Time-based exits
 ```
@@ -94,7 +94,7 @@ if position_tracker:
     pnl_percent = pnl_data['pnl_percent']  # FRACTIONAL format (0.02 = 2%)
     pnl_dollars = pnl_data['pnl_dollars']
     entry_price = pnl_data['entry_price']
-    
+
     # Validation
     assert abs(pnl_percent) < 1.0  # Must be fractional
 ```
@@ -143,7 +143,7 @@ if pnl_percent <= STOP_LOSS_EMERGENCY:  # -0.05
         logger.warning("💰 LOSS PROTECTION (MANAGEMENT MODE)")
     positions_to_exit.append({...})
 
-# Standard stop (-1.5%)  
+# Standard stop (-1.5%)
 elif pnl_percent <= STOP_LOSS_THRESHOLD:  # -0.015
     if managing_only:
         logger.warning("💰 LOSS PROTECTION (MANAGEMENT MODE)")
@@ -166,7 +166,7 @@ if len(current_positions) > MAX_POSITIONS_ALLOWED:
     # Force-sell weakest positions (sorted by size)
     remaining_positions = [p for p not in positions_to_exit]
     remaining_sorted = sorted(remaining_positions, key=position_value)
-    
+
     positions_needed = (current - MAX) - len(positions_to_exit)
     for pos in remaining_sorted[:positions_needed]:
         positions_to_exit.append({...})
@@ -176,13 +176,13 @@ if len(current_positions) > MAX_POSITIONS_ALLOWED:
 ```python
 if positions_to_exit:
     logger.info(f"🔴 CONCURRENT EXIT: Selling {len(positions_to_exit)} positions NOW")
-    
+
     for pos_data in positions_to_exit:
         symbol = pos_data['symbol']
         quantity = pos_data['quantity']
         reason = pos_data['reason']
         exit_broker = pos_data['broker']
-        
+
         # Execute sell order
         result = exit_broker.place_market_order(
             symbol=symbol,
@@ -190,13 +190,13 @@ if positions_to_exit:
             quantity=quantity,
             force_liquidate=True  # For Coinbase protective exits
         )
-        
+
         # Track results
         if success:
             successful_sells.append(symbol)
         else:
             failed_sells.append(symbol)
-    
+
     # Summary logging
     logger.info(f"✅ Successfully sold: {len(successful_sells)}")
     logger.info(f"❌ Failed to sell: {len(failed_sells)}")
@@ -251,7 +251,7 @@ Based on fee structures and risk management:
 # Kraken (0.36% fees = 0.0036 fractional)
 PROFIT_TARGETS_KRAKEN_SAFE = [
     (0.030, "Profit target +3.0% (Net +2.64% after fees) - SAFE TARGET"),
-    (0.020, "Profit target +2.0% (Net +1.64% after fees) - GOOD"),  
+    (0.020, "Profit target +2.0% (Net +1.64% after fees) - GOOD"),
     (0.015, "Profit target +1.5% (Net +1.14% after fees) - ACCEPTABLE"),
     (0.010, "Profit target +1.0% (Net +0.64% after fees) - MINIMUM"),
 ]
@@ -279,7 +279,7 @@ PROFIT_TARGETS_COINBASE_SAFE = [
 # Primary (Kraken)
 STOP_LOSS_PRIMARY_KRAKEN = -0.008  # -0.8%
 
-# Primary (Coinbase)  
+# Primary (Coinbase)
 STOP_LOSS_PRIMARY_COINBASE = -0.010  # -1.0%
 
 # Emergency

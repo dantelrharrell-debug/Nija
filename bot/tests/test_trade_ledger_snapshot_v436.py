@@ -323,3 +323,44 @@ def test_strict_backup_checks_journal_scope_and_references(tmp_path, monkeypatch
     archive = snapshot.create_snapshot(source, tmp_path / "legacy")
     with pytest.raises(ValueError, match=expected):
         journal_backup.restore(Path(archive["archive"]), expected_sha256=archive["sha256"])
+
+
+def test_strict_capture_rejects_non_private_output_before_capture(tmp_path, monkeypatch):
+    export = tmp_path / "exports"
+    export.mkdir(mode=0o755)
+    export.chmod(0o755)
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(tmp_path / "journal.db"))
+
+    with pytest.raises(ValueError, match="must be private"):
+        journal_backup.capture(tmp_path / "ledger.db", export)
+
+    assert not list(export.iterdir())
+
+
+def test_strict_capture_syncs_published_archive_directory(tmp_path, monkeypatch):
+    import os
+    import stat
+    from bot.kraken_submission_journal import initialize_journal
+
+    source = tmp_path / "ledger.db"
+    journal = tmp_path / "journal.db"
+    export = tmp_path / "exports"
+    _ledger(source)
+    initialize_journal(journal, "platform:kraken")
+    monkeypatch.setenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", str(journal))
+    monkeypatch.chdir(tmp_path)
+    actual_fsync = os.fsync
+    archive_names_when_synced = []
+
+    def observe_fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            archive_names_when_synced.extend(p.name for p in export.glob("*.tar.gz"))
+        return actual_fsync(fd)
+
+    monkeypatch.setattr(journal_backup.os, "fsync", observe_fsync)
+    report = journal_backup.capture(source, export)
+
+    assert archive_names_when_synced == [Path(report["archive"]).name]
+    assert journal_backup.restore(Path(report["archive"]), expected_sha256=report["sha256"])[
+        "isolated_restore_test_verified"
+    ]

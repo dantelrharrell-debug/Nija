@@ -1729,8 +1729,8 @@ index f31ab3d83a744e4311d76be8aa1d2bf3cc79cedd..c25af0c469a7dd8576c611ed9b25509c
  # ALPACA_USER_{FIRSTNAME}_PAPER=true
  #
 -# For testing, use these paper trading credentials:
--# ALPACA_API_KEY=PKS2NORMEX6BMN6P3T63C7ICZ2
--# ALPACA_API_SECRET=GPmZyiXDoP3A8VcsjcdiCcmdBdzFQnBsmyGSTFQpWyPJ
+-# ALPACA_API_KEY=<redacted-revoked-paper-api-key>
+-# ALPACA_API_SECRET=<redacted-revoked-paper-api-secret>
 +# For testing, generate paper credentials in Alpaca and keep them out of source:
 +# ALPACA_API_KEY=<paper-api-key>
 +# ALPACA_API_SECRET=<paper-api-secret>

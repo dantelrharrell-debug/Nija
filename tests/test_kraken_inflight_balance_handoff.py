@@ -49,7 +49,9 @@ class KrakenInflightBalanceHandoffTests(unittest.TestCase):
             publish.assert_not_called()
 
             self.assertEqual(v286._authoritative_positions(broker), rows)
-            fetch.assert_called_once_with(broker)
+            fetch.assert_called_once()
+            self.assertEqual(fetch.call_args.args, (broker,))
+            self.assertTrue(callable(fetch.call_args.kwargs["record_failure"]))
             publish.assert_called_once_with(broker, rows)
             broker._kraken_private_call.assert_not_called()
 
@@ -142,7 +144,7 @@ class KrakenInflightBalanceHandoffTests(unittest.TestCase):
         fetch_finished = threading.Event()
         rows = [{"symbol": "BTC-USD", "quantity": 0.001}]
 
-        def fail_fetch(_broker):
+        def fail_fetch(_broker, *, record_failure):
             fetch_finished.set()
             raise RuntimeError("concurrent exchange error")
 

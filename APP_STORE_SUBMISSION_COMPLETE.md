@@ -233,12 +233,12 @@ If you have questions, please contact: support@nija.app
 
 Select the appropriate ratings for each category:
 
-**Unrestricted Web Access:** No  
-**Gambling and Contests:** No  
-**Made for Kids:** No  
-**Frequent/Intense Mature/Suggestive Themes:** No  
-**Frequent/Intense Realistic Violence:** No  
-**Frequent/Intense Simulated Gambling:** No  
+**Unrestricted Web Access:** No
+**Gambling and Contests:** No
+**Made for Kids:** No
+**Frequent/Intense Mature/Suggestive Themes:** No
+**Frequent/Intense Realistic Violence:** No
+**Frequent/Intense Simulated Gambling:** No
 
 **Financial Transactions:** Yes (cryptocurrency trading)
 
@@ -351,8 +351,8 @@ AI-powered crypto trading bot. Automate your trades across multiple exchanges.
 
 ### Categorization
 
-**Application Type:** Application  
-**Category:** Finance  
+**Application Type:** Application
+**Category:** Finance
 **Tags:** trading, cryptocurrency, automation, AI, investment
 
 ### Content Rating

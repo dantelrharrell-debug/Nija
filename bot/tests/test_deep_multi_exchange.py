@@ -449,17 +449,16 @@ def test_config_files_contain_both_kraken_users():
     with open(config_path) as fh:
         users = json.load(fh)
 
-    assert isinstance(users, list) and len(users) >= 2, (
-        "retail_kraken.json must contain at least 2 user entries (user1 and user2)"
+    assert isinstance(users, list) and len(users) >= 1, (
+        "retail_kraken.json must contain at least the user1 entry"
     )
 
     user_ids = {u.get("user_id") for u in users}
     assert "daivon_frazier" in user_ids, (
         "daivon_frazier (user1) must be present in retail_kraken.json"
     )
-    assert "tania_gilbert" in user_ids, (
-        "tania_gilbert (user2) must be present in retail_kraken.json"
-    )
+    # tania_gilbert was intentionally removed from the runtime (cde080cc4).
+    assert "tania_gilbert" not in user_ids
 
     for user in users:
         uid = user.get("user_id")

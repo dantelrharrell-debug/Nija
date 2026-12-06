@@ -1,7 +1,15 @@
-"""Regression tests: nonce error diagnostics must not read the platform manager."""
+"""Regression tests for Kraken nonce diagnostics and public clock fallback."""
+from email.message import Message
+from io import BytesIO
 from types import SimpleNamespace
+from urllib.request import HTTPSHandler
+from urllib.response import addinfourl
 
+import pytest
+
+from bot.global_kraken_nonce import _fetch_kraken_server_time_ms
 from bot.kraken_nonce_diagnostics import nonce_error_diagnostic
+from bot.nonce_fsm import _fetch_kraken_server_time_ms as _fetch_fsm_server_time_ms
 
 
 class Manager:
@@ -51,3 +59,31 @@ def test_diagnostic_never_issues_or_resets_nonce():
 
     broker = SimpleNamespace(nonce_manager=ReadOnlyManager(), api_key_id="user-key")
     assert "nonce_scope=unverified" in nonce_error_diagnostic(broker)
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "expected"),
+    [
+        (200, b'{"error":[],"result":{"unixtime":1796000000}}', 1796000000000),
+        (200, b'{"error":["fixture"],"result":{"unixtime":1796000000}}', None),
+        (200, b'invalid json', None),
+        (302, b'', None),
+    ],
+)
+@pytest.mark.parametrize("fetch", [_fetch_kraken_server_time_ms, _fetch_fsm_server_time_ms])
+def test_public_clock_only_uses_the_fixed_kraken_endpoint(monkeypatch, status, payload, expected, fetch):
+    visited = []
+
+    def fake_https_open(self, request):
+        visited.append((request.full_url, request.timeout))
+        headers = Message()
+        if status == 302:
+            headers["Location"] = "https://example.invalid/time"
+        response = addinfourl(BytesIO(payload), headers, request.full_url, status)
+        response.msg = ""
+        return response
+
+    monkeypatch.setattr(HTTPSHandler, "https_open", fake_https_open)
+
+    assert fetch() == expected
+    assert visited == [("https://api.kraken.com/0/public/Time", 5)]

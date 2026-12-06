@@ -132,15 +132,20 @@ jobs:
         severity-cutoff: high
         cache-db: false
 
-    # Operational failures and HIGH/CRITICAL findings are both hard errors.
-    - name: Validate Grype scan output
-      if: always() && steps.grype-scan.outputs.sarif != ''
+    # This verifies the evidence independently of the scanner's own exit gate.
+    - name: Validate and bind both scanner reports
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
       env:
         GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
+        SCAN_DOCKERFILE: ${{ matrix.dockerfile }}
+        EXPECTED_SCAN_IMAGE: ${{ steps.scan-target.outputs.id }}
       run: |
         set -euo pipefail
-        test -n "$GRYPE_SARIF" && test -s "$GRYPE_SARIF"
-        python -m json.tool "$GRYPE_SARIF" > /dev/null
+        python3 -I -S scripts/verify_container_scan_reports.py \
+          container-scan-target.txt "trivy-results-${SCAN_DOCKERFILE}.sarif" "$GRYPE_SARIF" \
+          "$GITHUB_SHA" "$SCAN_DOCKERFILE" "$EXPECTED_SCAN_IMAGE" \
+          > "$RUNNER_TEMP/nija-container-scan-evidence.json"
+        mv "$RUNNER_TEMP/nija-container-scan-evidence.json" container-scan-evidence.json
 
     - name: Upload Grype scan results
       uses: github/codeql-action/upload-sarif@v3
@@ -228,21 +233,81 @@ jobs:
         name: container-scan-${{ matrix.dockerfile }}
         path: |
           container-scan-target.txt
+          container-scan-evidence.json
           trading-pip-install-artifacts.json
           trivy-results-${{ matrix.dockerfile }}.sarif
           ${{ steps.grype-scan.outputs.sarif }}
+
+    - name: Set up Python for the installed-wheel scan
+      id: exact-wheel-python
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' && matrix.dockerfile == 'Dockerfile' }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        update-environment: false
+
+    - name: Scan installed Linux wheels with pinned GuardDog
+      id: exact-linux-guarddog
+      if: ${{ !cancelled() && steps.scan-target.outcome == 'success' && matrix.dockerfile == 'Dockerfile' }}
+      env:
+        NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
+        SCAN_PYTHON: ${{ steps.exact-wheel-python.outputs.python-path }}
+      run: |
+        set -euo pipefail
+        umask 077
+        test -x "$SCAN_PYTHON"
+        "$SCAN_PYTHON" -B -m unittest discover -s tests -p 'test_stage_exact_guarddog_wheels.py'
+        workdir=$(mktemp -d)
+        trap 'rm -rf "$workdir"' EXIT
+        evidence=exact-linux-guarddog-evidence
+        mkdir "$evidence"
+        cp trading-pip-install-artifacts.json "$evidence/"
+        commit=$(git rev-parse HEAD)
+        image_digest=$(sed -n 's/^build_manifest_digest=//p' container-scan-target.txt)
+        "$SCAN_PYTHON" -I -S scripts/stage_exact_guarddog_wheels.py \
+          trading-pip-install-artifacts.json "$commit" "$image_digest" "$workdir/wheels"
+        "$SCAN_PYTHON" -m venv "$workdir/tool"
+        # pygit2 must use a compatible wheel so CI does not compile against a runner-dependent libgit2.
+        "$workdir/tool/bin/python" -I -m pip install --only-binary=pygit2 'guarddog==3.2.0'
+        exit_status=0
+        shopt -s nullglob
+        wheels=("$workdir"/wheels/*.whl)
+        test "${#wheels[@]}" -eq 3
+        for wheel in "${wheels[@]}"; do
+          stem="$(basename "$wheel" .whl)"
+          status=0
+          # Supplemental archive-source evidence; keep manifest verification unchanged.
+          timeout --kill-after=15s 180s "$workdir/tool/bin/guarddog" pypi scan "$wheel" \
+            --output-format json --exit-non-zero-on-finding \
+            > "$evidence/$stem.json" 2> "$evidence/$stem.stderr" || status=$?
+          printf '%s %s\n' "$stem" "$status" >> "$evidence/scanner-exits.txt"
+          if ! "$SCAN_PYTHON" -I -S scripts/check_guarddog_report.py \
+            --wheel "$evidence/$stem.json" "$status" "$wheel"; then
+            exit_status=1
+          fi
+        done
+        exit "$exit_status"
+
+    - name: Retain exact Linux wheel scan evidence
+      if: ${{ always() && steps.exact-linux-guarddog.outcome != 'skipped' && matrix.dockerfile == 'Dockerfile' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: exact-linux-guarddog-evidence
+        path: exact-linux-guarddog-evidence/
 
   python-package-scan:
     env:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
     name: Python Package Security Scan
     runs-on: ubuntu-latest
+    # 3 GuardDog attempts x 45m + 3m backoff, plus setup and pip-audit.
+    timeout-minutes: 165
     strategy:
       fail-fast: false
-      # Keep PyPI traffic from the three manifests from overlapping.
+      # Keep PyPI traffic from runtime and notebook manifests from overlapping.
       max-parallel: 1
       matrix:
-        requirements: [requirements.txt, requirements-billing.txt, requirements-member-broker.txt]
+        requirements: [requirements.txt, requirements-billing.txt, requirements-member-broker.txt, requirements-notebooks.txt]
 
     steps:
     - name: Checkout repository
@@ -261,13 +326,14 @@ jobs:
         python -m venv "$RUNNER_TEMP/nija-production-deps"
         "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip install --upgrade pip
         "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip install -r "${{ matrix.requirements }}"
+        "$RUNNER_TEMP/nija-production-deps/bin/python" -m pip check
 
     - name: Run pip-audit for vulnerability scanning
       run: |
         set -euo pipefail
         python -m venv "$RUNNER_TEMP/nija-pip-audit"
         "$RUNNER_TEMP/nija-pip-audit/bin/python" -m pip install pip-audit==2.10.1
-        # Audit the exact production manifest, not the mutable runner environment.
+        # Audit the exact selected manifest, not the mutable runner environment.
         # The latter includes scanner tooling and may miss declared pins.
         "$RUNNER_TEMP/nija-pip-audit/bin/pip-audit" -r "${{ matrix.requirements }}" --desc --output pip-audit-report.json --format json
 
@@ -286,19 +352,44 @@ jobs:
         set -euo pipefail
         python -m venv "$RUNNER_TEMP/nija-guarddog"
         "$RUNNER_TEMP/nija-guarddog/bin/python" -m pip install 'guarddog==3.2.0'
-        if "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
-          guarddog_status=0
-        else
-          guarddog_status=$?
-        fi
-        python -S scripts/check_guarddog_report.py guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"
+        # Preserve report upload and fail closed if the serial scanner stalls.
+        # Retry only status 75: a complete, finding-free report whose only
+        # analyzer errors are registry throttling (HTTP 429) or network
+        # timeouts. Findings, invalid or incomplete reports and other errors
+        # end the loop immediately; the final attempt's status is enforced.
+        mkdir -p guarddog-attempts
+        attempt=1
+        while :; do
+          if timeout --kill-after=30s 45m "$RUNNER_TEMP/nija-guarddog/bin/guarddog" pypi verify "${{ matrix.requirements }}" --output-format json --exit-non-zero-on-finding > guarddog-report.json; then
+            guarddog_status=0
+          else
+            guarddog_status=$?
+          fi
+          cp guarddog-report.json "guarddog-attempts/attempt-${attempt}.json"
+          if python -S scripts/check_guarddog_report.py guarddog-report.json "$guarddog_status" "${{ matrix.requirements }}"; then
+            check_status=0
+          else
+            check_status=$?
+          fi
+          if [ "$check_status" -ne 75 ]; then
+            exit "$check_status"
+          fi
+          if [ "$attempt" -ge 3 ]; then
+            exit "$check_status"
+          fi
+          echo "::warning::GuardDog registry throttling or timeout; retrying attempt $((attempt + 1))/3" >&2
+          sleep "$((attempt * 60))"
+          attempt=$((attempt + 1))
+        done
 
     - name: Upload GuardDog report
       uses: actions/upload-artifact@v4
       if: always()
       with:
         name: guarddog-report-${{ matrix.requirements }}
-        path: guarddog-report.json
+        path: |
+          guarddog-report.json
+          guarddog-attempts/
 
   build-artifact-scan:
     name: Build Artifact Integrity Check

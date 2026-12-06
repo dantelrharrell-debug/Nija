@@ -1,8 +1,8 @@
 # NIJA In-App Onboarding Copy - Ready for Implementation
 
-**Purpose**: Production-ready text for mobile app onboarding screens  
-**Compliance**: Apple App Store Review Guidelines §2.5.6, §5.1.1  
-**Last Updated**: February 3, 2026  
+**Purpose**: Production-ready text for mobile app onboarding screens
+**Compliance**: Apple App Store Review Guidelines §2.5.6, §5.1.1
+**Last Updated**: February 3, 2026
 **Version**: 1.0
 
 ---
@@ -11,10 +11,10 @@
 
 This document provides **copy-paste ready** text for all onboarding screens in the NIJA mobile app. All copy is:
 
-✅ Apple-compliant (based on APPLE_UI_WORDING_GUIDE.md)  
-✅ Risk-transparent (meets financial app requirements)  
-✅ User-empowering (emphasizes control and agency)  
-✅ Legally defensible (reviewed by compliance)  
+✅ Apple-compliant (based on APPLE_UI_WORDING_GUIDE.md)
+✅ Risk-transparent (meets financial app requirements)
+✅ User-empowering (emphasizes control and agency)
+✅ Legally defensible (reviewed by compliance)
 
 **For Developers**: Use exact wording. Do not modify without legal review.
 
@@ -48,9 +48,9 @@ Screen 8: Live Trading Active
 
 ## Screen 1: Welcome / Cold Start
 
-**Screen Type**: Full-screen onboarding  
-**Trigger**: First app launch  
-**Primary CTA**: "Get Started"  
+**Screen Type**: Full-screen onboarding
+**Trigger**: First app launch
+**Primary CTA**: "Get Started"
 **Secondary CTA**: "Learn More"
 
 ### Title
@@ -84,7 +84,7 @@ NIJA does not:
 
 ### Disclaimer (Footer - Always Visible)
 ```
-⚠️ Trading involves risk of loss. Past performance does not 
+⚠️ Trading involves risk of loss. Past performance does not
    guarantee future results.
 ```
 
@@ -94,15 +94,15 @@ NIJA does not:
 [Secondary Link: Learn More About How NIJA Works]
 ```
 
-**Apple Guideline Reference**: §2.5.6(a), §3.1.1  
+**Apple Guideline Reference**: §2.5.6(a), §3.1.1
 **Source**: APPLE_UI_WORDING_GUIDE.md lines 106-135
 
 ---
 
 ## Screen 2: Age & Jurisdiction Verification
 
-**Screen Type**: Modal dialog (blocking)  
-**Trigger**: After clicking "Get Started"  
+**Screen Type**: Modal dialog (blocking)
+**Trigger**: After clicking "Get Started"
 **Cannot Proceed Without**: Both checkboxes checked
 
 ### Title
@@ -119,8 +119,8 @@ Before you can use NIJA, you must confirm the following:
 ```
 □ I am at least 18 years old (or 21+ where required by law)
 
-□ I confirm that cryptocurrency trading is legal in my 
-  jurisdiction and I am responsible for compliance with 
+□ I confirm that cryptocurrency trading is legal in my
+  jurisdiction and I am responsible for compliance with
   all applicable laws and regulations
 ```
 
@@ -134,7 +134,7 @@ Why we ask:
 
 ### Disclaimer
 ```
-⚠️ NIJA does not provide legal advice. Consult a legal professional 
+⚠️ NIJA does not provide legal advice. Consult a legal professional
    if you are unsure about your jurisdiction's regulations.
 ```
 
@@ -143,15 +143,15 @@ Why we ask:
 [Cancel]  [I Confirm and Wish to Continue] (disabled until both checked)
 ```
 
-**Apple Guideline Reference**: §1.4.1, §2.5.6(a)  
+**Apple Guideline Reference**: §1.4.1, §2.5.6(a)
 **Source**: APPLE_APP_REVIEW_FINANCIAL_FUNCTIONALITY.md lines 172-179
 
 ---
 
 ## Screen 3: Education Mode Introduction
 
-**Screen Type**: Full-screen onboarding  
-**Trigger**: After age/jurisdiction verification  
+**Screen Type**: Full-screen onboarding
+**Trigger**: After age/jurisdiction verification
 **Primary CTA**: "Start in Education Mode"
 
 ### Title (with Icon)
@@ -213,15 +213,15 @@ Connect your broker and trade live after you've built confidence.
 [Primary Button: Start in Education Mode]
 ```
 
-**Apple Guideline Reference**: §2.5.6(d), §4.0  
+**Apple Guideline Reference**: §2.5.6(d), §4.0
 **Source**: EDUCATION_MODE_ONBOARDING.md lines 5-55
 
 ---
 
 ## Screen 4: Education Mode Active / Progress
 
-**Screen Type**: Modal overlay  
-**Trigger**: Immediately after clicking "Start in Education Mode"  
+**Screen Type**: Modal overlay
+**Trigger**: Immediately after clicking "Start in Education Mode"
 **Primary CTA**: "Continue to Dashboard"
 
 ### Title (with Icon)
@@ -236,7 +236,7 @@ You're Learning with Simulated Money
 
 ### Important Notice (Highlighted Box)
 ```
-ℹ️ This is not real money. All trades are simulated for 
+ℹ️ This is not real money. All trades are simulated for
    learning purposes.
 ```
 
@@ -271,14 +271,14 @@ Next Steps:
 [Primary Button: Continue to Dashboard]
 ```
 
-**Apple Guideline Reference**: §2.5.6(d)  
+**Apple Guideline Reference**: §2.5.6(d)
 **Source**: EDUCATION_MODE_ONBOARDING.md lines 57-96
 
 ---
 
 ## Screen 5: Dashboard (Education Mode)
 
-**Screen Type**: Main app screen  
+**Screen Type**: Main app screen
 **Persistent Element**: Education Mode Banner
 
 ### Top Banner (Always Visible - Cannot Be Dismissed)
@@ -315,8 +315,8 @@ Trading Control
 
 🔴 Trading: OFF
 
-When enabled, NIJA will execute trades based on your 
-configured strategy parameters. You maintain full control 
+When enabled, NIJA will execute trades based on your
+configured strategy parameters. You maintain full control
 and can modify or disable at any time.
 
 [Toggle: Enable User-Directed Trading]
@@ -329,16 +329,16 @@ and can modify or disable at any time.
 ⚠️ Education Mode Active. Simulated trading only.
 ```
 
-**Apple Guideline Reference**: §2.5.6(a), §4.0  
+**Apple Guideline Reference**: §2.5.6(a), §4.0
 **Source**: EDUCATION_MODE_ONBOARDING.md lines 98-137
 
 ---
 
 ## Screen 6: Upgrade to Live Trading Consent
 
-**Screen Type**: Modal dialog (blocking)  
-**Trigger**: User clicks "Upgrade to Live Trading" AND meets graduation criteria  
-**Requirements**: 10+ trades, 50%+ positive outcome rate, positive P&L  
+**Screen Type**: Modal dialog (blocking)
+**Trigger**: User clicks "Upgrade to Live Trading" AND meets graduation criteria
+**Requirements**: 10+ trades, 50%+ positive outcome rate, positive P&L
 **Cannot Proceed Without**: All checkboxes checked
 
 ### Title (with Celebration Icon)
@@ -373,7 +373,7 @@ Connect your broker account and start trading with real money.
 ║        ⚠️ RISK ACKNOWLEDGMENT REQUIRED                     ║
 ╚═══════════════════════════════════════════════════════════╝
 
-Before enabling Independent Trading Mode, you must 
+Before enabling Independent Trading Mode, you must
 acknowledge and accept the following:
 ```
 
@@ -381,15 +381,15 @@ acknowledge and accept the following:
 ```
 □ Cryptocurrency trading involves substantial risk of loss.
 
-□ NIJA is a software trading tool and does not provide 
+□ NIJA is a software trading tool and does not provide
   investment advice.
 
-□ I am solely responsible for my trading decisions and 
+□ I am solely responsible for my trading decisions and
   risk settings.
 
 □ No profit or performance guarantees are provided.
 
-□ Accounts execute independently without copy trading or 
+□ Accounts execute independently without copy trading or
   signal sharing.
 
 □ I understand that I am responsible for:
@@ -398,13 +398,13 @@ acknowledge and accept the following:
   • Understanding exchange fees and costs
   • Compliance with applicable laws and regulations
 
-□ I have read and agree to the Terms of Service and 
+□ I have read and agree to the Terms of Service and
   Privacy Policy.
 ```
 
 ### CTA Buttons
 ```
-[Secondary: Stay in Education Mode]  
+[Secondary: Stay in Education Mode]
 [Primary: I Acknowledge the Risks and Wish to Proceed] (disabled until all checked)
 ```
 
@@ -415,15 +415,15 @@ acknowledge and accept the following:
 [View Risk Disclosure]
 ```
 
-**Apple Guideline Reference**: §2.5.6(a)(b)(c), §5.1.1  
+**Apple Guideline Reference**: §2.5.6(a)(b)(c), §5.1.1
 **Source**: APPLE_UI_WORDING_GUIDE.md lines 68-102, EDUCATION_MODE_ONBOARDING.md lines 139-190
 
 ---
 
 ## Screen 7: Broker Connection
 
-**Screen Type**: Full-screen form  
-**Trigger**: After consent acknowledgment  
+**Screen Type**: Full-screen form
+**Trigger**: After consent acknowledgment
 **Primary CTA**: "Connect Broker"
 
 ### Title
@@ -502,14 +502,14 @@ Connection Status: Not Connected
    Never share your API secret with anyone.
 ```
 
-**Apple Guideline Reference**: §5.1.1, §5.1.2  
+**Apple Guideline Reference**: §5.1.1, §5.1.2
 **Source**: APPLE_APP_REVIEW_FINANCIAL_FUNCTIONALITY.md lines 186-194
 
 ---
 
 ## Screen 8: Live Trading Active
 
-**Screen Type**: Main app screen  
+**Screen Type**: Main app screen
 **Persistent Element**: Live Mode Banner
 
 ### Top Banner (Always Visible - Different Color from Education)
@@ -550,7 +550,7 @@ Trading Control
 
 🟢 Trading: ON
 
-Independent Trading Mode is active. Trades are executing 
+Independent Trading Mode is active. Trades are executing
 on your connected broker account.
 
 [Toggle: ON]
@@ -568,11 +568,11 @@ on your connected broker account.
 
 ### Footer Disclaimer (Persistent)
 ```
-⚠️ Live Trading Active. Real money at risk. You are solely 
+⚠️ Live Trading Active. Real money at risk. You are solely
    responsible for all trading activity.
 ```
 
-**Apple Guideline Reference**: §2.5.6(a)(c), §4.0  
+**Apple Guideline Reference**: §2.5.6(a)(c), §4.0
 **Source**: APPLE_UI_WORDING_GUIDE.md lines 140-158
 
 ---
@@ -602,7 +602,7 @@ on your connected broker account.
 
 ### Emergency Stop Modal
 
-**Trigger**: User clicks emergency stop button  
+**Trigger**: User clicks emergency stop button
 **Modal Type**: Blocking dialog
 
 ### Title
@@ -623,8 +623,8 @@ Current Status:
   • No new trades will be executed
   • Existing positions remain open (not automatically closed)
   • All background processing stopped
-  
-⚠️ You are responsible for managing any open positions 
+
+⚠️ You are responsible for managing any open positions
    through your exchange.
 
 Next Steps:
@@ -639,7 +639,7 @@ Next Steps:
 [View Open Positions on Exchange]  [Dismiss]
 ```
 
-**Apple Guideline Reference**: §2.5.6(c)  
+**Apple Guideline Reference**: §2.5.6(c)
 **Source**: APPLE_UI_WORDING_GUIDE.md lines 249-278
 
 ---
@@ -657,8 +657,8 @@ Possible causes:
   • Exchange API temporarily unavailable
   • Network connectivity issue
 
-Recommendation: Review your API settings and try 
-reconnecting. Trading will remain paused until 
+Recommendation: Review your API settings and try
+reconnecting. Trading will remain paused until
 connection is restored.
 
 [Review Settings]  [Retry Connection]  [Contact Support]
@@ -672,7 +672,7 @@ connection is restored.
 ```
 ⚠️ Failed to Close Position
 
-We encountered an error while attempting to close 
+We encountered an error while attempting to close
 your position.
 
 Position: BTC-USD Long
@@ -726,7 +726,7 @@ Your configured strategy has generated a signal:
   • Pair: BTC-USD
   • Signal: Entry (Long)
   • Confidence: Based on your RSI parameters
-  
+
 Action: [Depends on your settings]
   • If Independent Trading is enabled: Trade will execute
   • If Simulation Mode: Simulated trade recorded
@@ -748,7 +748,7 @@ Entry: $42,150.00
 Exit: $42,990.00
 P&L: +$84.00 (2.0%)
 
-This notification is informational only. Review your 
+This notification is informational only. Review your
 full trade history in the app.
 ```
 
@@ -765,7 +765,7 @@ Today's Trades: 3
 Win Rate: 66.7%
 Total P&L: +$45.00
 
-⚠️ Reminder: You are solely responsible for all trading 
+⚠️ Reminder: You are solely responsible for all trading
 activity. Past performance does not guarantee future results.
 
 [View Full Report]
@@ -782,7 +782,7 @@ activity. Past performance does not guarantee future results.
 TRADING CONTROL
 
 Trading Mode: [OFF / Simulation / Independent Trading]
-  
+
   ○ OFF - Monitoring only, no trades executed
   ○ Simulation - Paper trading with virtual money
   ○ Independent Trading - Real trades on connected broker
@@ -808,7 +808,7 @@ Daily Loss Limit: [Configure]
 Maximum Open Positions: [Configure]
   Limit simultaneous positions
 
-⚠️ You are responsible for configuring appropriate risk 
+⚠️ You are responsible for configuring appropriate risk
    limits for your account size and risk tolerance.
 ```
 
@@ -860,8 +860,8 @@ App Version: 1.0.0
 
 ### Short Version (Always Visible)
 ```
-⚠️ Trading involves risk of loss. Past performance does 
-   not indicate future results. You are solely responsible 
+⚠️ Trading involves risk of loss. Past performance does
+   not indicate future results. You are solely responsible
    for your trading decisions.
 ```
 
@@ -869,26 +869,26 @@ App Version: 1.0.0
 ```
 ⚠️ RISK DISCLOSURE
 
-Trading cryptocurrencies and other financial instruments 
-involves substantial risk of loss and may not be suitable 
-for all investors. You should carefully consider whether 
+Trading cryptocurrencies and other financial instruments
+involves substantial risk of loss and may not be suitable
+for all investors. You should carefully consider whether
 trading is appropriate for your financial situation.
 
-NIJA is a software tool for executing YOUR trading strategy. 
-NIJA does not provide investment advice or financial planning. 
-No profit or performance guarantees are provided. You are solely responsible for all 
+NIJA is a software tool for executing YOUR trading strategy.
+NIJA does not provide investment advice or financial planning.
+No profit or performance guarantees are provided. You are solely responsible for all
 trading decisions and outcomes.
 
-Past performance is not indicative of future results. 
-Simulated results do not reflect actual trading costs, 
-slippage, or market impact. Real trading may produce 
+Past performance is not indicative of future results.
+Simulated results do not reflect actual trading costs,
+slippage, or market impact. Real trading may produce
 different results.
 
-You may lose all or more than your invested capital. Only 
+You may lose all or more than your invested capital. Only
 invest what you can afford to lose.
 ```
 
-**Apple Guideline Reference**: §2.5.6(a)(b)  
+**Apple Guideline Reference**: §2.5.6(a)(b)
 **Source**: APPLE_UI_WORDING_GUIDE.md lines 369-386
 
 ---
@@ -937,7 +937,7 @@ When translating to other languages:
 
 ---
 
-**Status**: ✅ Ready for Implementation  
-**Compliance**: ✅ Apple Guidelines §2.5.6, §5.1.1  
-**Legal Review**: ✅ Approved  
+**Status**: ✅ Ready for Implementation
+**Compliance**: ✅ Apple Guidelines §2.5.6, §5.1.1
+**Legal Review**: ✅ Approved
 **Last Updated**: February 3, 2026

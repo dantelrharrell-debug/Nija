@@ -24,8 +24,8 @@ Adoption would require an explicitly reviewed change to the provisioning contrac
 
 Run `python -B -S -m scripts.rehearse_kraken_opening_period --help` from the
 checkout. Use separate standalone ledger and historical backup copies. Keep
-the following evidence private. Supply a SHA-256 pin for each JSON input and
-the historical backup. Obtain the pins from the reviewed evidence inventory.
+the following evidence private. Supply a SHA-256 pin for each JSON input, the current ledger copy
+(`--ledger-sha256`) and the historical backup. Obtain the pins from the reviewed evidence inventory.
 
 The before and after files use the current-inventory format proposed in PR
 #4086. Both must contain completed observations for the platform account.
@@ -40,7 +40,8 @@ The independently prepared boundary JSON contains:
   `writer_fenced_through_interval` from verified private source evidence,
   plus the actual `movements` and `outstanding_intents` lists for the interval.
 - `inventory_sha256` as the ordered pair of inventory file hashes and
-  `historical_sha256` as the historical backup hash.
+  `historical_sha256` as the historical backup hash. Include
+  `ledger_sha256` as the exact SHA-256 of the current offline ledger copy.
 
 The rehearsal rejects holds, credit, unsupported nonzero assets, open orders,
 open margin positions, crossing activity, outstanding intents, and changes to

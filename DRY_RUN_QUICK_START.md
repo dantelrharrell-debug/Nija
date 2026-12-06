@@ -4,7 +4,7 @@
 
 Run the NIJA trading bot in **100% safe simulation mode** to:
 - ✅ Test strategy without risking money
-- ✅ Validate exchange configurations  
+- ✅ Validate exchange configurations
 - ✅ Review startup banners
 - ✅ Get operator sign-off before going live
 

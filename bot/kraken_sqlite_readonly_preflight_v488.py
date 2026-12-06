@@ -18,12 +18,17 @@ from pathlib import Path
 from typing import Any
 
 ORDER_ID = re.compile(r"O[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{6}\Z")
-_TABLE_COLUMNS = {
-    "trade_ledger": {"user_id", "position_id", "action", "order_id"},
-    "open_positions": {"position_id", "user_id", "status", "quantity", "entry_price"},
-    "completed_trades": {"position_id", "user_id"},
-    "strategy_order_intents": {"broker", "account_scope", "order_id"},
-    "pending_kraken_closes": {"broker", "account_scope", "state", "order_id"},
+# Fixed SQL identifiers are not interpolated, even from the internal audit list.
+_TABLE_CHECKS = {
+    "trade_ledger": ({"user_id", "position_id", "action", "order_id"},
+                     'SELECT COUNT(*) FROM "trade_ledger"'),
+    "open_positions": ({"position_id", "user_id", "status", "quantity", "entry_price"},
+                       'SELECT COUNT(*) FROM "open_positions"'),
+    "completed_trades": ({"position_id", "user_id"}, 'SELECT COUNT(*) FROM "completed_trades"'),
+    "strategy_order_intents": ({"broker", "account_scope", "order_id"},
+                               'SELECT COUNT(*) FROM "strategy_order_intents"'),
+    "pending_kraken_closes": ({"broker", "account_scope", "state", "order_id"},
+                              'SELECT COUNT(*) FROM "pending_kraken_closes"'),
 }
 _MAX_ROWS = 10000
 
@@ -124,16 +129,14 @@ def inspect_kraken_ledger(
             issues.append("sqlite_integrity_unverified")
             return report
         report["sqlite_integrity_ok"] = True
-        for table, required in _TABLE_COLUMNS.items():
+        for table, (required, count_sql) in _TABLE_CHECKS.items():
             cols = {str(row[1]) for row in connection.execute(
-                'PRAGMA table_info("' + table + '")'
+                'SELECT cid, name FROM pragma_table_info(?, ?) ORDER BY cid', (table, "main")
             )}
             if not required.issubset(cols):
                 issues.append("required_table_or_columns_missing:" + table)
                 continue
-            counts[table] = int(connection.execute(
-                'SELECT COUNT(*) FROM "' + table + '"'
-            ).fetchone()[0])
+            counts[table] = int(connection.execute(count_sql).fetchone()[0])
         if any(v > _MAX_ROWS for v in counts.values()):
             issues.append("ledger_audit_row_budget_exceeded")
             return report

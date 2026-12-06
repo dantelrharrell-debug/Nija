@@ -1,7 +1,7 @@
 # 🎯 NIJA Operator Dashboard & Readiness Cheat Sheet
 
-**Version:** 7.2.0  
-**Purpose:** Single-page mission control view for NIJA trading bot operations  
+**Version:** 7.2.0
+**Purpose:** Single-page mission control view for NIJA trading bot operations
 **Target Audience:** Bot operators, system administrators, technical support
 
 ---
@@ -57,7 +57,7 @@ Many operators keep the dashboard open in a pinned browser tab for instant refer
 
 ### 🚨 Emergency Kill Switch (Priority #1)
 
-**Location:** Top of dashboard  
+**Location:** Top of dashboard
 **Purpose:** Fastest methods to halt all trading immediately
 
 **Three activation methods:**
@@ -398,9 +398,9 @@ Before using dashboard in production:
 
 ---
 
-**Last Updated:** February 12, 2026  
-**Maintained By:** NIJA Trading Systems  
-**Version:** 7.2.0  
+**Last Updated:** February 12, 2026
+**Maintained By:** NIJA Trading Systems
+**Version:** 7.2.0
 
 ---
 

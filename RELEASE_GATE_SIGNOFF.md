@@ -1,8 +1,8 @@
 # RELEASE GATE SIGNOFF - NIJA v1.0.0
 
-**Application:** NIJA - Independent Trading Tool  
-**Version:** 1.0.0  
-**Target Release:** App Store Submission  
+**Application:** NIJA - Independent Trading Tool
+**Version:** 1.0.0
+**Target Release:** App Store Submission
 **Signoff Date:** February 3, 2026
 
 ---
@@ -390,6 +390,6 @@
 
 ---
 
-**Document Version:** 1.0  
-**Status:** ACTIVE  
+**Document Version:** 1.0
+**Status:** ACTIVE
 **Next Review:** Post-UI integration (TBD)

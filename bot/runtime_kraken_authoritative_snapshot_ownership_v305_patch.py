@@ -143,10 +143,21 @@ def _wrap_get_positions(current: Callable[..., Any]) -> Callable[..., Any]:
                 failure_after = getattr(
                     self, "_nija_authoritative_position_failure_serial_v286", 0
                 )
-                if failure_after != failure_before:
-                    # A genuine Kraken Balance attempt failed during the
-                    # ordinary read. The raw generation may be unchanged, so
-                    # restoring the prior canonical success would be fail-open.
+                # Only v286 publishes this certificate under the same lock.
+                # A successful Balance may have followed a failed Balance
+                # while this ordinary read was still running. Leave that
+                # newer proof untouched, but never restore or renew it here.
+                success_epoch = getattr(self, "_nija_authoritative_position_success_epoch_v286", None)
+                newer_authenticated_success = (
+                    isinstance(raw_after, int)
+                    and raw_after > (raw_before if isinstance(raw_before, int) else 0)
+                    and success_epoch == (raw_after, failure_after)
+                    and getattr(self, "_nija_authoritative_position_snapshot_generation_v285", None) == raw_after
+                    and getattr(self, "_nija_authoritative_position_snapshot_fetch_ok_v285", None) is True
+                )
+                if failure_after != failure_before and not newer_authenticated_success:
+                    # The failure is still authoritative. Restoring the
+                    # prior canonical success would be fail-open.
                     _revoke_snapshot_without_masking_broker_exception(
                         self, "v305_concurrent_authenticated_balance_failure"
                     )

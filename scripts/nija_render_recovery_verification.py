@@ -16,11 +16,11 @@ import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from scripts.nija_kraken_instance_diagnostic import (
     RELEASE_BRANCH, SERVICE, SOURCE_PATHS, inspect_render_api, report_succeeded,
-    render_instance_label, render_instances_match,
+    _open_render_api, render_instance_label, render_instances_match,
 )
 from scripts.render_runtime_build_sources import (
     BuildRecipeDenied, RECIPE_PATHS, derive_runtime_source_sha256,
@@ -273,7 +273,7 @@ def _read_render_instance_logs(instance_label: str, start: float, end: float) ->
         headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
     )
     try:
-        with urlopen(request, timeout=15) as response:
+        with _open_render_api(request, timeout=15) as response:
             raw = response.read(RENDER_LOG_MAX_BYTES + 1)
         if len(raw) > RENDER_LOG_MAX_BYTES:
             raise VerificationDenied("render_instance_log_response_invalid")
@@ -285,6 +285,10 @@ def _read_render_instance_logs(instance_label: str, start: float, end: float) ->
     if (not isinstance(payload, dict) or not isinstance(payload.get("logs"), list)
             or len(payload["logs"]) > 100):
         raise VerificationDenied("render_instance_log_response_invalid")
+    # A partial window cannot establish that no conflicting heartbeat exists.
+    # Keep the approval-scoped single-request budget rather than paging silently.
+    if payload.get("hasMore") is not False:
+        raise VerificationDenied("render_instance_log_window_incomplete")
     return payload["logs"]
 
 

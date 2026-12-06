@@ -25,10 +25,16 @@ Date: January 29, 2026
 import numpy as np
 import pandas as pd
 from typing import Dict, List, Tuple, Optional, Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from collections import deque
+import json
 import logging
+import math
+from pathlib import Path
+
+from bot.report_json import write_report_json
+from bot import authenticated_snapshot
 
 # Import RL components
 try:
@@ -318,22 +324,16 @@ class LiveRLFeedbackLoop:
         Args:
             experience: Completed trade experience
         """
-        # Create experience tuple
-        rl_experience = Experience(
-            state=experience.entry_state,
-            action=experience.strategy_used,
-            reward=experience.reward,
-            next_state=experience.exit_state,
-            done=True,
-            timestamp=experience.exit_time,
-        )
-        
-        # Add to RL selector's replay buffer
-        self.rl_selector.add_experience(rl_experience)
-        
-        # Update Q-values
-        self.rl_selector.update(rl_experience)
-        
+        transition = {
+            "state": experience.entry_state,
+            "action": experience.strategy_used,
+            "reward": experience.reward,
+            "next_state": experience.exit_state,
+            "done": True,
+        }
+        self.rl_selector.update_q_value(**transition)
+        self.rl_selector.add_experience(**transition)
+
         # Track updates
         self.total_updates += 1
         self.cumulative_reward += experience.reward
@@ -346,7 +346,7 @@ class LiveRLFeedbackLoop:
             )
             
             # Decay exploration rate
-            self.rl_selector.decay_epsilon()
+            self.rl_selector.end_episode()
     
     def get_status(self, market_state: Optional[MarketState] = None) -> RLFeedbackResult:
         """
@@ -416,37 +416,215 @@ class LiveRLFeedbackLoop:
         return "\n".join(lines)
     
     def save_state(self, filepath: str):
-        """Save RL state to file"""
-        import pickle
-        
+        """Write only bounded, versioned data; never serialize executable objects."""
+        learner = self.rl_selector
         state = {
-            'rl_selector': self.rl_selector,
-            'closed_trades': list(self.closed_trades),
-            'strategy_stats': self.strategy_stats,
-            'total_updates': self.total_updates,
-            'cumulative_reward': self.cumulative_reward,
+            "schema_version": 2,
+            "num_strategies": self.num_strategies,
+            "q_table": [[list(key), list(values)] for key, values in sorted(learner.q_table.items())],
+            "replay": [{**asdict(row), "timestamp": row.timestamp.isoformat()}
+                       for row in learner.replay_buffer],
+            "open_trades": [
+                {"trade_id": trade_id, "entry_state": asdict(row.entry_state),
+                 "entry_time": row.entry_time.isoformat(), "entry_price": row.entry_price,
+                 "strategy_used": row.strategy_used}
+                for trade_id, row in sorted(self.open_trades.items())
+            ],
+            "closed_trades": [{**asdict(row), "entry_time": row.entry_time.isoformat(),
+                               "exit_time": row.exit_time.isoformat()} for row in self.closed_trades],
+            "strategy_stats": [self.strategy_stats[index] for index in range(self.num_strategies)],
+            "total_updates": self.total_updates,
+            "cumulative_reward": self.cumulative_reward,
+            "selector_stats": {key: getattr(learner, key) for key in _SELECTOR_STATS},
         }
-        
-        with open(filepath, 'wb') as f:
-            pickle.dump(state, f)
-        
-        logger.info(f"💾 Saved RL state to {filepath}")
-    
-    def load_state(self, filepath: str):
-        """Load RL state from file"""
-        import pickle
-        
+        encoded = json.dumps(state, default=_array_scalar, indent=2, allow_nan=False) + "\n"
+        if len(encoded.encode("utf-8")) > _SNAPSHOT_BYTES:
+            raise ValueError("feedback_state_too_large")
+        portable = json.loads(encoded)
+        self._prepare_restore(portable)
+        # Authenticated atomic envelope when a key is configured (always, in protected mode);
+        # otherwise the unchanged strict-JSON file written by Devin's implementation.
+        authenticated_snapshot.write_state(str(filepath), _STATE_PURPOSE, _STATE_SCHEMA, self._state_context(),
+                                           encoded.encode("utf-8"), _SNAPSHOT_BYTES)
+        logger.info("Saved live-learning feedback state")
+
+    def _state_context(self) -> str:
+        base = getattr(self, "state_context", None) or authenticated_snapshot.default_context()
+        return f"{base}|strategies={self.num_strategies}" if base else ""
+
+    def load_state(self, filepath: str) -> bool:
+        """Authenticate and parse ONE bounded byte string; refuse anything unauthenticated in protected mode."""
         try:
-            with open(filepath, 'rb') as f:
-                state = pickle.load(f)
-            
-            self.rl_selector = state['rl_selector']
-            self.closed_trades = deque(state['closed_trades'], maxlen=1000)
-            self.strategy_stats = state['strategy_stats']
-            self.total_updates = state['total_updates']
-            self.cumulative_reward = state['cumulative_reward']
-            
-            logger.info(f"📂 Loaded RL state from {filepath}")
-            logger.info(f"   Restored {len(self.closed_trades)} experiences")
-        except Exception as e:
-            logger.error(f"Failed to load RL state: {e}")
+            loaded = authenticated_snapshot.read_state(str(filepath), _STATE_PURPOSE, _STATE_SCHEMA,
+                                                       self._state_context(), _SNAPSHOT_BYTES)
+        except FileNotFoundError:
+            logger.warning("Live-learning snapshot rejected; keeping current state")
+            return False
+        except authenticated_snapshot.SnapshotError as exc:
+            logger.error("Live-learning snapshot refused by integrity check (%s); keeping current state", exc.reason)
+            return False
+        if not self.load_state_bytes(loaded.payload):
+            return False
+        if loaded.rotate:  # sealed with the previous key: re-seal under the current key
+            try:
+                self.save_state(filepath)
+            except (OSError, ValueError, authenticated_snapshot.SnapshotError):
+                logger.error("Live-learning snapshot could not be re-sealed after key rotation")
+        return True
+
+    def load_state_bytes(self, raw: bytes) -> bool:
+        """Reject a malformed or incompatible snapshot without replacing active state."""
+        try:
+            if len(raw) > _SNAPSHOT_BYTES:
+                raise ValueError("feedback_state_too_large")
+            state = json.loads(raw, object_pairs_hook=_unique_fields, parse_constant=_finite,
+                               parse_float=lambda token: _finite(float(token)))
+            learner, pending, closed, stats, updates, reward = self._prepare_restore(state)
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            logger.warning("Live-learning snapshot rejected; keeping current state")
+            return False
+        self.rl_selector = learner
+        self.open_trades = pending
+        self.closed_trades = closed
+        self.strategy_stats = stats
+        self.total_updates = updates
+        self.cumulative_reward = reward
+        logger.info("Restored live-learning feedback state")
+        return True
+
+    def _prepare_restore(self, state):
+        _fields(state, {"schema_version", "num_strategies", "q_table", "replay", "open_trades", "closed_trades",
+                        "strategy_stats", "total_updates", "cumulative_reward", "selector_stats"})
+        if type(state["schema_version"]) is not int or state["schema_version"] != 2:
+            raise ValueError("feedback_state_version")
+        if _integer(state["num_strategies"]) != self.num_strategies:
+            raise ValueError("feedback_strategy_count")
+        # Use the active reviewed configuration, never configuration from storage.
+        learner = RLStrategySelector(self.num_strategies, self.rl_selector.config)
+        limits = (5, 5, 3, 5, 23, 6)
+        for pair in _rows(state["q_table"], math.prod(limit + 1 for limit in limits)):
+            if len(_rows(pair, 2)) != 2:
+                raise ValueError("feedback_state_q_pair")
+            key, values = pair
+            if len(_rows(key, len(limits))) != len(limits) or len(
+                _rows(values, self.num_strategies)
+            ) != self.num_strategies:
+                raise ValueError("feedback_state_q_shape")
+            key = tuple(_integer(value, limit) for value, limit in zip(key, limits))
+            if key in learner.q_table:
+                raise ValueError("feedback_state_duplicate_bucket")
+            learner.q_table[key] = np.array([_finite(value) for value in values], dtype=float)
+        selector = state["selector_stats"]
+        _fields(selector, set(_SELECTOR_STATS))
+        learner.epsilon = _finite(selector["epsilon"])
+        if not 0 <= learner.epsilon <= 1:
+            raise ValueError("feedback_state_epsilon")
+        learner.episodes = _integer(selector["episodes"])
+        learner.total_steps = _integer(selector["total_steps"])
+        learner.cumulative_reward = _finite(selector["cumulative_reward"])
+        learner.episode_rewards = [_finite(r) for r in _rows(selector["episode_rewards"], 1_000_000)]
+        for row in _rows(state["replay"], learner.replay_buffer.maxlen):
+            _fields(row, {"state", "action", "reward", "next_state", "done", "timestamp"})
+            if type(row["done"]) is not bool:
+                raise ValueError("feedback_state_done")
+            learner.replay_buffer.append(Experience(
+                state=_market(row["state"]), action=_integer(row["action"], self.num_strategies - 1),
+                reward=_finite(row["reward"]), next_state=_market(row["next_state"]),
+                done=row["done"], timestamp=datetime.fromisoformat(row["timestamp"]),
+            ))
+        pending = {}
+        for row in _rows(state["open_trades"], _MAX_PENDING_ENTRIES):
+            _fields(row, {"trade_id", "entry_state", "entry_time", "entry_price", "strategy_used"})
+            trade_id = row["trade_id"]
+            if (type(trade_id) is not str or not 1 <= len(trade_id) <= 256
+                    or not trade_id.isprintable() or trade_id in pending):
+                raise ValueError("feedback_state_pending_id")
+            entered = datetime.fromisoformat(row["entry_time"])
+            price = _finite(row["entry_price"])
+            # Entry timestamps use the learner's existing naive-UTC convention.
+            if entered.tzinfo is not None or price <= 0:
+                raise ValueError("feedback_state_pending_entry")
+            pending[trade_id] = LiveTradeExperience(
+                entry_state=_market(row["entry_state"]), entry_time=entered, entry_price=price,
+                strategy_used=_integer(row["strategy_used"], self.num_strategies - 1),
+            )
+        closed = deque(maxlen=1000)
+        metrics = {"entry_price", "exit_price", "profit_loss", "return_pct", "reward"}
+        for row in _rows(state["closed_trades"], closed.maxlen):
+            _fields(row, metrics | {"entry_state", "exit_state", "entry_time", "exit_time",
+                                    "strategy_used", "is_closed"})
+            if row["is_closed"] is not True:
+                raise ValueError("feedback_state_open_trade")
+            entered, exited = map(datetime.fromisoformat, (row["entry_time"], row["exit_time"]))
+            if entered > exited:
+                raise ValueError("feedback_state_trade_time")
+            closed.append(LiveTradeExperience(
+                entry_state=_market(row["entry_state"]), exit_state=_market(row["exit_state"]),
+                entry_time=entered, exit_time=exited, is_closed=True,
+                strategy_used=_integer(row["strategy_used"], self.num_strategies - 1),
+                **{key: _finite(row[key]) for key in metrics},
+            ))
+        stats = {}
+        rows = _rows(state["strategy_stats"], self.num_strategies)
+        if len(rows) != self.num_strategies:
+            raise ValueError("feedback_state_stats_shape")
+        for index, row in enumerate(rows):
+            _fields(row, {"trades", "total_reward", "avg_reward"})
+            stats[index] = {"trades": _integer(row["trades"]), "total_reward": _finite(row["total_reward"]),
+                            "avg_reward": _finite(row["avg_reward"])}
+        return learner, pending, closed, stats, _integer(state["total_updates"]), _finite(state["cumulative_reward"])
+
+
+_SNAPSHOT_BYTES = 32 * 1024 * 1024
+_STATE_PURPOSE = "live_rl"
+_STATE_SCHEMA = 2
+_MAX_PENDING_ENTRIES = 10_000
+_SELECTOR_STATS = ("epsilon", "episodes", "total_steps", "cumulative_reward", "episode_rewards")
+
+
+def _fields(value, required):
+    if not isinstance(value, dict) or set(value) != required:
+        raise ValueError("feedback_state_fields")
+
+
+def _rows(value, maximum):
+    if not isinstance(value, list) or len(value) > maximum:
+        raise ValueError("feedback_state_list")
+    return value
+
+
+def _array_scalar(value):
+    if isinstance(value, (np.integer, np.floating)):
+        return value.item()
+    raise TypeError("feedback_state_value")
+
+
+def _finite(value):
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError("feedback_state_nonfinite")
+    return value
+
+
+def _integer(value, maximum=None):
+    if type(value) is not int or not 0 <= value or (maximum is not None and value > maximum):
+        raise ValueError("feedback_state_integer")
+    return value
+
+
+def _unique_fields(pairs):
+    result = {}
+    for name, value in pairs:
+        if name in result:
+            raise ValueError("feedback_state_duplicate_field")
+        result[name] = value
+    return result
+
+
+def _market(row):
+    limits = {"volatility": (0, 1), "trend_strength": (0, 1), "volume_regime": (0, 1), "momentum": (-1, 1)}
+    _fields(row, set(limits) | {"time_of_day", "day_of_week"})
+    values = {key: _finite(row[key]) for key in limits}
+    if any(not lo <= values[key] <= hi for key, (lo, hi) in limits.items()):
+        raise ValueError("feedback_state_market")
+    return MarketState(**values, time_of_day=_integer(row["time_of_day"], 23),
+                       day_of_week=_integer(row["day_of_week"], 6))

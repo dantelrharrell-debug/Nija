@@ -1,6 +1,6 @@
 # Quick Reference: Emergency Kill-Switch
 
-**⏱️ Target: <30 seconds activation**  
+**⏱️ Target: <30 seconds activation**
 **✅ Actual: <1 second activation**
 
 ---

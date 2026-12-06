@@ -144,6 +144,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         manifests = workflow["jobs"]["python-package-scan"]["strategy"]["matrix"]["requirements"]
         self.assertEqual(set(manifests), {
             "requirements.txt", "requirements-billing.txt", "requirements-member-broker.txt",
+            "requirements-notebooks.txt",
         })
         guarddog = next(step for step in workflow["jobs"]["python-package-scan"]["steps"]
                         if 'nija-guarddog/bin/guarddog" pypi verify' in step.get("run", ""))
@@ -157,6 +158,20 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("steps.production-deps.outcome == 'success'", guarddog["if"])
         self.assertNotIn("continue-on-error", guarddog)
         self.assertNotIn("||", guarddog["run"])
+
+    def test_exact_wheel_scan_uses_managed_python_and_enforces_findings(self) -> None:
+        workflow = yaml.safe_load((ROOT / ".github/workflows/artifact-scanning.yml").read_text())
+        steps = workflow["jobs"]["docker-image-scan"]["steps"]
+        python = next(step for step in steps if step.get("id") == "exact-wheel-python")
+        guarddog = next(step for step in steps if step.get("id") == "exact-linux-guarddog")
+        self.assertLess(steps.index(python), steps.index(guarddog))
+        self.assertEqual(python["if"], guarddog["if"])
+        self.assertEqual(python["with"]["python-version"], "3.11")
+        self.assertEqual(guarddog["env"]["SCAN_PYTHON"], "${{ steps.exact-wheel-python.outputs.python-path }}")
+        self.assertIn('"$SCAN_PYTHON" -m venv', guarddog["run"])
+        self.assertIn("--only-binary=pygit2", guarddog["run"])
+        self.assertIn("--exit-non-zero-on-finding", guarddog["run"])
+        self.assertNotIn("continue-on-error", guarddog)
 
     def test_redis_hardening_preserves_durable_data(self) -> None:
         documents = yaml.safe_load_all((ROOT / "k8s/components/redis/deployment.yaml").read_text())

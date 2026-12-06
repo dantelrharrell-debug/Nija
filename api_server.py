@@ -393,11 +393,8 @@ def login():
     """
     Login user and return JWT token.
 
-    Request body:
-        {
-            "email": "user@example.com",
-            "password": "secure_password"
-        }
+    Request JSON fields: email address and password (both strings).
+    Supply the user's own credentials; do not copy sample credentials.
     """
     data = request.get_json()
 

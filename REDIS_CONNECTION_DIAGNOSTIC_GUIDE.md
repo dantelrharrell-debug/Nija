@@ -2,8 +2,8 @@
 
 Connection strings below are structural illustrations, not usable credentials. Copy the complete connection string from the provider into protected runtime settings; never commit it. `<credentials>` represents provider-issued, URL-encoded user information.
 
-**Last Updated**: 2026-05-09  
-**Current Status**: Bot crashing with Redis timeout at `viaduct.proxy.rlwy.net:20874`  
+**Last Updated**: 2026-05-09
+**Current Status**: Bot crashing with Redis timeout at `viaduct.proxy.rlwy.net:20874`
 **Fix Deployed**: PR #1615 (graceful standby) - awaiting Railway redeploy
 
 ---
@@ -230,5 +230,5 @@ If Redis still won't connect:
 
 ---
 
-**Document Version**: 1.0  
+**Document Version**: 1.0
 **Last Verified**: 2026-05-09 15:00 UTC

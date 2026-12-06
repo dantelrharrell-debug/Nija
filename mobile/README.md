@@ -2,9 +2,9 @@
 
 > The mobile companion for NIJA AI Trading LLC
 
-**Product status:** Pre-beta foundation  
-**Mobile architecture:** Capacitor 5.7 wrapper today; Expo React Native conversion planned  
-**Supported targets:** iOS and Android  
+**Product status:** Pre-beta foundation
+**Mobile architecture:** Capacitor 5.7 wrapper today; Expo React Native conversion planned
+**Supported targets:** iOS and Android
 **Official website:** [nijaaitrading.com](https://nijaaitrading.com)
 
 NIJA AI Trading Mobile is being built as a secure, mobile-first control and visibility layer for the NIJA trading platform. It is intended to help users understand system status, review signals and account activity, manage risk controls, and pause trading from an authenticated device.

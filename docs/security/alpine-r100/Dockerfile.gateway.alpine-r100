@@ -1,0 +1,219 @@
+# Dockerfile for NIJA API Gateway (not the trading bot)
+# Security review candidate: OCI base digest resolved by all four 2026-11-15 CI builds; NOT release approved.
+ARG PYTHON_BASE=python:3.11.18-alpine3.24@sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1
+FROM ${PYTHON_BASE} AS sqlite-backport-builder
+RUN set -eu; \
+    mkdir -p /tmp/nija-apk-cache /opt/nija-sqlite-build-apk-evidence; \
+    apk --cache-dir /tmp/nija-apk-cache update; \
+    apk --cache-dir /tmp/nija-apk-cache upgrade; \
+    apk --cache-dir /tmp/nija-apk-cache add bash abuild=3.17.0-r0 build-base readline-dev tcl-dev; \
+    set -- /tmp/nija-apk-cache/APKINDEX.*.tar.gz; test -f "$1"; \
+    cp "$@" /opt/nija-sqlite-build-apk-evidence/; \
+    cp /lib/apk/db/installed /opt/nija-sqlite-build-apk-evidence/installed-db; \
+    cp /etc/apk/repositories /opt/nija-sqlite-build-apk-evidence/repositories; \
+    cp -R /etc/apk/keys /opt/nija-sqlite-build-apk-evidence/trusted-keys; \
+    apk --version > /opt/nija-sqlite-build-apk-evidence/apk-version.txt; \
+    apk info -vv > /opt/nija-sqlite-build-apk-installed.txt; \
+    (cd /opt/nija-sqlite-build-apk-evidence && find . -type f ! -name SHA256SUMS.txt -exec sha256sum '{}' ';' > SHA256SUMS.txt); \
+    rm -rf /tmp/nija-apk-cache
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV SOURCE_DATE_EPOCH=1792184152
+COPY --from=nija-candidate-support /sqlite_backport_candidate.py /opt/sqlite_backport_candidate.py
+RUN python -I -S /opt/sqlite_backport_candidate.py acquire --output /opt/nija-sqlite-backport && \
+    mkdir -p /work/nija-experimental/sqlite && \
+    cp /opt/nija-sqlite-backport/APKBUILD /work/nija-experimental/sqlite/APKBUILD
+WORKDIR /work/nija-experimental/sqlite
+# No signer is mounted while upstream build/test code runs.
+RUN set -eu; \
+    ABUILD_CONF=/dev/null ABUILD_USERCONF=/dev/null JOBS=2 \
+      abuild -F -K -P /opt/nija-sqlite-backport/packages -s /opt/nija-sqlite-backport/sources \
+        set_source_date validate builddeps clean fetch unpack prepare mkusers build \
+        2>&1 | tee /opt/nija-sqlite-backport/abuild-compile.log
+# This ephemeral CI key authenticates build origin only, never source approval.
+# abuild's index verifies each signed APK through its command-local APK value.
+# Prepare that private keyring first; never add this key to system trust.
+RUN --mount=type=secret,id=nija-sqlite-ci-key,target=/run/secrets/nija-sqlite-ci.rsa,required=true,mode=0400 \
+    set -eu; \
+    openssl pkey -in /run/secrets/nija-sqlite-ci.rsa -pubout \
+      -out /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub; \
+    mkdir -m 700 /tmp/nija-sqlite-trust; \
+    trap 'rm -rf /tmp/nija-sqlite-trust' EXIT; \
+    cp /opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \
+    export ABUILD_CONF=/dev/null ABUILD_USERCONF=/dev/null JOBS=2 \
+      PACKAGER_PRIVKEY=/run/secrets/nija-sqlite-ci.rsa \
+      PACKAGER_PUBKEY=/opt/nija-sqlite-backport/nija-sqlite-ci.rsa.pub sigtype=RSA256 \
+      PACKAGER='NIJA isolated CI experiment; not an Alpine release or independent approval'; \
+    abuild-sign --installed; \
+    APK='apk --no-network --keys-dir /tmp/nija-sqlite-trust' \
+      abuild -F -K -P /opt/nija-sqlite-backport/packages -s /opt/nija-sqlite-backport/sources \
+        rootpkg index 2>&1 | tee /opt/nija-sqlite-backport/abuild-package.log; \
+    apk --no-network --keys-dir /tmp/nija-sqlite-trust verify \
+      /opt/nija-sqlite-backport/packages/nija-experimental/x86_64/sqlite-libs-3.54.1-r100.apk \
+      2>&1 | tee /opt/nija-sqlite-backport/apk-signature-verification.log; \
+    rm -rf /tmp/nija-sqlite-trust
+RUN python -I -S /opt/sqlite_backport_candidate.py package --output /opt/nija-sqlite-backport && \
+    (cd /opt/nija-sqlite-backport && find . -type f ! -name SHA256SUMS.txt \
+      -exec sha256sum '{}' ';' > SHA256SUMS.txt)
+
+FROM ${PYTHON_BASE} AS alpine-dependencies
+RUN set -eu; \
+    mkdir -p /tmp/nija-apk-cache /opt/nija-build-apk-evidence; \
+    apk --cache-dir /tmp/nija-apk-cache update; \
+    apk --cache-dir /tmp/nija-apk-cache upgrade; \
+    apk --cache-dir /tmp/nija-apk-cache add build-base linux-headers cargo=1.96.1-r0 libffi-dev openssl-dev pkgconf libpq-dev=18.7-r0; \
+    set -- /tmp/nija-apk-cache/APKINDEX.*.tar.gz; test -f "$1"; \
+    cp "$@" /opt/nija-build-apk-evidence/; \
+    cp /lib/apk/db/installed /opt/nija-build-apk-evidence/installed-db; \
+    cp /etc/apk/repositories /opt/nija-build-apk-evidence/repositories; \
+    cp -R /etc/apk/keys /opt/nija-build-apk-evidence/trusted-keys; \
+    apk --version > /opt/nija-build-apk-evidence/apk-version.txt; \
+    apk info -vv > /opt/nija-build-apk-installed.txt; \
+    (cd /opt/nija-build-apk-evidence && find . -type f ! -name SHA256SUMS.txt -exec sha256sum '{}' ';' > SHA256SUMS.txt); \
+    rm -rf /tmp/nija-apk-cache
+# The base's bundled pip can predate --build-constraint. Authenticate the
+# supported installer before any isolated build constraint is consumed.
+COPY --from=nija-candidate-support /alpine_runtime_candidate_checks.py /opt/alpine_runtime_candidate_checks.py
+RUN printf '%s\n' \
+      'pip @ https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl --hash=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13' \
+      > /opt/nija-pip-bootstrap-requirements.txt && \
+    python -m pip install --disable-pip-version-check --no-cache-dir --no-deps \
+      --only-binary=:all: --require-hashes --report /opt/nija-pip-bootstrap.json \
+      -r /opt/nija-pip-bootstrap-requirements.txt && \
+    python -I -S /opt/alpine_runtime_candidate_checks.py pip-bootstrap \
+      > /opt/nija-pip-bootstrap-verification.json
+RUN python -m venv /opt/nija-build-tools && \
+    printf '%s\n' \
+      'cmake==3.31.10 --hash=sha256:678fc23db37cc69f01e18eb28790450ecc9401fd2fcd43364cc18f92330c12c2' \
+      'ninja==1.13.0 --hash=sha256:b4f2a072db3c0f944c32793e91532d8948d20d9ab83da9c0c7c15b5768072200' \
+      > /opt/nija-build-tools-requirements.txt && \
+    /opt/nija-build-tools/bin/python -m pip install --disable-pip-version-check \
+      --no-cache-dir --only-binary=:all: --require-hashes \
+      --report /opt/nija-build-tools-install.json \
+      -r /opt/nija-build-tools-requirements.txt && \
+    mkdir /opt/nija-native-tools && \
+    ln -s /opt/nija-build-tools/bin/cmake /opt/nija-native-tools/cmake && \
+    ln -s /opt/nija-build-tools/bin/ninja /opt/nija-native-tools/ninja
+ENV PATH="/opt/nija-native-tools:${PATH}"
+ENV CMAKE_BUILD_PARALLEL_LEVEL=2
+ENV CARGO_BUILD_JOBS=2
+ENV OPENSSL_DIR=/usr OPENSSL_NO_VENDOR=1 OPENSSL_STATIC=0
+ENV MATURIN_NO_INSTALL_RUST=1 MATURIN_PEP517_ARGS="--compatibility linux"
+WORKDIR /app
+COPY requirements.txt .
+RUN python -I -S /opt/alpine_runtime_candidate_checks.py xgboost-source \
+      --output /opt/nija-xgboost-backport && \
+    c++ --version > /opt/nija-xgboost-backport/compiler-version.txt && \
+    (c++ -std=c++17 -Wall -Wextra -Werror /opt/nija-xgboost-backport/mmap-probe.cc \
+      -o /tmp/nija-mmap-probe > /opt/nija-xgboost-backport/mmap-compile.log 2>&1 \
+      || { cat /opt/nija-xgboost-backport/mmap-compile.log; exit 1; }) && \
+    /tmp/nija-mmap-probe > /opt/nija-xgboost-backport/mmap-probe.json && \
+    cat /opt/nija-xgboost-backport/mmap-probe.json && \
+    rm /tmp/nija-mmap-probe && \
+    (cd /opt/nija-xgboost-backport && find . -type f ! -name SHA256SUMS.txt \
+      -exec sha256sum '{}' ';' > SHA256SUMS.txt)
+RUN python -I -S /opt/alpine_runtime_candidate_checks.py source-constraints \
+      --output /opt/nija-source-constraints.txt && \
+    python -I -S /opt/alpine_runtime_candidate_checks.py build-constraints \
+      --output /opt/nija-build-constraints.txt && \
+    python -m pip --version > /opt/nija-build-tool-versions.txt && \
+    rustc --version >> /opt/nija-build-tool-versions.txt && \
+    cargo --version >> /opt/nija-build-tool-versions.txt && \
+    pg_config --version >> /opt/nija-build-tool-versions.txt
+# PyPI/CDN 5xx responses are transient infrastructure failures, not dependency
+# resolution failures. Retry the exact locked requirements with bounded
+# exponential backoff while keeping the official index and TLS verification.
+RUN set -eu; \
+    attempt=1; \
+    while [ "$attempt" -le 4 ]; do \
+        if pip install --disable-pip-version-check --no-cache-dir --retries 10 --timeout 30 --report /opt/nija-pip-install.json -r requirements.txt -c /opt/nija-source-constraints.txt --build-constraint /opt/nija-build-constraints.txt; then \
+            break; \
+        fi; \
+        if [ "$attempt" -eq 4 ]; then \
+            echo "pip install failed after $attempt attempts" >&2; \
+            exit 1; \
+        fi; \
+        sleep_seconds=$((attempt * 5)); \
+        echo "pip install attempt $attempt failed; retrying in ${sleep_seconds}s" >&2; \
+        sleep "$sleep_seconds"; \
+        attempt=$((attempt + 1)); \
+    done
+RUN python -m pip check && \
+    python -I -S /opt/alpine_runtime_candidate_checks.py build && \
+    crypto_library=$(python -I -S /opt/alpine_runtime_candidate_checks.py cryptography-library) && \
+    readelf -d "$crypto_library" > /opt/nija-cryptography-linkage.txt && \
+    grep -Fq 'Shared library: [libssl.so.3]' /opt/nija-cryptography-linkage.txt && \
+    grep -Fq 'Shared library: [libcrypto.so.3]' /opt/nija-cryptography-linkage.txt && \
+    psycopg_library=$(python -I -S /opt/alpine_runtime_candidate_checks.py psycopg-library) && \
+    readelf -d "$psycopg_library" > /opt/nija-psycopg-linkage.txt && \
+    grep -Fq 'Shared library: [libpq.so.5]' /opt/nija-psycopg-linkage.txt && \
+    ! grep -Fq 'psycopg2_binary.libs' /opt/nija-psycopg-linkage.txt && \
+    readelf -d /usr/lib/libpq.so.5 > /opt/nija-libpq-linkage.txt && \
+    grep -Fq 'Shared library: [libssl.so.3]' /opt/nija-libpq-linkage.txt && \
+    grep -Fq 'Shared library: [libcrypto.so.3]' /opt/nija-libpq-linkage.txt && \
+    apk info -vv > /opt/nija-build-apk-installed.txt
+# Keep setuptools available only while building; preserve its reviewed acquisition.
+RUN python -m pip uninstall --yes setuptools && python -m pip check
+# Remove the complete installer after the verified build, never its SBOM alone.
+RUN python -m pip uninstall --yes pip
+
+FROM ${PYTHON_BASE}
+
+ENV PATH="/opt/venv/bin:${PATH}"
+WORKDIR /app
+# Gateway calls the Redis client library, not redis-cli. Omit redis-tools to
+# remove an unused command-line utility and its independent OS vulnerability.
+RUN apk upgrade --no-cache && apk add --no-cache libgcc libstdc++ libgomp libpq=18.7-r0 \
+    && ! apk info -e redis
+COPY --from=sqlite-backport-builder /opt/nija-sqlite-backport/package-verification.json /opt/nija-sqlite-backport/package-verification.json
+COPY --from=sqlite-backport-builder /opt/nija-sqlite-backport/SHA256SUMS.txt /opt/nija-sqlite-backport/SHA256SUMS.txt
+RUN --mount=type=bind,from=sqlite-backport-builder,source=/opt/nija-sqlite-backport,target=/mnt/sqlite-build,ro set -eu; \
+    mkdir /tmp/nija-sqlite-trust; \
+    cp /etc/apk/keys/* /tmp/nija-sqlite-trust/; \
+    cp /mnt/sqlite-build/nija-sqlite-ci.rsa.pub /tmp/nija-sqlite-trust/; \
+    apk --no-network --keys-dir /tmp/nija-sqlite-trust add \
+      /mnt/sqlite-build/packages/nija-experimental/x86_64/sqlite-libs-3.54.1-r100.apk; \
+    rm -rf /tmp/nija-sqlite-trust; \
+    apk list -I sqlite-libs | grep -q '^sqlite-libs-3.54.1-r100 '
+# Replace the base interpreter's packages with the verified Alpine build; the
+# dependency stage removed pip and setuptools after building.
+RUN rm -rf -- /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/ensurepip \
+      /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.11
+COPY --from=alpine-dependencies /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
+COPY --from=alpine-dependencies /usr/local/bin /usr/local/bin
+COPY --from=alpine-dependencies /opt/nija-pip-install.json /opt/nija-pip-install.json
+COPY --from=alpine-dependencies /opt/nija-psycopg-linkage.txt /opt/nija-psycopg-linkage.txt
+RUN python -I -c "import importlib.util as u; assert u.find_spec('pip') is None and u.find_spec('setuptools') is None"
+
+# Copy only necessary files for API Gateway
+COPY api_gateway.py .
+COPY auth/ ./auth/
+COPY execution/ ./execution/
+COPY user_control.py .
+COPY vault/ ./vault/
+COPY admin_access.py admin_access_fastapi.py user_live_trading_access.py ./
+COPY web_cors_policy.py billing_store.py paid_user_state.py ./
+COPY bot/position_source_constants.py ./
+# Namespace package containing Redis helpers only; omit trading startup hooks.
+COPY bot/redis_runtime.py bot/redis_env.py bot/startup_env.py ./bot/
+
+# Authentication state must be mounted persistently here before production use.
+# No startup copy/migration from a legacy users.db is performed.
+RUN addgroup -g 10001 nija-gateway \
+    && adduser -D -H -u 10001 -G nija-gateway nija-gateway \
+    && install -d -m 0700 -o 10001 -g 10001 /data/auth
+
+# Expose port
+EXPOSE 8000
+
+# Set environment variables
+ENV PORT=8000
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
+# Public filesystem path only; contains no credential or authentication token.
+# trivy:ignore:DS-0031
+ENV NIJA_AUTH_USER_DB_PATH=/data/auth/users.db
+
+USER 10001:10001
+
+# Run API Gateway
+CMD ["python", "api_gateway.py"]

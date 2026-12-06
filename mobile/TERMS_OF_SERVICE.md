@@ -246,10 +246,10 @@ We are not liable for failures due to circumstances beyond our control.
 
 For questions about these Terms:
 
-**General Support:** support@nija-trading.com  
-**Business Phone:** 425-765-0283  
-**Legal Inquiries:** legal@nija-trading.com  
-**Technical Support:** technical@nija-trading.com  
+**General Support:** support@nija-trading.com
+**Business Phone:** 425-765-0283
+**Legal Inquiries:** legal@nija-trading.com
+**Technical Support:** technical@nija-trading.com
 **Billing Questions:** billing@nija-trading.com
 
 For comprehensive support options and response times, see our [Customer Support](../SUPPORT.md) page.

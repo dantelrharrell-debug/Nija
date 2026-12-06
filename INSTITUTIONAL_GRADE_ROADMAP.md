@@ -18,7 +18,7 @@ To evolve NIJA into a fully institutionally compliant system capable of managing
 ### ✅ Phase 1: Core Risk Infrastructure (COMPLETE)
 
 #### 1. Monte Carlo Simulation Engine
-**Status:** ✅ Enhanced and Operational  
+**Status:** ✅ Enhanced and Operational
 **Location:** `bot/monte_carlo_simulator.py`, `bot/monte_carlo_stress_test.py`
 
 **Capabilities:**
@@ -52,7 +52,7 @@ results = simulator.run_simulations(num_strategies=3)
 ---
 
 #### 2. Risk-of-Ruin Probability Model
-**Status:** ✅ Implemented  
+**Status:** ✅ Implemented
 **Location:** `bot/risk_of_ruin_engine.py`
 
 **Capabilities:**
@@ -94,7 +94,7 @@ print(f"Recommended Position Size: {result.recommended_position_size_pct*100:.2f
 ---
 
 #### 3. Portfolio Volatility Targeting
-**Status:** ✅ Enhanced and Operational  
+**Status:** ✅ Enhanced and Operational
 **Location:** `bot/volatility_targeting.py`
 
 **Capabilities:**
@@ -136,7 +136,7 @@ print(f"Risk Mode: {result.risk_mode}")
 ---
 
 #### 4. Trade Distribution Stability Testing
-**Status:** ✅ Implemented  
+**Status:** ✅ Implemented
 **Location:** `bot/trade_distribution_stability.py`
 
 **Capabilities:**
@@ -186,7 +186,7 @@ print(f"Stability Score: {result.stability_score:.2f}")
 ---
 
 #### 5. Version-Controlled Strategy Governance
-**Status:** ✅ Existing and Enhanced  
+**Status:** ✅ Existing and Enhanced
 **Location:** `bot/risk_config_versions.py`
 
 **Capabilities:**
@@ -239,7 +239,7 @@ if version.can_activate():
 ---
 
 #### 6. Capital Stress Testing under Liquidity Compression
-**Status:** ✅ Implemented  
+**Status:** ✅ Implemented
 **Location:** `bot/liquidity_stress_testing.py`
 
 **Capabilities:**
@@ -331,33 +331,33 @@ from bot.trade_distribution_stability import TradeDistributionStabilityEngine
 
 class InstitutionalRiskManager(AdaptiveRiskManager):
     """Enhanced risk manager with institutional-grade features"""
-    
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        
+
         # Initialize institutional modules
         self.risk_of_ruin = RiskOfRuinEngine()
         self.vol_targeting = VolatilityTargetingEngine()
         self.stability_tester = TradeDistributionStabilityEngine()
-    
+
     def evaluate_strategy_risk(self, strategy_stats):
         """Comprehensive risk evaluation"""
-        
+
         # Risk-of-ruin analysis
         ruin_result = self.risk_of_ruin.analyze()
-        
+
         # Volatility targeting
         vol_result = self.vol_targeting.target_volatility()
-        
+
         # Distribution stability
         stability_result = self.stability_tester.analyze_stability()
-        
+
         # Combine results for position sizing
         recommended_size = min(
             ruin_result.recommended_position_size_pct,
             vol_result.recommended_position_size_pct
         )
-        
+
         return {
             'recommended_position_size': recommended_size,
             'ruin_probability': ruin_result.simulated_ruin_probability,
@@ -371,19 +371,19 @@ class InstitutionalRiskManager(AdaptiveRiskManager):
 ```python
 def monitor_institutional_metrics():
     """Monitor institutional-grade risk metrics"""
-    
+
     # Daily risk-of-ruin check
     if ruin_probability > 0.05:
         send_alert("Risk-of-ruin exceeds 5%")
-    
+
     # Volatility regime monitoring
     if volatility_regime == "extreme_vol":
         reduce_exposure()
-    
+
     # Distribution stability check
     if not distribution_stable:
         send_alert("Strategy distribution unstable - review required")
-    
+
     # Weekly liquidity stress test
     if day_of_week == "Sunday":
         run_liquidity_stress_test()

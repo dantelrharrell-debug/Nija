@@ -1,13 +1,13 @@
 # Apple App Review - Financial Functionality Explanation
 
-**App Name:** NIJA - Automated Crypto Trading  
-**Category:** Finance  
-**Submission Date:** February 2026  
+**App Name:** NIJA - Automated Crypto Trading
+**Category:** Finance
+**Submission Date:** February 2026
 **Review Team:** Apple App Review
 
 ---
 
-> **CRITICAL SAFETY GUARANTEE**  
+> **CRITICAL SAFETY GUARANTEE**
 > **Tier-based capital protection is enforced in all environments and cannot be bypassed.**
 
 ---
@@ -37,7 +37,7 @@ NIJA is an automated cryptocurrency trading application that uses algorithmic an
 4. NIJA connects to user's exchange account via API
 5. NIJA executes trades on user's account based on algorithmic analysis
 
-**Important:** 
+**Important:**
 - NIJA **NEVER** holds user funds
 - NIJA **NEVER** has withdrawal permissions
 - Users can revoke API access at any time via their exchange
@@ -319,8 +319,8 @@ Users are clearly informed that their results WILL differ from other users becau
 
 ## Contact for Review Questions
 
-**Developer Contact:** support@nija.app  
-**Review Questions:** Please reference this document and included documentation  
+**Developer Contact:** support@nija.app
+**Review Questions:** Please reference this document and included documentation
 **Demo Account:** Available upon request for App Review team testing
 
 ---
@@ -343,5 +343,5 @@ Thank you for your consideration.
 
 ---
 
-*Last Updated: February 1, 2026*  
+*Last Updated: February 1, 2026*
 *Document Version: 1.0*

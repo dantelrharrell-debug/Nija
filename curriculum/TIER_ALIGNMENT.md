@@ -1,7 +1,7 @@
 # NIJA Curriculum - Graduation Tier Alignment
 
-**Version:** 1.0.0  
-**Last Updated:** January 31, 2026  
+**Version:** 1.0.0
+**Last Updated:** January 31, 2026
 **Status:** Active
 
 ---
@@ -27,9 +27,9 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 0: None (New Users)
 
-**Status:** Just signed up  
-**Access Level:** Read-only educational content  
-**Lessons Completed:** 0  
+**Status:** Just signed up
+**Access Level:** Read-only educational content
+**Lessons Completed:** 0
 **Requirements to Progress:**
 - Begin lesson gs_001
 
@@ -42,8 +42,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 1: Beginner
 
-**Achievement Badge:** 🌱 Beginner Trader  
-**Access Level:** Basic platform access, guided trading  
+**Achievement Badge:** 🌱 Beginner Trader
+**Access Level:** Basic platform access, guided trading
 **Lessons Required:** 8 lessons (gs_001 through gs_008)
 
 **Curriculum:**
@@ -59,7 +59,7 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 **Requirements:**
 - ✅ Complete all 8 Getting Started lessons
 - ✅ Minimum quiz score: 70% on each lesson
-- ✅ Total points earned: 100+ 
+- ✅ Total points earned: 100+
 - ✅ Acknowledge compliance disclaimers
 
 **Unlocks:**
@@ -74,8 +74,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 2: Intermediate
 
-**Achievement Badge:** 📊 Intermediate Trader  
-**Access Level:** Independent trading with basic strategies  
+**Achievement Badge:** 📊 Intermediate Trader
+**Access Level:** Independent trading with basic strategies
 **Lessons Required:** 13 lessons (gs_001-008 + tb_001-005)
 
 **Additional Curriculum (beyond Beginner):**
@@ -103,8 +103,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 3: Advanced
 
-**Achievement Badge:** 🎯 Advanced Trader  
-**Access Level:** Advanced trading with full risk management  
+**Achievement Badge:** 🎯 Advanced Trader
+**Access Level:** Advanced trading with full risk management
 **Lessons Required:** 20 lessons (All current curriculum)
 
 **Additional Curriculum (beyond Intermediate):**
@@ -140,8 +140,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 4: Expert (Future Expansion)
 
-**Achievement Badge:** 🌟 Expert Trader  
-**Access Level:** Expert-level trading and strategy customization  
+**Achievement Badge:** 🌟 Expert Trader
+**Access Level:** Expert-level trading and strategy customization
 **Lessons Required:** 40 lessons (20 current + 20 future)
 
 **Future Curriculum Planned:**
@@ -168,8 +168,8 @@ None → Beginner → Intermediate → Advanced → Expert → Certified
 
 ### Tier 5: Certified (Future Expansion)
 
-**Achievement Badge:** 🏆 Certified Trader  
-**Access Level:** Certified trader status, all features  
+**Achievement Badge:** 🏆 Certified Trader
+**Access Level:** Certified trader status, all features
 **Lessons Required:** 40 lessons + final exam
 
 **Requirements:**
@@ -293,27 +293,27 @@ def check_user_tier(user_id: str) -> GraduationTier:
     status = get_graduation_status(user_id)
     completed = status.completed_lessons
     scores = status.lesson_scores
-    
+
     # Check Certified (highest tier)
     if check_tier_requirements(GraduationTier.CERTIFIED, completed, scores):
         return GraduationTier.CERTIFIED
-    
+
     # Check Expert
     if check_tier_requirements(GraduationTier.EXPERT, completed, scores):
         return GraduationTier.EXPERT
-    
+
     # Check Advanced
     if check_tier_requirements(GraduationTier.ADVANCED, completed, scores):
         return GraduationTier.ADVANCED
-    
+
     # Check Intermediate
     if check_tier_requirements(GraduationTier.INTERMEDIATE, completed, scores):
         return GraduationTier.INTERMEDIATE
-    
+
     # Check Beginner
     if check_tier_requirements(GraduationTier.BEGINNER, completed, scores):
         return GraduationTier.BEGINNER
-    
+
     return GraduationTier.NONE
 ```
 
@@ -326,30 +326,30 @@ def can_enable_live_trading(user_id: str) -> tuple[bool, str]:
     Returns: (allowed, reason)
     """
     status = get_graduation_status(user_id)
-    
+
     # Must be at least Beginner tier
     if status.current_tier < GraduationTier.BEGINNER:
         return False, "Complete Getting Started lessons first"
-    
+
     # Check mandatory lessons
-    required = ["gs_001", "gs_002", "gs_003", "gs_004", "gs_006", 
+    required = ["gs_001", "gs_002", "gs_003", "gs_004", "gs_006",
                 "rm_001", "rm_002", "rm_003", "cp_001"]
-    
+
     for lesson_id in required:
         if lesson_id not in status.completed_lessons:
             lesson = get_lesson(lesson_id)
             return False, f"Must complete: {lesson.title}"
-    
+
     # Check quiz scores on risk management
     risk_lessons = ["rm_001", "rm_002", "rm_003"]
     for lesson_id in risk_lessons:
         if status.lesson_scores.get(lesson_id, 0) < 70:
             return False, f"Must pass quiz for {lesson_id} with 70%+"
-    
+
     # Check compliance acknowledgments
     if not all_disclaimers_acknowledged(user_id):
         return False, "Must acknowledge all compliance disclaimers"
-    
+
     return True, "Eligible for live trading"
 ```
 
@@ -359,7 +359,7 @@ def can_enable_live_trading(user_id: str) -> tuple[bool, str]:
 
 ### Phase 2: Expert Tier (Q2 2026)
 - Add Platform Features category (8 lessons)
-- Add Advanced Strategies category (6 lessons)  
+- Add Advanced Strategies category (6 lessons)
 - Complete Risk Management category (6 more lessons)
 
 ### Phase 3: Certification Program (Q3 2026)
@@ -409,7 +409,7 @@ The tier system serves critical purposes:
 
 ---
 
-**Document Version:** 1.0.0  
-**Maintained By:** NIJA Education Team  
-**Last Review:** January 31, 2026  
+**Document Version:** 1.0.0
+**Maintained By:** NIJA Education Team
+**Last Review:** January 31, 2026
 **Next Review:** April 30, 2026

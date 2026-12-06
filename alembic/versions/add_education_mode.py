@@ -1,7 +1,7 @@
 """Add education mode fields to users
 
 Revision ID: add_education_mode
-Revises: 
+Revises:
 Create Date: 2026-02-03 14:30:00.000000
 
 """
@@ -18,20 +18,18 @@ depends_on = None
 
 def upgrade():
     """Add education_mode and consented_to_live_trading columns to users table"""
-    
-    # Add education_mode column (default True - start in education mode)
-    op.add_column('users', 
-        sa.Column('education_mode', sa.Boolean(), nullable=False, server_default='true')
-    )
-    
-    # Add consented_to_live_trading column (default False - requires explicit consent)
-    op.add_column('users', 
-        sa.Column('consented_to_live_trading', sa.Boolean(), nullable=False, server_default='false')
+    # This root can run before 001_initial on an empty database; the merge
+    # revision then adds the columns once users exists. Conditional DDL keeps
+    # offline (--sql) generation working because nothing is reflected here.
+    op.execute(
+        "ALTER TABLE IF EXISTS users "
+        "ADD COLUMN IF NOT EXISTS education_mode BOOLEAN NOT NULL DEFAULT true, "
+        "ADD COLUMN IF NOT EXISTS consented_to_live_trading BOOLEAN NOT NULL DEFAULT false"
     )
 
 
 def downgrade():
     """Remove education mode columns"""
-    
+
     op.drop_column('users', 'consented_to_live_trading')
     op.drop_column('users', 'education_mode')

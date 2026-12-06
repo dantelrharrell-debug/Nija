@@ -147,6 +147,16 @@ def _convert_symbol(adapter: Any, symbol: str) -> str:
     return str(symbol or "").replace("-", "").replace("/", "").upper()
 
 
+_MAX_OHLC_BYTES = 1024 * 1024
+
+
+class _NoKrakenOHLCRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep public candle reads on the fixed Kraken HTTPS endpoint."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
+        return None
+
+
 def _public_ohlc_rest(symbol: str, interval: int, timeout_s: float) -> Optional[Dict[str, Any]]:
     params = urllib.parse.urlencode({"pair": symbol, "interval": interval})
     url = f"https://api.kraken.com/0/public/OHLC?{params}"
@@ -158,9 +168,14 @@ def _public_ohlc_rest(symbol: str, interval: int, timeout_s: float) -> Optional[
         },
         method="GET",
     )
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # nosec: public market-data endpoint
-        raw = resp.read()
-    payload = json.loads(raw.decode("utf-8"))
+    opener = urllib.request.build_opener(_NoKrakenOHLCRedirect())
+    with opener.open(req, timeout=timeout_s) as resp:
+        if resp.status != 200:
+            raise RuntimeError("Kraken OHLC response was not HTTP 200")
+        raw = resp.read(_MAX_OHLC_BYTES + 1)
+    if len(raw) > _MAX_OHLC_BYTES:
+        raise RuntimeError("Kraken OHLC response exceeds the size limit")
+    payload = json.loads(raw)
     if not isinstance(payload, dict):
         raise RuntimeError("unexpected Kraken OHLC response type")
     errors = payload.get("error") or []

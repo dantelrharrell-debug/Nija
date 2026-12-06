@@ -1,6 +1,6 @@
 # NIJA App Store Readiness - Complete
 
-**Status:** ✅ **READY FOR APP STORE SUBMISSION**  
+**Status:** ✅ **READY FOR APP STORE SUBMISSION**
 **Last Updated:** February 15, 2026
 
 ## Overview
@@ -48,7 +48,7 @@ NIJA has been prepared for App Store submission with all required legal, complia
 **Key Risk Disclosures:**
 
 ```
-⚠️ Trading involves risk of loss. Past performance does not 
+⚠️ Trading involves risk of loss. Past performance does not
    guarantee future results.
 ```
 
@@ -434,7 +434,7 @@ Expected: All 19 tests pass
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** February 15, 2026  
-**Prepared By:** NIJA Development Team  
+**Document Version:** 1.0
+**Last Updated:** February 15, 2026
+**Prepared By:** NIJA Development Team
 **Status:** ✅ APPROVED FOR APP STORE SUBMISSION

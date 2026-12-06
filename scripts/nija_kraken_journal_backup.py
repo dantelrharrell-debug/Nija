@@ -52,18 +52,26 @@ def _verify_account_journal(archive: Path, *, expected_sha256: str, exercise_res
 
 
 def capture(source: Path, output_dir: Path) -> dict:
+    """Publish a verified journal backup in an owner-private output directory."""
     if not os.getenv("NIJA_KRAKEN_SUBMISSION_JOURNAL_PATH", "").strip():
         raise ValueError("required submission journal is not configured")
     output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if output_dir.is_symlink() or not output_dir.is_dir():
-        raise ValueError("unsafe output directory")
-    with TemporaryDirectory(prefix=".nija-capture-", dir=output_dir) as temporary:
-        report = snapshot.create_snapshot(source, Path(temporary))
-        staged = Path(report["archive"])
-        _verify_account_journal(staged, expected_sha256=report["sha256"], exercise_restore=False)
-        archive = output_dir / staged.name
-        # Publish only verified bytes. An existing backup with this name wins.
-        os.link(staged, archive)
+    directory_fd = os.open(output_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        directory = os.fstat(directory_fd)
+        if directory.st_uid != os.geteuid() or stat.S_IMODE(directory.st_mode) & 0o077:
+            raise ValueError("backup output directory must be private and owned by the current user")
+        with TemporaryDirectory(prefix=".nija-capture-", dir=output_dir) as temporary:
+            report = snapshot.create_snapshot(source, Path(temporary))
+            staged = Path(report["archive"])
+            _verify_account_journal(staged, expected_sha256=report["sha256"], exercise_restore=False)
+            archive = output_dir / staged.name
+            # Publish only verified bytes; never replace a backup. Sync the
+            # containing directory before reporting that the archive was saved.
+            os.link(staged, archive.name, dst_dir_fd=directory_fd)
+            os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
     return {**report, "archive": str(archive), "submission_journal_verified": True, "live_trading_eligible": False}
 
 

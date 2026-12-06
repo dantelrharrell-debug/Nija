@@ -103,7 +103,7 @@ def _request(root: Path, now: float, filename: str = "request.json",
     if isinstance(row, dict) and window_fields.intersection(row):
         start, end = row.get("history_start"), row.get("history_end")
         if (not allow_history_window or type(start) is not int or type(end) is not int
-                or not 0 < start < end <= now or row.get("use_cursor", False) is not False):
+                or not 0 < start < end <= now):
             raise ValueError("recovery_request_window_invalid")
         schemas.extend((required | window_fields, required | window_fields | {"use_cursor"}))
     if not isinstance(row, dict) or set(row) not in schemas:

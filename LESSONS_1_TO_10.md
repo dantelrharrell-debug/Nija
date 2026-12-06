@@ -6,8 +6,8 @@ This document contains comprehensive, detailed content for the first 10 lessons 
 
 # LESSON 1: Introduction to Algorithmic Trading
 
-**Duration:** 90 minutes  
-**Difficulty:** Beginner  
+**Duration:** 90 minutes
+**Difficulty:** Beginner
 **Prerequisites:** None
 
 ## Learning Objectives
@@ -172,12 +172,12 @@ NIJA is a sophisticated algorithmic trading platform designed for cryptocurrency
 
 ## 1.8 Key Takeaways
 
-✅ Algorithmic trading automates trading decisions using computer programs  
-✅ It offers speed, consistency, and emotion-free execution  
-✅ Cryptocurrency markets are ideal for algo trading (24/7, high volatility)  
-✅ Understanding order types and market structure is essential  
-✅ Proper risk management is critical to success  
-✅ NIJA provides a complete, professional-grade trading platform  
+✅ Algorithmic trading automates trading decisions using computer programs
+✅ It offers speed, consistency, and emotion-free execution
+✅ Cryptocurrency markets are ideal for algo trading (24/7, high volatility)
+✅ Understanding order types and market structure is essential
+✅ Proper risk management is critical to success
+✅ NIJA provides a complete, professional-grade trading platform
 
 ## 📝 Practice Exercise
 
@@ -199,8 +199,8 @@ Before moving to Lesson 2, complete this exercise:
 
 # LESSON 2: NIJA Platform Architecture Overview
 
-**Duration:** 75 minutes  
-**Difficulty:** Beginner  
+**Duration:** 75 minutes
+**Difficulty:** Beginner
 **Prerequisites:** Lesson 1
 
 ## Learning Objectives
@@ -235,17 +235,17 @@ The NIJA platform consists of these key components:
 
 ## 2.3 Key Takeaways
 
-✅ NIJA uses a layered architecture for separation of concerns  
-✅ Each component has a specific, focused responsibility  
-✅ Data flows through validation at multiple stages  
-✅ Security is enforced at every layer  
+✅ NIJA uses a layered architecture for separation of concerns
+✅ Each component has a specific, focused responsibility
+✅ Data flows through validation at multiple stages
+✅ Security is enforced at every layer
 
 ---
 
 # LESSON 3: Environment Setup & Installation
 
-**Duration:** 60 minutes  
-**Difficulty:** Beginner  
+**Duration:** 60 minutes
+**Difficulty:** Beginner
 **Prerequisites:** Lessons 1-2
 
 ## Learning Objectives
@@ -309,9 +309,9 @@ pip install -r requirements.txt
 
 ## 3.3 Key Takeaways
 
-✅ Python 3.11 is required for NIJA  
-✅ Virtual environments isolate dependencies  
-✅ All dependencies are in requirements.txt  
+✅ Python 3.11 is required for NIJA
+✅ Virtual environments isolate dependencies
+✅ All dependencies are in requirements.txt
 
 ---
 

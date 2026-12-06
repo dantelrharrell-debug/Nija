@@ -9,12 +9,6 @@ RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir -r requ
 
 FROM ${PYTHON_BASE}
 
-# Patch the base Python environment as well as the application virtualenv.
-# Fail the build if either vulnerable vendored distribution is still present.
-RUN /usr/local/bin/python -m pip install --no-cache-dir --disable-pip-version-check "setuptools==84.1.0" \
-    && /usr/local/bin/python -c "import importlib.metadata as m; assert m.version('setuptools') == '84.1.0'" \
-    && test ! -e /usr/local/lib/python3.11/site-packages/setuptools/_vendor/jaraco.context-5.3.0.dist-info/METADATA \
-    && test ! -e /usr/local/lib/python3.11/site-packages/setuptools/_vendor/wheel-0.45.1.dist-info/METADATA
 ENV PATH="/opt/venv/bin:${PATH}"
 WORKDIR /app
 # The official base contains vulnerable global setuptools vendored metadata
@@ -24,14 +18,22 @@ RUN /usr/local/bin/python -m pip install --no-cache-dir --disable-pip-version-ch
     && /usr/local/bin/python -c "import importlib.metadata as m; assert m.version('setuptools') == '84.1.0'" \
     && test ! -e /usr/local/lib/python3.11/site-packages/setuptools/_vendor/jaraco.context-5.3.0.dist-info/METADATA \
     && test ! -e /usr/local/lib/python3.11/site-packages/setuptools/_vendor/wheel-0.45.1.dist-info/METADATA
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends libpq5 \
-    && ! dpkg-query -W -f='${Package} ${db:Status-Status}\n' curl libcurl4t64 2>/dev/null \
-       | grep -Eq '^(curl|libcurl4t64) installed$' \
+# The pinned psycopg2-binary wheel provides its own libpq in the application venv.
+RUN apt-get update && apt-get upgrade -y \
+    && ! dpkg-query -W -f='${binary:Package} ${db:Status-Status}\n' curl libcurl4t64 libpq5 2>/dev/null \
+       | grep -Eq '^(curl|libcurl4t64|libpq5)(:[a-z0-9-]+)? installed$' \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=deps-builder /opt/venv /opt/venv
+RUN /opt/venv/bin/python -I -c "import psycopg2"
 
 # Copy application code
 COPY . .
+RUN test -r alembic.ini \
+    && test -r alembic/env.py \
+    && test -r alembic/versions/001_initial.py \
+    && test -r alembic/versions/add_education_mode.py \
+    && test -r alembic/versions/mobile_schema_merge.py \
+    && test -r scripts/prepare_mobile_schema.py
 
 # Create non-root user for security
 RUN useradd -m -u 1000 nija && chown -R nija:nija /app
@@ -52,5 +54,5 @@ RUN chmod +x /app/docker-entrypoint.sh
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
 # Default command: Run mobile backend server with Socket.IO support
-# For WebSocket support, use eventlet worker
-CMD ["gunicorn", "mobile_backend_server:app", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "eventlet", "--timeout", "120"]
+# Match Flask-SocketIO threading. Engine.IO provides simple-websocket.
+CMD ["gunicorn", "mobile_backend_server:app", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "gthread", "--threads", "4", "--timeout", "120"]

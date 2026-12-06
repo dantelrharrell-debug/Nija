@@ -85,11 +85,13 @@ Environment variables (all optional)
 from __future__ import annotations
 
 import enum
+import json
 import logging
 import os
 import threading
 import time
 from typing import Callable, Optional
+from urllib.request import HTTPRedirectHandler, build_opener
 
 _logger = logging.getLogger(__name__)
 
@@ -813,13 +815,21 @@ class NonceFSM:
 
 # ── Module-level server-time helper (same as global_kraken_nonce) ─────────────
 
+class _KrakenTimeRedirectHandler(HTTPRedirectHandler):
+    """Do not accept clock calibration from a different HTTP location."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
+        return None
+
+
 def _fetch_kraken_server_time_ms() -> Optional[int]:
-    """Query Kraken /0/public/Time and return milliseconds, or None on failure."""
+    """Read the fixed Kraken public clock, or return None on failure."""
     try:
-        import urllib.request as _ur
-        import json as _j
-        with _ur.urlopen("https://api.kraken.com/0/public/Time", timeout=5) as _resp:
-            _payload = _j.loads(_resp.read().decode("utf-8"))
+        opener = build_opener(_KrakenTimeRedirectHandler())
+        with opener.open("https://api.kraken.com/0/public/Time", timeout=5) as response:
+            if response.status != 200:
+                return None
+            _payload = json.loads(response.read())
         if _payload.get("error"):
             return None
         _unixtime = _payload.get("result", {}).get("unixtime")

@@ -1,7 +1,7 @@
 # FEATURE FREEZE POLICY - NIJA v1.0.0
 
-**Effective Date:** February 3, 2026  
-**Freeze Duration:** Until App Store approval + 7 days post-launch  
+**Effective Date:** February 3, 2026
+**Freeze Duration:** Until App Store approval + 7 days post-launch
 **Status:** 🔒 **ACTIVE**
 
 ---

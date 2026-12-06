@@ -72,3 +72,19 @@ No ledger schema or state migration is involved. Source rollback removes this
 adapter through the normal reviewed deployment process. Preserve external audit
 records and existing recovery claims. First live orders and autonomous trading
 retain their separate approval requirements.
+
+## Owner-signed recovery diagnostics
+
+For optional read-only recovery diagnostics, the protected manifest pins one Ed25519 public key under
+`trust.public_keys.owner_release` and carries one signed envelope under `receipts.owner_release`. Provision the key
+through the protected deployment process and verify the exact protected source before signing.
+
+Use contract `nija.kraken-owner-release-certification.v1` with `status: "diagnostic"`. Include the release, image,
+account, provider registry, evidence ID and time fields. The `artifacts` map contains only `protected_source`,
+the SHA-256 digest of the complete protected Python source. The runtime verifies the source and canonical provider
+bindings before sampling read-only providers. It records outcomes using fixed field names and reasons. Startup
+can report `recovery_diagnostics_sampled`, `recovery_diagnostics_incomplete`, or `recovery_diagnostics_unavailable`.
+
+Installing the admission collector requires a protected manifest with three role-pinned public keys and separate
+`certified` receipts for `independent_review`, `backup_restore`, and `broker_ledger_exits`. Keep the signed recovery
+evidence in the protected deployment process. Any live order still requires the separate operator and execution checks.

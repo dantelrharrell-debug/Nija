@@ -4,8 +4,8 @@ Connection strings below are structural illustrations, not usable credentials. C
 
 **Goal:** Verify that you've correctly resolved the Redis connectivity issue
 
-**Start Time:** _________  
-**Fix Applied:** _________  
+**Start Time:** _________\
+**Fix Applied:** _________\
 **Completion Time:** _________
 
 ---
@@ -155,8 +155,7 @@ Once all checkboxes are complete, your NIJA bot should be back online and tradin
 
 ---
 
-**Recovery Started:** _________  
-**Recovery Completed:** _________  
-**Total Time:** _________  
+**Recovery Started:** _________\
+**Recovery Completed:** _________\
+**Total Time:** _________\
 **Result:** ✅ SUCCESS / ⚠️ PARTIAL / ❌ FAILED
-

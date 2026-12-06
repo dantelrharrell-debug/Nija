@@ -247,5 +247,5 @@ After applying a fix, verify with this checklist:
 
 ---
 
-**Last Updated:** 2026-05-09  
+**Last Updated:** 2026-05-09
 **Status:** Fail-closed lock mode - awaiting Redis connectivity

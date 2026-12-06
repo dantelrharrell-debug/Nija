@@ -266,9 +266,9 @@ grad_system = GraduationSystem()
 
 ### Internal Contacts
 
-**Legal Questions**: legal@nija.com  
-**Compliance Questions**: compliance@nija.com  
-**Technical Support**: engineering@nija.com  
+**Legal Questions**: legal@nija.com\
+**Compliance Questions**: compliance@nija.com\
+**Technical Support**: engineering@nija.com\
 **Product Questions**: product@nija.com
 
 ### External Resources
@@ -317,4 +317,3 @@ grad_system = GraduationSystem()
 **Questions?** Review the detailed documentation or contact the project lead.
 
 **Last Updated**: January 31, 2026 | **Maintainer**: Engineering Leadership
-

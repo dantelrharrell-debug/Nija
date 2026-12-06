@@ -349,5 +349,5 @@ The multi-account isolation architecture ensures that NIJA can safely manage mul
 
 ---
 
-*Last Updated: February 17, 2026*  
+*Last Updated: February 17, 2026*
 *Author: NIJA Trading Systems*

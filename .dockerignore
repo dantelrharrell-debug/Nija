@@ -105,6 +105,7 @@ test_state.json
 scripts/*
 # Allow approved read-only NIJA lead diagnostics in the production image.
 !scripts/nija_lead_storage_preflight.py
+!scripts/prepare_mobile_schema.py
 !scripts/nija_lead_delivery_reconciliation_readonly.py
 # Read-only recovery diagnostics are required IN the running Render container.
 # Build-time omission would prevent safe SQLite backup and account-state audit.
@@ -190,8 +191,14 @@ package-lock.json
 # Deployment configs (not needed in container)
 railway.json
 render.yaml
-alembic.ini
-alembic/
+# Include only the configuration and reviewed migration entry files for API startup.
+alembic/**
+!alembic/env.py
+!alembic/versions/
+alembic/versions/**
+!alembic/versions/001_initial.py
+!alembic/versions/add_education_mode.py
+!alembic/versions/mobile_schema_merge.py
 
 # Miscellaneous
 docs/
