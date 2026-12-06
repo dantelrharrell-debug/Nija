@@ -67,6 +67,23 @@ the live service `srv-d98dsr5aeets73fpbaqg` was not accessed.
   site-packages before `bot` is imported is **unverified**. If it does not, protected state access refuses
   (`hwm_unavailable`); it never skips the check.
 
+## Read-only storage diagnostic (stand-in result)
+
+`python -S scripts/check_state_storage.py --redis-readonly` as uid 1000 on the Alpine main image, `/data` a named
+volume, Redis 7 on a separate container (prints names, owners, booleans and versions only):
+
+| Check | plain `python -S` | `python -S` with site-packages restored (what the bootstrap must do) |
+|---|---|---|
+| `/data` mount | dedicated `ext4` mount, read-write | same |
+| `/data/nija/{state,anchors}` | present, owner 1000, 0700 | same |
+| `import redis` / `cryptography` | `ModuleNotFoundError` | 5.0.1 / 50.0.0 |
+| Redis PING, off-host | not reachable (no client) | PING ok, `off_host=true` |
+| Redis persistence / eviction | — | RDB last save ok, AOF off, `maxmemory-policy noeviction` |
+| `nija:state-hwm:v1:*` marks | — | 1 (count only, no values) |
+
+The off-host check refuses a loopback or Unix-socket Redis: the independent mark must not live on the
+host whose disk it protects. The live Render result has not been collected.
+
 ## Proposed production configuration (for separate approval — not applied)
 
 Read-only checks first, from a Render shell during an approved window (prints names, owners and booleans only):

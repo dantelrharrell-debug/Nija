@@ -82,3 +82,28 @@ def test_storage_preflight_reports_names_only(env, monkeypatch):
     assert result["ok"] is False
     os.chmod(env / "data" / "nija" / "state", 0o755)
     assert check_state_storage.check(str(env / "data"), write_probe=False)["required"]["state_private"] is False
+
+
+def test_storage_preflight_mount_imports_and_redis_readonly(env, monkeypatch):
+    mountinfo = env / "mountinfo"
+    data = str(env / "data")
+    mountinfo.write_text(
+        "22 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n"
+        f"97 22 8:17 / {data} rw,nosuid,nodev - ext4 /dev/sdb rw\n")
+    mount = check_state_storage._mount(data, str(mountinfo))
+    assert mount == {"mount_point": data, "fstype": "ext4", "read_only": False, "dedicated_mount": True}
+    sub = check_state_storage._mount(data + "/nija/state", str(mountinfo))
+    assert sub["dedicated_mount"] is False and sub["mount_point"] == data
+    result = check_state_storage.check(data, write_probe=False)
+    assert result["imports"]["cryptography"]["importable"] and result["imports"]["redis"]["importable"]
+    assert result["required"]["state_present"] and result["required"]["anchors_present"]
+    url = os.environ.get("NIJA_TEST_REDIS_URL", "").strip()
+    if not url:
+        pytest.skip("NIJA_TEST_REDIS_URL not set")
+    monkeypatch.setenv("NIJA_STATE_HWM_REDIS_URL", url)
+    rd = check_state_storage.redis_readonly()
+    assert rd["ping"] is True and isinstance(rd["hwm_marks"], int) and rd["maxmemory_policy"]
+    assert url not in json.dumps(rd)
+    monkeypatch.setenv("NIJA_STATE_HWM_REDIS_URL", "redis://127.0.0.1:1/0")
+    local = check_state_storage.redis_readonly()
+    assert local["off_host"] is False and local["error"] == "ConnectionError"

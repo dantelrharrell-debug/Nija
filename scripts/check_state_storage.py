@@ -2,10 +2,15 @@
 
 Reports, without printing any secret value, whether:
   * the process is non-root and which ``sys.path`` entries are site-packages (``-S`` drops them);
-  * ``/data`` (or ``--data``) exists, its owner/mode, and whether the service user can create
-    ``/data/nija/state`` and ``/data/nija/anchors`` (``--write-probe`` creates and removes a probe file);
+  * ``/data`` (or ``--data``) is a real mount (``/proc/self/mountinfo``: mount point, filesystem, rw/ro),
+    its owner/mode, and whether the service user can create ``/data/nija/state`` and ``/data/nija/anchors``
+    (``--write-probe`` creates them and removes a probe file);
+  * the required directories exist, are owned by the service user and are mode 0700;
   * the protected-state settings are present (names only) and the recovery public key decodes;
-  * ``redis`` and ``cryptography`` are importable from the current ``sys.path``.
+  * ``redis`` and ``cryptography`` actually import from the current ``sys.path`` (versions reported);
+  * with ``--redis-readonly``: the configured Redis answers PING, is not on this host, reports its
+    persistence and ``maxmemory-policy``, and how many ``nija:state-hwm:v1:*`` marks exist. Only GET-free
+    read commands are used (PING, INFO, SCAN); no key values, URL or credentials are printed.
 
 Exit 0 when every required check passes, 2 otherwise. Changes nothing unless ``--write-probe``.
 To check the private bootstrap, run this the same way the bootstrap starts Python; the script does not
@@ -15,11 +20,14 @@ from __future__ import annotations
 
 import argparse
 import base64
-import importlib.util
+import importlib
+import ipaddress
 import json
 import os
+import socket
 import stat
 import sys
+from urllib.parse import urlsplit
 
 REQUIRED_ENV = ("NIJA_STATE_CONTEXT", "NIJA_STATE_ANCHOR_DIR")
 
@@ -33,19 +41,84 @@ def _mode(path: str):
             "writable": os.access(path, os.W_OK | os.X_OK)}
 
 
-def check(data: str, write_probe: bool) -> dict:
+def _mount(path: str, mountinfo: str = "/proc/self/mountinfo"):
+    """Longest mount point containing ``path`` with its filesystem type and rw/ro flag (Linux)."""
+    real = os.path.realpath(path)
+    best = None
+    try:
+        with open(mountinfo, encoding="utf-8") as fh:
+            for line in fh:
+                left, _, right = line.partition(" - ")
+                fields, tail = left.split(), right.split()
+                if len(fields) < 6 or not tail:
+                    continue
+                point = fields[4].replace("\\040", " ")
+                if real == point or real.startswith(point.rstrip("/") + "/"):
+                    if best is None or len(point) > len(best["mount_point"]):
+                        best = {"mount_point": point, "fstype": tail[0],
+                                "read_only": "ro" in fields[5].split(",")}
+    except OSError:
+        return None
+    if best is not None:
+        best["dedicated_mount"] = best["mount_point"] == real
+    return best
+
+
+def _import(name: str):
+    try:
+        module = importlib.import_module(name)
+    except Exception as exc:  # report the failure class only
+        return {"importable": False, "error": type(exc).__name__}
+    return {"importable": True, "version": str(getattr(module, "__version__", "unknown"))}
+
+
+def _is_local_host(host: str) -> bool:
+    if not host or host == "localhost":
+        return True
+    try:
+        addrs = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        return False
+    return any(ipaddress.ip_address(a.split("%")[0]).is_loopback for a in addrs)
+
+
+def redis_readonly() -> dict:
+    """Read-only Redis evidence: PING, INFO and a SCAN count of mark keys. Never prints the URL or values."""
+    url = (os.environ.get("NIJA_STATE_HWM_REDIS_URL") or os.environ.get("REDIS_URL") or "").strip()
+    out: dict = {"url_set": bool(url)}
+    if not url:
+        return out
+    parts = urlsplit(url)
+    out["tls"] = parts.scheme == "rediss"
+    out["unix_socket"] = parts.scheme == "unix"
+    out["off_host"] = not out["unix_socket"] and not _is_local_host(parts.hostname or "")
+    try:
+        import redis
+
+        client = redis.Redis.from_url(url, socket_timeout=3, socket_connect_timeout=3, retry_on_timeout=False)
+        out["ping"] = bool(client.ping())
+        server, persistence, memory = client.info("server"), client.info("persistence"), client.info("memory")
+        out["redis_version"] = server.get("redis_version")
+        out["aof_enabled"] = bool(persistence.get("aof_enabled"))
+        out["rdb_last_bgsave_ok"] = persistence.get("rdb_last_bgsave_status") == "ok"
+        out["rdb_changes_since_last_save"] = persistence.get("rdb_changes_since_last_save")
+        out["maxmemory_policy"] = memory.get("maxmemory_policy")
+        out["hwm_marks"] = sum(1 for _ in client.scan_iter(match="nija:state-hwm:v1:*", count=200))
+    except Exception as exc:
+        out["error"] = type(exc).__name__
+    return out
+
+
+def check(data: str, write_probe: bool, with_redis: bool = False) -> dict:
     out: dict = {"uid": os.getuid(), "gid": os.getgid(), "no_site_flag": bool(sys.flags.no_site),
                  "site_packages_on_path": [p for p in sys.path if p.endswith(("site-packages", "dist-packages"))]}
     req: dict = {"non_root": os.getuid() != 0}
     out["data"] = _mode(data)
     req["data_writable"] = bool(out["data"] and out["data"]["writable"])
+    out["mount"] = _mount(data)
+    req["data_is_writable_mount"] = bool(out["mount"] and out["mount"]["dedicated_mount"]
+                                         and not out["mount"]["read_only"])
     nija = os.path.join(data, "nija")
-    for sub in ("state", "anchors"):
-        d = os.path.join(nija, sub)
-        info = _mode(d)
-        out[sub] = info
-        if info is not None:
-            req[f"{sub}_private"] = info["uid"] == os.getuid() and info["mode"] in ("0o700",)
     if write_probe and req["data_writable"]:
         try:
             for sub in ("state", "anchors"):
@@ -58,6 +131,11 @@ def check(data: str, write_probe: bool) -> dict:
         except OSError as exc:
             out["write_probe_error"] = type(exc).__name__
             req["write_probe"] = False
+    for sub in ("state", "anchors"):
+        info = _mode(os.path.join(nija, sub))
+        out[sub] = info
+        req[f"{sub}_present"] = info is not None
+        req[f"{sub}_private"] = bool(info) and info["uid"] == os.getuid() and info["mode"] == "0o700"
     env = {name: bool(os.environ.get(name, "").strip()) for name in REQUIRED_ENV}
     env["NIJA_STATE_HMAC_KEY_or_FILE"] = bool(os.environ.get("NIJA_STATE_HMAC_KEY") or
                                               os.environ.get("NIJA_STATE_HMAC_KEY_FILE"))
@@ -72,9 +150,17 @@ def check(data: str, write_probe: bool) -> dict:
         env["recovery_pubkey_valid"] = False
     out["env"] = env
     req.update({f"env:{k}": v for k, v in env.items()})
-    mods = {m: importlib.util.find_spec(m) is not None for m in ("redis", "cryptography")}
-    out["importable"] = mods
-    req.update({f"import:{k}": v for k, v in mods.items()})
+    mods = {m: _import(m) for m in ("redis", "cryptography")}
+    out["imports"] = mods
+    req.update({f"import:{k}": v["importable"] for k, v in mods.items()})
+    if with_redis:
+        rd = redis_readonly()
+        out["redis"] = rd
+        req["redis_ping"] = bool(rd.get("ping"))
+        req["redis_off_host"] = bool(rd.get("off_host"))
+        req["redis_persistence"] = bool(rd.get("aof_enabled") or rd.get("rdb_last_bgsave_ok"))
+        req["redis_noeviction"] = rd.get("maxmemory_policy") in ("noeviction", "volatile-lru", "volatile-lfu",
+                                                                  "volatile-random", "volatile-ttl")
     out["required"] = req
     out["ok"] = all(req.values())
     return out
@@ -84,8 +170,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="value-free protected-state storage preflight")
     ap.add_argument("--data", default="/data")
     ap.add_argument("--write-probe", action="store_true")
+    ap.add_argument("--redis-readonly", action="store_true", help="PING/INFO/SCAN the configured Redis")
     args = ap.parse_args(argv)
-    result = check(args.data, args.write_probe)
+    result = check(args.data, args.write_probe, args.redis_readonly)
     print(json.dumps(result, sort_keys=True))
     return 0 if result["ok"] else 2
 
