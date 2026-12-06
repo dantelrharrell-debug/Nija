@@ -1,6 +1,19 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
-## Current operational certification — December 4, 2026 (1:25 AM Pacific)
+## Kraken recovery status | December 5, 2026 (Pacific)
+
+**Live trading: NO-GO.** The December 5 read-only Render check at 3:20 p.m. Pacific showed `READ_ONLY_RECOVERY`, `allow_new_orders=false`, and no installed collector. The last certified production count remains **0 of 13**. Offline checks do not establish production readiness.
+
+- **Release:** [PR #4394](https://github.com/dantelrharrell-debug/Nija/pull/4394) remains open. At the [reviewed candidate `99e710c`](https://github.com/dantelrharrell-debug/Nija/commit/99e710c6e45fdf02f84faf4bf0d5662706e2129b), the [offline recovery evidence checks](https://github.com/dantelrharrell-debug/Nija/actions/runs/47587217507) passed, but [artifact clearance](https://github.com/dantelrharrell-debug/Nija/actions/runs/47587217471) was not yet verified. Required scans and exact-artifact review must pass before any production installation.
+- **Recovery evidence:** The off-host isolated restore passed within its tested scope. It did not establish continuity of the original submission journal or a common cutoff between NIJA and Kraken. Keep the 13 historical closes unresolved and unassigned unless authenticated records support a decision.
+- **Next gate:** Obtain a witnessed, read-only inventory of every order producer, pending and retry intent, writer lease, journal watermark, and duplicate-prevention store at one cutoff, then reconcile it with authenticated Kraken records. The existing [reviewed opening-baseline path (#4191)](https://github.com/dantelrharrell-debug/Nija/pull/4191) can be considered if the original journal remains unavailable; it is not approved by this update and does not verify historical terminal submissions.
+- **Collector:** After independent sign-off and separately authorized installation of the exact reviewed release and startup artifacts, verify protected registration in the running process and all 13 production safety observations with new orders still disabled. Live activation remains a separate owner decision.
+
+Track [collector recovery #3890](https://github.com/dantelrharrell-debug/Nija/issues/3890) and [startup integration #3800](https://github.com/dantelrharrell-debug/Nija/issues/3800).
+
+---
+
+## Historical operational checkpoint — December 4, 2026 (1:25 AM Pacific)
 
 **Kraken activation: NO-GO pending certification.** This repository review is not a fresh authenticated production inspection. The December 1 checkpoints below remain historical. Track [#3890](https://github.com/dantelrharrell-debug/Nija/issues/3890), [#3800](https://github.com/dantelrharrell-debug/Nija/issues/3800) and [#4315](https://github.com/dantelrharrell-debug/Nija/issues/4315).
 
