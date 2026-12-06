@@ -481,7 +481,7 @@ jobs:
           cp "$GRYPE_SARIF" "$evidence/grype.sarif"
           git diff --exit-code -- Dockerfile requirements.txt
       - name: Hash retained evidence including unsuccessful build output
-        if: ${{ always() && steps.recipe.outcome == 'success' && (github.event_name == 'pull_request' || inputs.retain_artifacts) }}
+        if: ${{ always() && steps.recipe.outcome == 'success' }}
         env:
           GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
         run: |
@@ -489,13 +489,19 @@ jobs:
           evidence="$RUNNER_TEMP/nija-alpine"
           if [[ -n "$GRYPE_SARIF" && -s "$GRYPE_SARIF" ]]; then
             cp "$GRYPE_SARIF" "$evidence/grype.sarif"
+            jq -c '[.runs[].results[] | select(.level == "error") | .ruleId] | unique' "$GRYPE_SARIF"
           fi
           cd "$evidence"
           find . -type f ! -path ./SHA256SUMS.txt ! -name startup-probe.py \
             -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
+          for file in scan-target.json retained-image.json; do
+            if [[ -s "$file" ]]; then
+              cat "$file"
+            fi
+          done
       - name: Retain actual candidate results even when gates fail
-        if: ${{ always() && steps.recipe.outcome == 'success' }}
+        if: ${{ always() && steps.recipe.outcome == 'success' && (github.event_name == 'pull_request' || inputs.retain_artifacts) }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: isolated-alpine-runtime-${{ github.sha }}
@@ -628,6 +634,7 @@ jobs:
           cd "$RUNNER_TEMP/nija-service-evidence"
           if [[ -n "$GRYPE_SARIF" && -s "$GRYPE_SARIF" ]]; then
             cp "$GRYPE_SARIF" grype.sarif
+            jq -c '[.runs[].results[] | select(.level == "error") | .ruleId] | unique' "$GRYPE_SARIF"
           fi
           find . -type f ! -path ./SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
