@@ -97,7 +97,7 @@ useEffect(() => {
     const data = await res.json();
     if (data.success) setTrade(data.data);
   };
-  
+
   const interval = setInterval(fetchTrade, 5000);
   fetchTrade();
   return () => clearInterval(interval);
@@ -148,12 +148,12 @@ DRY_RUN_MODE=true
 ## 🐛 Troubleshooting
 
 ### Issue: Bot won't start
-**Check:** `KRAKEN_PLATFORM_API_KEY` and `KRAKEN_PLATFORM_API_SECRET` are set  
+**Check:** `KRAKEN_PLATFORM_API_KEY` and `KRAKEN_PLATFORM_API_SECRET` are set
 **Fix:** Add both to Railway environment variables
 
 ### Issue: No trades executing
-**Check logs for:** `🚫 TRADE VETO - Signal Blocked from Execution`  
-**Read:** The veto reasons listed  
+**Check logs for:** `🚫 TRADE VETO - Signal Blocked from Execution`
+**Read:** The veto reasons listed
 **Common fixes:**
 - Fund account (insufficient balance)
 - Wait for positions to close (position cap)

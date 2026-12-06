@@ -2,7 +2,7 @@
 
 **Quick Reference Guide for Activating Live Trading on NIJA Bot**
 
-Version: 1.0  
+Version: 1.0
 Last Updated: February 7, 2026
 
 ---
@@ -11,7 +11,7 @@ Last Updated: February 7, 2026
 
 This checklist guides you through activating trading on the NIJA autonomous cryptocurrency trading bot. Complete each section in order to ensure safe, successful activation.
 
-**Estimated Time**: 15-30 minutes  
+**Estimated Time**: 15-30 minutes
 **Difficulty**: Beginner-friendly
 
 ---
@@ -52,7 +52,7 @@ python3 setup_env.py
 
 ### 2.1 Choose Your Exchange
 
-**Recommended for Beginners**: Kraken (lower fees, stable API)  
+**Recommended for Beginners**: Kraken (lower fees, stable API)
 **Alternative**: Coinbase (user-friendly interface)
 
 - [ ] Decided on primary exchange to use
@@ -448,23 +448,23 @@ For 24/7 uptime:
 ## 🆘 Common Issues & Solutions
 
 ### Bot Won't Start
-**Problem**: Error on `python3 bot.py`  
+**Problem**: Error on `python3 bot.py`
 **Solution**: Check Python version (`python3 --version`), reinstall dependencies (`pip install -r requirements.txt`)
 
 ### "Invalid API Key" Error
-**Problem**: Cannot connect to exchange  
+**Problem**: Cannot connect to exchange
 **Solution**: Verify credentials in `.env` match exactly what exchange provided, check for extra spaces
 
 ### No Trades Executing
-**Problem**: Bot running but no trades  
+**Problem**: Bot running but no trades
 **Solution**: Normal if market conditions don't meet strategy criteria. Review `APEX_V71_DOCUMENTATION.md` for entry requirements. May take hours to find suitable setups.
 
 ### "Insufficient Balance" Error
-**Problem**: Bot cannot place orders  
+**Problem**: Bot cannot place orders
 **Solution**: Ensure exchange account has minimum $25 balance (or $15 for small accounts). Check `MIN_CASH_TO_BUY` in `.env`.
 
 ### Bot Crashes Overnight
-**Problem**: Bot stops running  
+**Problem**: Bot stops running
 **Solution**: Deploy to cloud platform (Railway/Render) for 24/7 uptime. See `DEPLOYMENT_GUIDE.md`.
 
 ---

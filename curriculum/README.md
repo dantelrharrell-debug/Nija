@@ -141,13 +141,13 @@ Lessons: gs_001 through gs_008
 ### 3. Technical Analysis Mastery (1 hr)
 **Deep dive into technical analysis**
 
-Lessons: tb_001 through tb_010  
+Lessons: tb_001 through tb_010
 Prerequisite: Beginner tier
 
 ### 4. Risk Management Excellence (0.4 hr)
 **Master risk control and capital protection**
 
-Lessons: rm_001 through rm_004  
+Lessons: rm_001 through rm_004
 Prerequisite: Beginner tier
 
 ---
@@ -323,17 +323,17 @@ The curriculum serves critical purposes:
 
 The NIJA Educational Curriculum transforms the platform from a simple trading bot into a comprehensive **Financial Operating System**. Through structured, gamified learning:
 
-✅ **Users learn safely** before risking capital  
-✅ **Platform reduces liability** through documented education  
-✅ **Compliance is built-in** with required disclaimers  
-✅ **Engagement increases** through achievements and tiers  
+✅ **Users learn safely** before risking capital
+✅ **Platform reduces liability** through documented education
+✅ **Compliance is built-in** with required disclaimers
+✅ **Engagement increases** through achievements and tiers
 ✅ **Community grows** with certified traders teaching others
 
 **This curriculum is the foundation for responsible, sustainable growth.**
 
 ---
 
-**Version:** 1.0.0  
-**Last Updated:** January 31, 2026  
-**Maintained By:** NIJA Education Team  
+**Version:** 1.0.0
+**Last Updated:** January 31, 2026
+**Maintained By:** NIJA Education Team
 **Status:** Production Ready

@@ -220,13 +220,13 @@ python3 scripts/clear_redis_locks.py --clear
 
 ## 📝 Quick Reference
 
-**Problem:** Redis timeout  
-**Symptom:** `⚠️ Redis connection attempt X/5 failed: Timeout connecting to server`  
-**Solution Priority:** Fix #1 → Fix #2 → Fix #3  
-**Urgency:** 🔴 CRITICAL (trading blocked)  
+**Problem:** Redis timeout
+**Symptom:** `⚠️ Redis connection attempt X/5 failed: Timeout connecting to server`
+**Solution Priority:** Fix #1 → Fix #2 → Fix #3
+**Urgency:** 🔴 CRITICAL (trading blocked)
 
 ---
 
-**Last Updated:** 2026-05-09  
-**Version:** 1.0  
+**Last Updated:** 2026-05-09
+**Version:** 1.0
 **Status:** Production Emergency Recovery Kit

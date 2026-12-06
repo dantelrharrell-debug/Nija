@@ -380,14 +380,14 @@ if is_proven:
         'position_rejections': risk_stats['rejected'],
         'total_validations': risk_stats['total_validations'],
     }
-    
+
     report = greenlight.generate_greenlight_report(
         user_id="john_smith",
         current_tier=ScalingTier.MICRO,
         performance_metrics=metrics,
         risk_metrics=risk_metrics
     )
-    
+
     if report.all_criteria_met:
         print("🎉 User ready for tier progression!")
         print(report.to_text_report())
@@ -424,24 +424,24 @@ if is_proven:
 
 ### Guarantee 1: No Unbypasable Limits Can Be Exceeded
 
-✅ **Absolute Max Position**: 15% or $10,000 (whichever is smaller)  
-✅ **Enforced In**: Every position validation call  
-✅ **Logged To**: Audit trail with rejection reason  
-✅ **Cannot Be**: Overridden, configured, or bypassed  
+✅ **Absolute Max Position**: 15% or $10,000 (whichever is smaller)
+✅ **Enforced In**: Every position validation call
+✅ **Logged To**: Audit trail with rejection reason
+✅ **Cannot Be**: Overridden, configured, or bypassed
 
 ### Guarantee 2: Complete Audit Trail
 
-✅ **Every Trade**: Logged with entry and exit  
-✅ **Every Position Validation**: Logged with approval/rejection  
-✅ **Every Milestone**: Logged (profit proven, greenlight)  
-✅ **Tamper-Evident**: SHA-256 checksum on every entry  
+✅ **Every Trade**: Logged with entry and exit
+✅ **Every Position Validation**: Logged with approval/rejection
+✅ **Every Milestone**: Logged (profit proven, greenlight)
+✅ **Tamper-Evident**: SHA-256 checksum on every entry
 
 ### Guarantee 3: Objective Scaling Criteria
 
-✅ **Exact Criteria**: $50 profit, 5% ROI, 50 trades, 24h, 0 violations  
-✅ **Exact Report**: Standardized format with pass/fail  
-✅ **No Subjectivity**: Fully automated evaluation  
-✅ **No Bypassing**: Must meet ALL criteria  
+✅ **Exact Criteria**: $50 profit, 5% ROI, 50 trades, 24h, 0 violations
+✅ **Exact Report**: Standardized format with pass/fail
+✅ **No Subjectivity**: Fully automated evaluation
+✅ **No Bypassing**: Must meet ALL criteria
 
 ## 8. Testing
 

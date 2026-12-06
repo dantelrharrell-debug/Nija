@@ -222,3 +222,55 @@ def test_patch_dispatches_before_original_capital_refresh(monkeypatch):
         ("dispatch", "bootstrap_contract:1"),
         ("refresh", "bootstrap_contract:1"),
     ]
+
+
+def test_overdue_kraken_refresh_reports_without_starting_a_second_worker(monkeypatch, caplog):
+    broker = FakeBroker()
+    manager = FakeManager(broker)
+    clock = [100.0]
+    workers = []
+
+    class DeferredThread:
+        def __init__(self, **kwargs):
+            workers.append(kwargs)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(v108, "_ACTIVE", set())
+    monkeypatch.setattr(v108.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(v108.time, "monotonic", lambda: clock[0])
+
+    assert v108.dispatch_platform_position_sync(manager, trigger="test") == 1
+    clock[0] += 90.0
+    assert v108.dispatch_platform_position_sync(manager, trigger="test") == 0
+    assert v108.dispatch_platform_position_sync(manager, trigger="test") == 0
+    assert len(workers) == 1
+    assert caplog.text.count("PLATFORM_POSITION_SYNC_V108_KRAKEN_REFRESH_OVERDUE") == 1
+    assert broker._startup_position_sync_adopted is False
+
+
+def test_kraken_refresh_overdue_diagnostic_is_30_seconds(monkeypatch, caplog):
+    broker = FakeBroker()
+    manager = FakeManager(broker)
+    clock = [100.0]
+
+    class DeferredThread:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(v108, "_ACTIVE", set())
+    monkeypatch.setattr(v108.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(v108.time, "monotonic", lambda: clock[0])
+
+    assert v108._KRAKEN_REFRESH_OVERDUE_S == 30.0
+    assert v108.dispatch_platform_position_sync(manager, trigger="test") == 1
+    clock[0] += 29.0
+    assert v108.dispatch_platform_position_sync(manager, trigger="test") == 0
+    assert "PLATFORM_POSITION_SYNC_V108_KRAKEN_REFRESH_OVERDUE" not in caplog.text
+    clock[0] += 1.0
+    assert v108.dispatch_platform_position_sync(manager, trigger="test") == 0
+    assert caplog.text.count("PLATFORM_POSITION_SYNC_V108_KRAKEN_REFRESH_OVERDUE") == 1

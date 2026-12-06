@@ -115,7 +115,7 @@ def _check_var(name: str) -> tuple:
     if not value:
         return False, "(not set)"
     if value.lower() in _PLACEHOLDERS:
-        return False, f"(placeholder: '{value}')"
+        return False, "(placeholder)"
     return True, _mask(value)
 
 
@@ -293,8 +293,8 @@ def _coinbase_live_test(api_key: str, api_secret: str) -> tuple:
         if "403" in msg or "Forbidden" in msg:
             return False, "403 Forbidden — key exists but lacks 'View' permission"
         if "timeout" in msg.lower():
-            return False, f"Network timeout — {msg}"
-        return False, msg
+            return False, "Network timeout — account read did not complete"
+        return False, "Account read failed; provider details withheld"
 
 
 def check_coinbase() -> bool:
@@ -345,29 +345,25 @@ def check_coinbase() -> bool:
     if raw_key and not raw_key.startswith("organizations/"):
         _warn(
             "COINBASE_API_KEY format looks wrong — expected "
-            "'organizations/{org_id}/apiKeys/{key_id}', "
-            f"got: '{raw_key[:60]}...'"
+            "'organizations/{org_id}/apiKeys/{key_id}'"
         )
         _info("Get the correct key from: https://portal.cdp.coinbase.com/access/api")
     elif raw_key:
         _ok("COINBASE_API_KEY format looks correct (organizations/…/apiKeys/…)")
 
-    # Secret must be a PEM EC private key (with possible literal \\n from Railway)
     if raw_secret:
-        normalized_secret = raw_secret.replace('\\n', '\n')
-        if "-----BEGIN EC PRIVATE KEY-----" in normalized_secret:
-            _ok("COINBASE_API_SECRET PEM format: EC private key detected")
-        elif "-----BEGIN PRIVATE KEY-----" in normalized_secret:
-            _ok("COINBASE_API_SECRET PEM format: PKCS#8 private key detected")
+        try:
+            from cryptography.exceptions import UnsupportedAlgorithm
+            from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        except ImportError:
+            _info("PEM format check skipped: local parser unavailable")
         else:
-            _warn(
-                "COINBASE_API_SECRET does not look like a PEM private key — "
-                "missing '-----BEGIN EC PRIVATE KEY-----' header"
-            )
-            _info(
-                "Expected format (use literal \\\\n for Railway env vars):\n"
-                "  -----BEGIN EC PRIVATE KEY-----\\\\n<base64>\\\\n-----END EC PRIVATE KEY-----"
-            )
+            try:
+                load_pem_private_key(raw_secret.replace("\\n", "\n").encode("utf-8"), password=None)
+            except (ValueError, TypeError, UnsupportedAlgorithm):
+                _warn("PEM format not verified: the configured value could not be parsed")
+            else:
+                _ok("PEM parsed locally; account access not yet verified")
 
     # ── Live connectivity test ─────────────────────────────────────────────────
     _info("Running live Coinbase API connectivity test…")
@@ -378,13 +374,9 @@ def check_coinbase() -> bool:
         _ok(f"Live test PASSED: {detail}")
     else:
         _fail(f"Live test FAILED: {detail}")
-        _info("To fix:")
-        _info("  1. Go to https://portal.cdp.coinbase.com/access/api")
-        _info("  2. Delete the old key and create a new one")
-        _info("  3. Grant 'View' and 'Trade' permissions")
-        _info("  4. Set COINBASE_API_KEY=organizations/{org_id}/apiKeys/{key_id}")
-        _info("  5. Set COINBASE_API_SECRET=-----BEGIN EC PRIVATE KEY-----\\\\n…")
-        _info("  6. Redeploy on Railway")
+        _info("Verify account-view access for the intended account.")
+        _info("Do not add trading or transfer permissions for this check.")
+        _info("If replacement is needed, use the existing protected secret settings.")
 
     return ok  # optional: not counted toward required pass/fail
 

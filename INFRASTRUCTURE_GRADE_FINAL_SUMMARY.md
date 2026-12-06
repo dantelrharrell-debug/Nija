@@ -88,7 +88,7 @@ nija_error_count_total                      # Total errors
 
 **SLO Alerting**:
 - Availability <99.9% → Critical alert
-- Config error >5min → Critical alert  
+- Config error >5min → Critical alert
 - Connectivity <80% → Warning alert
 
 **Files**: All SLO logic in `bot/health_check.py`, alerts in appendix
@@ -368,19 +368,19 @@ No security vulnerabilities introduced.
 
 NIJA now operates as a **boring, reliable, infrastructure-grade service**:
 
-✅ **Proper health check separation** - Liveness vs readiness  
-✅ **Configuration-aware error handling** - No crashes on config errors  
-✅ **Zero restart thrashing** - Exit code 0 for config issues  
-✅ **Clear operational visibility** - Detailed status and metrics  
-✅ **Production SLOs** - 99.9% availability tracked  
-✅ **Comprehensive alerting** - Critical/Warning/Info tiers  
-✅ **Kubernetes best practices** - Probes, PDBs, quotas  
-✅ **Compliance narrative** - 19 controls, 100% effective  
+✅ **Proper health check separation** - Liveness vs readiness
+✅ **Configuration-aware error handling** - No crashes on config errors
+✅ **Zero restart thrashing** - Exit code 0 for config issues
+✅ **Clear operational visibility** - Detailed status and metrics
+✅ **Production SLOs** - 99.9% availability tracked
+✅ **Comprehensive alerting** - Critical/Warning/Info tiers
+✅ **Kubernetes best practices** - Probes, PDBs, quotas
+✅ **Compliance narrative** - 19 controls, 100% effective
 
 **Status**: Production-ready. Boring in the best possible way. 🎉
 
 ---
 
-**Date**: February 4, 2026  
-**Version**: Infrastructure-Grade Service v1.0  
+**Date**: February 4, 2026
+**Version**: Infrastructure-Grade Service v1.0
 **Classification**: Production-Ready ✅

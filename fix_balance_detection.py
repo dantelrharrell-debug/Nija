@@ -80,13 +80,19 @@ def test_coinbase_credentials() -> Tuple[bool, Optional[str], Optional[str]]:
     else:
         print_success("API_KEY format valid")
     
-    if "BEGIN EC PRIVATE KEY" not in api_secret:  # pragma: allowlist secret (public PEM format marker, no key)
-        print_warning("API_SECRET doesn't look like PEM key (missing 'BEGIN EC PRIVATE KEY')")  # pragma: allowlist secret (public PEM format marker, no key)
-        if len(api_secret) < 50:
-            print_warning("API_SECRET appears to be raw key, not PEM format")
+    try:
+        from cryptography.exceptions import UnsupportedAlgorithm
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    except ImportError:
+        print_warning("PEM format not verified: the local parser is unavailable")
     else:
-        print_success("API_SECRET format valid (PEM key detected)")
-    
+        try:
+            load_pem_private_key(api_secret.replace("\\n", "\n").encode("utf-8"), password=None)
+        except (ValueError, TypeError, UnsupportedAlgorithm):
+            print_warning("PEM format not verified: the configured value could not be parsed")
+        else:
+            print_success("PEM parsed locally; broker authentication is not verified")
+
     return True, api_key, api_secret
 
 
@@ -258,26 +264,16 @@ def main():
                 print_info("FIX:")
                 print_info("  1. Go to: https://portal.cdp.coinbase.com/access/api")
                 print_info("  2. Select your API key")
-                print_info("  3. Ensure these permissions are enabled:")
-                print_info("     • ✅ View account details")
-                print_info("     • ✅ Trade")
-                print_info("  4. Regenerate API key")
-                print_info("  5. Update .env with new credentials")
-                print_info("  6. Restart NIJA")
+                print_info("  3. Verify the key has account-view access for the intended account.")
+                print_info("  4. Do not grant trading or transfer permissions for a balance check.")
+                print_info("  5. If credentials must be replaced, use the existing protected secret settings.")
     else:
         print_header("NEXT STEPS")
         print_error("Cannot test without Coinbase credentials")
-        print_info("1. Create API key at: https://portal.cdp.coinbase.com/access/api")
-        print_info("2. Create new API key")
-        print_info("3. Set permissions:")
-        print_info("   • View account details ✓")
-        print_info("   • Trade ✓")
-        print_info("4. Download PEM file")
-        print_info("5. Add to .env or environment:")
-        print_info('   export COINBASE_API_KEY="organizations/YOUR-ORG/apiKeys/YOUR-KEY"')  # pragma: allowlist secret (public placeholder only)
-        print_info('   export COINBASE_API_SECRET="-----BEGIN EC PRIVATE KEY-----\\nYOUR_KEY\\n-----END EC PRIVATE KEY-----"')  # pragma: allowlist secret (public YOUR_KEY placeholder, no private key)
-        print_info("6. Run this script again to verify")
-    
+        print_info("Configure the approved read-only credential in your existing protected secret settings.")
+        print_info("Set the key identifier and PEM value there. Do not paste either into a terminal or logs.")
+        print_info("Do not add trading or transfer permissions to run this balance check.")
+
     # Test Kraken if configured
     print("\n")
     kraken_ok, kraken_key, kraken_secret = test_kraken_credentials()
@@ -285,8 +281,8 @@ def main():
     print_header("FINAL RECOMMENDATIONS")
     print_info("If NIJA still shows $0 balance after these steps:")
     print_info("  1. Check the logs: grep -i balance nija.log")
-    print_info("  2. Ensure API keys have LIVE permissions (not testnet)")
-    print_info("  3. Try regenerating API key from Coinbase dashboard")
+    print_info("  2. Verify account-view access in the intended environment.")
+    print_info("  3. Review the approved credential setup before replacing a key.")
     print_info("  4. Contact support if issue persists")
 
 

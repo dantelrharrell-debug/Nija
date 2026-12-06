@@ -168,6 +168,6 @@ Some features require the controls module. Check that:
 
 ---
 
-**Version:** 1.0  
-**Date:** February 7, 2026  
+**Version:** 1.0
+**Date:** February 7, 2026
 **Author:** NIJA Trading Systems

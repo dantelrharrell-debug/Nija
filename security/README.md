@@ -244,5 +244,5 @@ If container fails to start with seccomp:
 
 ---
 
-**Last Updated**: January 29, 2026  
+**Last Updated**: January 29, 2026
 **Maintained By**: Security Team

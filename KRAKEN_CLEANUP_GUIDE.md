@@ -165,7 +165,7 @@ True Balance = USD cash + Σ(crypto quantity × current market price)
 
 ## `clean_kraken.py` — Single Account (Legacy)
 
-> ⚠️ Use `clean_kraken_all_accounts.py` for per-account cleanup.  
+> ⚠️ Use `clean_kraken_all_accounts.py` for per-account cleanup.\
 > `clean_kraken.py` is retained for platform-credential-only use.
 
 ## What It Does

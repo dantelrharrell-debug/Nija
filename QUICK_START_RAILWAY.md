@@ -11,7 +11,7 @@ KRAKEN_PLATFORM_API_KEY=<your-api-key-here>
 KRAKEN_PLATFORM_API_SECRET=<your-api-secret-here>
 ```
 
-**Get credentials from:** https://www.kraken.com/u/security/api  
+**Get credentials from:** https://www.kraken.com/u/security/api
 **Use:** Classic API Key (NOT OAuth)
 
 ### 2️⃣ Redeploy Railway
@@ -80,8 +80,8 @@ When trades are blocked:
 
 ## 📍 Where Trade Vetoes Happen
 
-**File:** `bot/trading_strategy.py`  
-**Function:** `run_cycle()` method  
+**File:** `bot/trading_strategy.py`
+**Function:** `run_cycle()` method
 **Lines:** 3485-3703
 
 See **TRADE_VETO_REFERENCE.md** for detailed breakdown.
@@ -123,17 +123,17 @@ After Railway deployment, verify in logs:
 ## 🚨 Common Issues
 
 ### Issue: No trades executing
-**Check logs for:** `🚫 TRADE VETO - Signal Blocked from Execution`  
+**Check logs for:** `🚫 TRADE VETO - Signal Blocked from Execution`
 **Solution:** Read the veto reasons and address them
 
 ### Issue: Connection failed
-**Check:** API key/secret are correct  
-**Check:** All required permissions enabled in Kraken  
+**Check:** API key/secret are correct
+**Check:** All required permissions enabled in Kraken
 **Try:** Redeploy after a few minutes
 
 ### Issue: Heartbeat fails
-**Check:** Account has at least $25 balance  
-**Check:** "Create & Modify Orders" permission enabled  
+**Check:** Account has at least $25 balance
+**Check:** "Create & Modify Orders" permission enabled
 **Try:** Run heartbeat again after fixing
 
 ---

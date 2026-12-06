@@ -53,16 +53,16 @@ NIJA ("we," "our," or "us") is committed to protecting your privacy. This Privac
 
 We explicitly **DO NOT** collect, store, or transmit:
 
-❌ Your exchange API credentials to our servers  
-❌ Your trading positions or portfolio value  
-❌ Your account balances or financial information  
-❌ Your trade history or transaction details  
-❌ Your personal financial data  
-❌ Your location data  
-❌ Your contact list or device contacts  
-❌ Biometric data  
-❌ Health information  
-❌ Government-issued identification  
+❌ Your exchange API credentials to our servers
+❌ Your trading positions or portfolio value
+❌ Your account balances or financial information
+❌ Your trade history or transaction details
+❌ Your personal financial data
+❌ Your location data
+❌ Your contact list or device contacts
+❌ Biometric data
+❌ Health information
+❌ Government-issued identification
 
 ## How We Use Your Information
 
@@ -199,9 +199,9 @@ Your continued use after changes indicates acceptance of the updated policy.
 
 If you have questions about this Privacy Policy, please contact us:
 
-**Privacy Questions:** privacy@nija-trading.com  
-**General Support:** support@nija-trading.com  
-**Data Requests:** data@nija-trading.com  
+**Privacy Questions:** privacy@nija-trading.com
+**General Support:** support@nija-trading.com
+**Data Requests:** data@nija-trading.com
 **Business Phone:** 425-765-0283
 
 For comprehensive support options, see our [Customer Support](SUPPORT.md) page.
@@ -210,11 +210,11 @@ For comprehensive support options, see our [Customer Support](SUPPORT.md) page.
 
 NIJA is designed with privacy as a core principle:
 
-✅ **No server-side trading execution** - All trading is user-directed from your device  
-✅ **Local data storage** - Your sensitive data stays on your device  
-✅ **Direct API connections** - You connect directly to your exchange  
-✅ **Transparent data practices** - Clear disclosure of all data collection  
-✅ **User control** - You control your data and can delete it anytime  
+✅ **No server-side trading execution** - All trading is user-directed from your device
+✅ **Local data storage** - Your sensitive data stays on your device
+✅ **Direct API connections** - You connect directly to your exchange
+✅ **Transparent data practices** - Clear disclosure of all data collection
+✅ **User control** - You control your data and can delete it anytime
 
 ## Financial Disclaimer
 
@@ -230,6 +230,6 @@ This Privacy Policy does not constitute financial advice. NIJA is a tool for ind
 
 ---
 
-**Privacy Policy Version 1.0**  
-**Effective Date: February 3, 2026**  
+**Privacy Policy Version 1.0**
+**Effective Date: February 3, 2026**
 **NIJA AI Trading LLC**

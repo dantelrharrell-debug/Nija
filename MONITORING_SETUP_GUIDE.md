@@ -5,7 +5,7 @@ Complete guide for deploying continuous status monitoring with alerting and snap
 ## 🎯 Features Implemented
 
 ✅ **CLI Filters** - Target specific users or brokers
-✅ **Alerting System** - Automated notifications for issues  
+✅ **Alerting System** - Automated notifications for issues
 ✅ **Snapshot Persistence** - Historical audit trails
 ✅ **Supervisor Integration** - Continuous monitoring daemon
 ✅ **Systemd Services** - Production deployment options

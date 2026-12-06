@@ -73,7 +73,7 @@ Each lesson includes:
 - Understanding configuration
 - Paper trading your first bot
 
-**Time:** 8-10 hours  
+**Time:** 8-10 hours
 **Certificate:** Foundation Certificate
 
 ---
@@ -88,7 +88,7 @@ Each lesson includes:
 - Entry and exit strategies
 - Backtesting
 
-**Time:** 12-15 hours  
+**Time:** 12-15 hours
 **Certificate:** Advanced Trader Certificate
 
 ---
@@ -105,7 +105,7 @@ Each lesson includes:
 - Profit optimization
 - Live validation
 
-**Time:** 15-18 hours  
+**Time:** 15-18 hours
 **Certificate:** Advanced Trader Certificate (continued)
 
 ---
@@ -123,7 +123,7 @@ Each lesson includes:
 - Copy trading
 - Performance analytics
 
-**Time:** 10-12 hours  
+**Time:** 10-12 hours
 **Certificate:** Platform Developer Certificate
 
 ---
@@ -142,7 +142,7 @@ Each lesson includes:
 - Regulatory compliance
 - Building sustainable business
 
-**Time:** 12-15 hours  
+**Time:** 12-15 hours
 **Certificate:** Master Trader Certificate
 
 ---

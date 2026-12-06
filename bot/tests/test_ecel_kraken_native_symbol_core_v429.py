@@ -60,5 +60,32 @@ class TestKrakenNativeSymbolCoreV429(unittest.TestCase):
         )
 
 
+    def test_contract_schema_refresh_does_not_follow_redirect(self):
+        from email.message import Message
+        from io import BytesIO
+        from unittest.mock import patch
+        from urllib.request import HTTPSHandler
+        from urllib.response import addinfourl
+
+        endpoint = "https://api.kraken.com/0/public/AssetPairs"
+        visited = []
+
+        def fixture_https(_handler, request):
+            visited.append(request.full_url)
+            headers = Message()
+            if request.full_url == endpoint:
+                headers["Location"] = "https://example.invalid/fixture"
+                response = addinfourl(BytesIO(), headers, request.full_url, 302)
+            else:
+                response = addinfourl(BytesIO(b'{"fixture": true}'), headers, request.full_url, 200)
+            response.msg = ""
+            return response
+
+        schema = ContractSchemaMap()
+        with patch.object(HTTPSHandler, "https_open", fixture_https):
+            self.assertIsNone(schema._fetch_json(endpoint))
+        self.assertEqual(visited, [endpoint])
+
+
 if __name__ == "__main__":
     unittest.main()

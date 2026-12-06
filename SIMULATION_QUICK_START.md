@@ -192,7 +192,7 @@ This tool demonstrates that NIJA uses an **independent trading model**, NOT copy
    ```bash
    # Very small accounts
    python simulate_live_trade.py --platform-balance 100 --platform-trade-size 2
-   
+
    # Kraken's higher minimums
    python simulate_live_trade.py --exchange kraken
    ```
@@ -307,5 +307,5 @@ whale_2      $  50,000.00     BALLER $   1,000.00 $     996.00    500.00%      â
 
 ---
 
-**Last Updated:** February 2, 2026  
+**Last Updated:** February 2, 2026
 **For Questions:** See `APP_STORE_SAFETY_EXPLANATION.md`

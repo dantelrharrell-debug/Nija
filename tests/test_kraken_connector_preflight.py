@@ -1,6 +1,8 @@
 """Preflight uses synthetic signatures only, and never calls a broker."""
+import hashlib
 import json
 import sys
+from unittest.mock import Mock
 
 import pytest
 
@@ -9,7 +11,7 @@ from bot import kraken_protected_startup_root as root
 from bot import kraken_startup_evidence_binding as startup
 from test_kraken_canonical_startup_factory import wiring  # noqa: F401
 from test_kraken_protected_startup_root import protected  # noqa: F401
-from test_kraken_startup_receipts import fixture  # noqa: F401
+from test_kraken_startup_receipts import fixture, owner_approval  # noqa: F401
 
 
 def test_valid_signed_source_is_not_imported_or_registered(protected, capsys):
@@ -21,6 +23,34 @@ def test_valid_signed_source_is_not_imported_or_registered(protected, capsys):
         "collector_checked": False,
         "authorizes_orders": False,
     }
+    assert root.MODULE_NAME not in sys.modules
+    assert startup.startup_binding_registration_state() == "missing"
+    protected.wiring.private_call.assert_not_called()
+
+
+@pytest.mark.parametrize("receipt_status", ["certified", "diagnostic"])
+def test_owner_only_receipt_cannot_pass_admission_preflight(
+    protected, owner_approval, monkeypatch, receipt_status,
+):
+    trust, payload = owner_approval
+    kind = startup.OWNER_RELEASE
+    source = b'raise AssertionError("must never execute")'
+    source_digest = hashlib.sha256(source).hexdigest()
+    if receipt_status == "diagnostic":
+        payload.update(status=receipt_status, artifacts={"protected_source": source_digest})
+    else:
+        payload["artifacts"]["protected_source"] = source_digest
+
+    def use_owner_envelope(manifest):
+        manifest["trust"]["public_keys"] = {kind: trust.public_keys[kind].hex()}
+        manifest["receipts"] = {kind: protected.wiring.signed.sign(kind, payload)}
+
+    protected.write(source=source, change=use_owner_envelope)
+    read_protected = Mock(wraps=preflight._read_protected)
+    monkeypatch.setattr(preflight, "_read_protected", read_protected)
+
+    assert preflight.inspect_protected_artifacts() == "protected_receipts_or_runtime_scope_denied"
+    read_protected.assert_called_once_with(root.MANIFEST_NAME, 65536)
     assert root.MODULE_NAME not in sys.modules
     assert startup.startup_binding_registration_state() == "missing"
     protected.wiring.private_call.assert_not_called()

@@ -184,6 +184,6 @@ For questions about this PR:
 
 ---
 
-**PR Author:** GitHub Copilot Coding Agent  
-**Date:** 2026-02-03  
+**PR Author:** GitHub Copilot Coding Agent
+**Date:** 2026-02-03
 **Status:** ✅ Ready to Merge

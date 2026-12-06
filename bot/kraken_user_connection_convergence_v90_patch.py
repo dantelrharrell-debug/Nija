@@ -14,6 +14,7 @@ authority, or kill-switch state is synthesized here.
 """
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 import threading
@@ -234,6 +235,87 @@ def _monitor() -> None:
             )
 
 
+_ALIAS_SLOTS = ("primary", "secondary", "tertiary")
+_CREDENTIAL_PATCH_ATTR = "_nija_kraken_user_credential_alias_v90"
+
+
+def kraken_user_credential_state(user_id: str) -> tuple[str, tuple[str, ...]]:
+    """Classify the customer's Kraken credential aliases without reading values into logs.
+
+    Returns ``(state, slots)`` where state is ``missing``, ``complete``,
+    ``incomplete`` (some alias has only a key or only a secret) or
+    ``conflicting`` (aliases hold different complete pairs). Only
+    ``complete`` may connect. Identical duplicate pairs are allowed.
+    """
+    broker_manager = importlib.import_module("bot.broker_manager")
+    short, full = broker_manager._user_env_prefix(user_id)
+    raw_full = (user_id or "").strip().upper().replace("-", "_")
+    prefixes = tuple(dict.fromkeys(f"KRAKEN_USER_{name}" for name in (short, full, raw_full)))
+    pairs: list[tuple[str, str]] = []
+    slots: list[str] = []
+    for index, prefix in enumerate(prefixes):
+        raw_key = os.environ.get(f"{prefix}_API_KEY", "")
+        raw_secret = os.environ.get(f"{prefix}_API_SECRET", "")
+        if raw_key or raw_secret:
+            pairs.append((raw_key.strip(), raw_secret.strip()))
+            slots.append(_ALIAS_SLOTS[index])
+    if not pairs:
+        return "missing", ()
+    if any(not (key and secret) for key, secret in pairs):
+        return "incomplete", tuple(slots)
+    if len(set(pairs)) > 1:
+        return "conflicting", tuple(slots)
+    return "complete", tuple(slots)
+
+
+def _install_credential_alias_validation() -> bool:
+    try:
+        broker_manager = importlib.import_module("bot.broker_manager")
+    except Exception as exc:  # pragma: no cover - import failure is logged and fails closed elsewhere
+        LOGGER.warning("KRAKEN_USER_CREDENTIAL_ALIAS_VALIDATION_UNAVAILABLE marker=%s error=%s", MARKER, type(exc).__name__)
+        return False
+    current = getattr(broker_manager, "_kraken_user_credentials_configured", None)
+    if not getattr(current, _CREDENTIAL_PATCH_ATTR, False):
+        def credentials_configured_v90(user_id: str) -> bool:
+            return kraken_user_credential_state(user_id)[0] == "complete"
+
+        setattr(credentials_configured_v90, _CREDENTIAL_PATCH_ATTR, True)
+        broker_manager._kraken_user_credentials_configured = credentials_configured_v90
+    cls = getattr(broker_manager, "KrakenBroker", None)
+    if cls is not None:
+        _patch_kraken_connect(cls, broker_manager.AccountType.USER)
+    return True
+
+
+def _patch_kraken_connect(cls: Any, user_account_type: Any) -> bool:
+    original = getattr(cls, "connect", None)
+    if not callable(original) or getattr(original, _CREDENTIAL_PATCH_ATTR, False):
+        return False
+
+    def connect_v90(self: Any, *args: Any, **kwargs: Any):
+        if getattr(self, "account_type", None) == user_account_type and not getattr(self, "_gateway_only_mode", False):
+            state, slots = kraken_user_credential_state(str(getattr(self, "user_id", "") or ""))
+            self.nija_credential_config_state = state
+            if state in {"incomplete", "conflicting"}:
+                self.credentials_configured = False
+                self.connected = False
+                LOGGER.critical(
+                    "KRAKEN_USER_CREDENTIAL_ALIAS_REJECTED marker=%s state=%s alias_slots=%s "
+                    "broker_io=false values_logged=false authentication_failure_recorded=false",
+                    MARKER,
+                    state,
+                    ",".join(slots),
+                )
+                return False
+        return original(self, *args, **kwargs)
+
+    setattr(connect_v90, _CREDENTIAL_PATCH_ATTR, True)
+    connect_v90.__wrapped__ = original
+    connect_v90.__name__ = getattr(original, "__name__", "connect")
+    cls.connect = connect_v90
+    return True
+
+
 def install_import_hook() -> bool:
     global _PATCHED, _MONITOR_STARTED, _ORIGINAL_SCHEDULE
     with _LOCK:
@@ -255,6 +337,7 @@ def install_import_hook() -> bool:
                 name="KrakenUserConnectionConvergenceV90",
                 daemon=True,
             ).start()
+    _install_credential_alias_validation()
     os.environ["NIJA_KRAKEN_USER_CONNECTION_CONVERGENCE_V90_INSTALLED"] = "1"
     LOGGER.critical(
         "KRAKEN_USER_CONNECTION_CONVERGENCE_V90_INSTALLED marker=%s "
@@ -273,6 +356,7 @@ __all__ = [
     "MARKER",
     "install",
     "install_import_hook",
+    "kraken_user_credential_state",
     "_recover_broker",
     "_schedule_v90",
 ]

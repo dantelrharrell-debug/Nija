@@ -31,7 +31,12 @@ jobs:
             --build-arg BUILD_TIMESTAMP="$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
             -t nija:latest . >"${BUILD_LOG}" 2>&1
           status=$?
-          if [ "${status}" -ne 0 ] && grep -Eq '429 Too Many Requests|toomanyrequests: Data limit exceeded' "${BUILD_LOG}"; then
+          # Require the registry and throttling status on the same failed
+          # registry line. A PyPI or application download can also return 429.
+          public_ecr_pull='public[.]ecr[.]aws/(v2/)?docker/library/python([:@/]|$)'
+          throttled='429 Too Many Requests|toomanyrequests: Data limit exceeded'
+          if [ "${status}" -ne 0 ] && grep -E '(^ERROR:|^#[0-9]+ ERROR:)' "${BUILD_LOG}" \
+            | grep -E "${public_ecr_pull}" | grep -E "${throttled}" >/dev/null; then
             echo "::warning::Public ECR rate limited the base image; retrying from Docker Hub"
             docker build --no-cache \
               --build-arg PYTHON_BASE=python:3.11-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 \

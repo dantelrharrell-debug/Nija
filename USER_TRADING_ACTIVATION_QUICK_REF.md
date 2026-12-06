@@ -1,6 +1,6 @@
 # 🎯 User Trading Activation Quick Reference Card
 
-**⏱️ Target: 10-minute activation**  
+**⏱️ Target: 10-minute activation**
 **💰 Minimum Balance: $25 USD (or $15 for small accounts)**
 
 ---
@@ -497,8 +497,8 @@ python emergency_kill_switch.py activate emergency  # Stop trading
 
 ---
 
-**Version:** 1.0  
-**Last Updated:** February 7, 2026  
+**Version:** 1.0
+**Last Updated:** February 7, 2026
 **Status:** Ready for Production Use
 
 ---

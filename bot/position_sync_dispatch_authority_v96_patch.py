@@ -126,8 +126,11 @@ def _current_readiness_value() -> bool:
         return False
 
 
-def _replay_safe_install_seed() -> None:
-    """Seed fail-closed exactly once; replay from live truth thereafter."""
+def _replay_safe_install_seed() -> bool:
+    """Seed fail-closed exactly once; replay from live truth thereafter.
+
+    Returns True when this call published the first-install fail-closed seed.
+    """
     first_install = not bool(getattr(builtins, _HOOK_FLAG, False))
     if first_install:
         publish_position_sync_readiness(None, source="install_fail_closed")
@@ -136,7 +139,7 @@ def _replay_safe_install_seed() -> None:
             "fail_closed=true existing_proof_overwritten=false",
             REPLAY_MARKER,
         )
-        return
+        return True
 
     manager = None
     try:
@@ -163,7 +166,7 @@ def _replay_safe_install_seed() -> None:
             pending,
             status,
         )
-        return
+        return False
 
     existing = _current_readiness_value()
     os.environ["NIJA_POSITION_SYNC_ACTIVATION_READY"] = "1" if existing else "0"
@@ -175,6 +178,7 @@ def _replay_safe_install_seed() -> None:
         REPLAY_MARKER,
         str(bool(existing)).lower(),
     )
+    return False
 
 
 def _patch_mabm(module: ModuleType) -> bool:
@@ -247,10 +251,11 @@ def _patch_loaded() -> bool:
 
 def install_import_hook() -> bool:
     with _LOCK:
-        _replay_safe_install_seed()
+        seeded = _replay_safe_install_seed()
         initial_fail_closed = not bool(getattr(builtins, _INITIAL_FAIL_CLOSED_FLAG, False))
         if initial_fail_closed:
-            publish_position_sync_readiness(None, source="install_fail_closed")
+            if not seeded:
+                publish_position_sync_readiness(None, source="install_fail_closed")
             setattr(builtins, _INITIAL_FAIL_CLOSED_FLAG, True)
         else:
             LOGGER.info(

@@ -1,6 +1,6 @@
 # NIJA Security Documentation
 
-> **CRITICAL SAFETY GUARANTEE**  
+> **CRITICAL SAFETY GUARANTEE**
 > **Tier-based capital protection is enforced in all environments and cannot be bypassed.**
 
 ## Overview

@@ -29,17 +29,20 @@ class KrakenAuthoritativeSnapshotLivenessV330Test(unittest.TestCase):
             _authoritative_positions=original,
             _AUTH_FLIGHTS={id(broker): flight},
             _AUTH_LOCK=threading.RLock(),
+            _record_snapshot_success=lambda *_args: calls.append("publish"),
         )
 
         # A genuine same-credential Balance arrived after the underlying flight
         # began but before the newest bounded retry started.
         observed_at = time.monotonic() - 2.0
+        observation_identity = object()
 
         def fresh_observation(_broker, *, not_before):
             not_before_seen.append(float(not_before))
             self.assertAlmostEqual(float(not_before), flight_started, places=5)
             self.assertGreaterEqual(observed_at, float(not_before))
             return {
+                "identity": observation_identity,
                 "response": {"error": [], "result": {"XXBT": "0.001"}},
                 "observed_at": observed_at,
                 "age_s": max(0.0, time.monotonic() - observed_at),
@@ -51,7 +54,9 @@ class KrakenAuthoritativeSnapshotLivenessV330Test(unittest.TestCase):
 
         fake_v312 = SimpleNamespace(
             _fresh_observation=fresh_observation,
-            _rows_from_observation=rows_from_observation,
+            _build_observation_rows=rows_from_observation,
+            _snapshot_epoch=lambda _broker: (0, 0),
+            _LOCK=threading.RLock(),
         )
         original_v286 = v330._v286
         original_v312 = v330._v312
@@ -68,8 +73,8 @@ class KrakenAuthoritativeSnapshotLivenessV330Test(unittest.TestCase):
             rows,
             [{"symbol": "BTC-USD", "quantity": 0.001, "authoritative_balance": True}],
         )
-        self.assertEqual(calls, ["authoritative_wait"])
-        self.assertEqual(len(not_before_seen), 1)
+        self.assertEqual(calls, ["authoritative_wait", "publish"])
+        self.assertEqual(len(not_before_seen), 2)
         self.assertAlmostEqual(not_before_seen[0], flight_started, places=5)
         self.assertIs(fake_v286._AUTH_FLIGHTS[id(broker)], flight)
         self.assertFalse(flight["event"].is_set())
@@ -91,7 +96,9 @@ class KrakenAuthoritativeSnapshotLivenessV330Test(unittest.TestCase):
         )
         fake_v312 = SimpleNamespace(
             _fresh_observation=lambda _broker, *, not_before: None,
-            _rows_from_observation=lambda _broker, observation: self.fail("must not build rows"),
+            _build_observation_rows=lambda _broker, observation: self.fail("must not build rows"),
+            _snapshot_epoch=lambda _broker: (0, 0),
+            _LOCK=threading.RLock(),
         )
         original_v286 = v330._v286
         original_v312 = v330._v312

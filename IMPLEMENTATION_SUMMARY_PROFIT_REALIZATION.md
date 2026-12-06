@@ -63,7 +63,7 @@ Now profit-taking will actually work!
 
 Exit logic runs **every trading cycle (2.5 minutes)** even when:
 - ❌ No new trades allowed
-- ❌ No new signals generated  
+- ❌ No new signals generated
 - ❌ `STOP_ALL_ENTRIES.conf` exists
 - ❌ Position cap reached (8+ positions)
 - ❌ Safety checks fail
@@ -76,7 +76,7 @@ Exit logic runs **every trading cycle (2.5 minutes)** even when:
 
 ✅ **Stop-Loss Protection**
 - Catastrophic: -5.0%
-- Standard: -1.5%  
+- Standard: -1.5%
 - Micro: -0.05%
 
 ✅ **Time-Based Exits**
@@ -176,7 +176,7 @@ $ python3 test_independent_exit_logic.py
 🎉 ALL TESTS PASSED! Independent exit logic is working correctly.
 
 ✅ PASS: Profit Targets Format
-✅ PASS: Managing-Only Detection  
+✅ PASS: Managing-Only Detection
 ✅ PASS: Drain Mode Logic
 ✅ PASS: Stop-Loss Format
 ```
@@ -214,7 +214,7 @@ $ python3 test_independent_exit_logic.py
 ### Philosophy
 
 1. **Net Profit First**: All targets ensure NET profitability after fees
-2. **Let Winners Run**: Higher targets (3-4%) capture trend moves  
+2. **Let Winners Run**: Higher targets (3-4%) capture trend moves
 3. **Lock Gains Early**: Lower targets (1.5-2%) prevent reversals
 4. **Fee-Aware**: Different targets per broker based on fee structure
 5. **Risk/Reward**: Minimum 2:1 ratio (2% profit vs 1% stop)
@@ -236,7 +236,7 @@ PROFIT_TARGETS_KRAKEN = [
 ```python
 PROFIT_TARGETS_COINBASE = [
     (0.050, "+5.0% → Net +3.6% after fees"),  # Let winners run
-    (0.035, "+3.5% → Net +2.1% after fees"),  # Excellent  
+    (0.035, "+3.5% → Net +2.1% after fees"),  # Excellent
     (0.025, "+2.5% → Net +1.1% after fees"),  # Good (preferred)
     (0.020, "+2.0% → Net +0.6% after fees"),  # Acceptable
     (0.016, "+1.6% → Net +0.2% after fees"),  # Minimum
@@ -285,7 +285,7 @@ STOP_LOSS_EMERGENCY = -0.05   # -5.0% (catastrophic failsafe)
 ### Before
 
 ❌ Profit-taking **NEVER fired** (critical bug)
-❌ Users had **no visibility** into exit logic  
+❌ Users had **no visibility** into exit logic
 ❌ Unclear if profit realization was working
 ❌ Drain mode existed but not clearly communicated
 
@@ -320,7 +320,7 @@ STOP_LOSS_EMERGENCY = -0.05   # -5.0% (catastrophic failsafe)
 
    Analyzing BTC-USD on COINBASE...
    💰 P&L: +$5.50 (+2.75%) | Entry: $200.00
-   
+
    💰 PROFIT REALIZATION (MANAGEMENT MODE): BTC-USD
       Current P&L: +2.75%
       Profit target: +2.50%

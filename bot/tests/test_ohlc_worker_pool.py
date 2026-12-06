@@ -302,8 +302,8 @@ class TestWorkerPatchSingletons(unittest.TestCase):
         mod = importlib.import_module("bot.trailing_stop_loss_runtime_patch")
         mod._PROCESS_STARTED = False
         engine = self._make_engine()
-        # Disable the env flag so the loop exits immediately
-        with patch.dict("os.environ", {"NIJA_TRAILING_STOP_ENABLED": "false"}):
+        # Only paper/dry-run contexts permit disabling trailing-stop protection.
+        with patch.dict("os.environ", {"PAPER_MODE": "true", "NIJA_TRAILING_STOP_ENABLED": "false"}):
             mod._start_monitor(engine)
             mod._start_monitor(engine)
         # Second call is suppressed by process guard — flag should still be False

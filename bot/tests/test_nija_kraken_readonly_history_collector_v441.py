@@ -553,3 +553,42 @@ def test_form_transport_receives_lowercase_boolean_tokens(use_cursor):
     assert set(report["open_orders"]) == {"stop-a", "stop-b"}
     assert report["trading_authorized"] is False
     assert report["authenticated_identity_independently_verified"] is False
+
+
+@pytest.mark.parametrize("endpoint, field", [
+    ("TradesHistory", "trades"), ("ClosedOrders", "closed"), ("Ledgers", "ledger"),
+])
+@pytest.mark.parametrize("tail_size", [0, 1])
+def test_bounded_offset_waits_for_short_page_despite_count(endpoint, field, tail_size):
+    fields = {"TradesHistory": "trades", "ClosedOrders": "closed", "Ledgers": "ledger"}
+    offsets = []
+
+    def read(method, params):
+        assert (params["start"], params["end"]) == (100, 200)
+        assert params.get("closetime") == ("close" if method == "ClosedOrders" else None)
+        batch = {}
+        if method == endpoint:
+            ofs = params["ofs"]
+            offsets.append(ofs)
+            timestamp = "closetm" if method == "ClosedOrders" else "time"
+            size = 50 if ofs == 0 else tail_size
+            batch = {str(ofs + i): {timestamp: 150} for i in range(size)}
+        return {"error": [], "result": {fields[method]: batch, "count": len(batch)}}
+
+    report = collect_history(
+        read, account_scope="platform:kraken", max_pages=2, history_window=(100, 200),
+    )
+    assert offsets == [0, 50, 0, 50]
+    assert len(report["history"][field]) == 50 + tail_size
+    assert report["trading_authorized"] is False
+
+
+def test_full_offset_page_cannot_prove_exhaustion_at_budget_limit():
+    def read(endpoint, params):
+        assert endpoint == "TradesHistory" and params["ofs"] == 0
+        return {"error": [], "result": {
+            "trades": {str(i): {"time": 150} for i in range(50)}, "count": 50,
+        }}
+
+    with pytest.raises(IncompleteHistory, match="page limit"):
+        collect_history(read, account_scope="platform:kraken", max_pages=1, history_window=(100, 200))

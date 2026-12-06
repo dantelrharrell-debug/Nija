@@ -1,5 +1,6 @@
 """Synthetic log fixtures; never import trading runtime or use credentials."""
 from datetime import datetime, timezone
+from email.message import Message
 import hashlib
 import io
 import json
@@ -10,7 +11,10 @@ import time
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, sentinel
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import HTTPSHandler
+from urllib.response import addinfourl
 
 from scripts.nija_kraken_instance_diagnostic import (
     SERVICE, RELEASE_BRANCH, IDENTITY_REQUEST, _read_regular, classify_log, identity_probe,
@@ -191,12 +195,34 @@ class InstanceDiagnosticTests(unittest.TestCase):
     def test_api_missing_authorization_never_requests(self) -> None:
         for environment, reason in (({}, "render_api_credential_unavailable"),):
             with patch.dict("os.environ", environment, clear=True), patch(
-                "scripts.nija_kraken_instance_diagnostic.urlopen"
+                "scripts.nija_kraken_instance_diagnostic._open_render_api"
             ) as request:
                 report = inspect_render_api()
                 self.assertEqual(report["failures"], [reason])
                 self.assertFalse(report["allow_new_orders"])
                 request.assert_not_called()
+
+    def test_authenticated_render_read_rejects_redirects(self) -> None:
+        destinations = []
+        fixture_marker = str(sentinel.render_read_only_fixture)
+
+        def redirect(_handler, request):
+            destinations.append(request.full_url)
+            self.assertEqual(request.get_header("Authorization"), "Bearer " + fixture_marker)
+            headers = Message()
+            headers["Location"] = "https://example.invalid/redirected"
+            response = addinfourl(io.BytesIO(b""), headers, request.full_url, 302)
+            response.msg = "Found"
+            return response
+
+        with patch.dict(os.environ, {"RENDER_API_KEY": fixture_marker}, clear=True), patch.object(
+            HTTPSHandler, "https_open", redirect,
+        ):
+            report = inspect_render_api(deployment_only=True)
+
+        self.assertEqual(destinations, ["https://api.render.com/v1/services/" + SERVICE])
+        self.assertEqual(report["failures"], ["render_api_http_302"])
+        self.assertFalse(report["allow_new_orders"])
 
     def test_missing_approved_baseline_cannot_accept_an_empty_runtime_commit(self) -> None:
         with patch("scripts.nija_kraken_instance_diagnostic.BASELINE", ""), patch.dict(
@@ -236,6 +262,37 @@ class InstanceDiagnosticTests(unittest.TestCase):
                 with self.subTest(workflow=path, source=source_path):
                     self.assertIn(digest, (repository / path).read_text())
 
+    def test_incomplete_api_log_page_never_returns_earlier_signals(self) -> None:
+        for completion in ({}, {"hasMore": True}, {"hasMore": 0}, {"hasMore": "false"}):
+            with self.subTest(completion=completion):
+                responses = [
+                    {"id": SERVICE, "ownerId": "tea-synthetic", "branch": RELEASE_BRANCH},
+                    [{"deploy": {
+                        "id": "dep-synthetic", "status": "live", "commit": {"id": BASELINE},
+                        "createdAt": "2026-11-02T00:00:00Z",
+                    }}],
+                    {"hasMore": False, "logs": [{
+                        "timestamp": "2026-11-02T00:00:01Z", "message": "KRAKEN_INITIALIZATION",
+                        "labels": [{"name": "instance", "value": SERVICE + "-zsc58"}],
+                    }]},
+                    {"logs": [], **completion},
+                ]
+                with patch.dict("os.environ", {
+                    "RENDER_API_KEY": "synthetic-only",  # pragma: allowlist secret (offline mocked HTTP fixture)
+                    "EXPECTED_RENDER_INSTANCE": SERVICE + "-7d458c8976-zsc58",
+                    "NIJA_APPROVED_RENDER_DEPLOYMENT_ID": "dep-synthetic",
+                }, clear=True), patch(
+                    "scripts.nija_kraken_instance_diagnostic._open_render_api",
+                    side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
+                ) as request:
+                    report = inspect_render_api()
+                self.assertEqual(request.call_count, 4)
+                self.assertEqual(report["status"], "BLOCKED")
+                self.assertEqual(report["log_signals"], {})
+                self.assertEqual(report["failures"], ["render_log_window_incomplete"])
+                self.assertNotIn("log_rows_returned", report)
+                self.assertFalse(report["allow_new_orders"])
+
     def test_api_logs_must_match_the_current_instance(self) -> None:
         for observed_instance, accepted in (
             ("wrong-instance", False), ("zsc58", False), (SERVICE + "-zsc58", True),
@@ -249,6 +306,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
                         "commit": {"id": BASELINE}, "createdAt": "2026-11-02T00:00:00Z",
                     }}],
                 ] + [{
+                    "hasMore": False,
                     "logs": [{
                         "timestamp": "2026-11-02T00:00:01Z",
                         "message": "EAPI:Invalid signature private-canary",
@@ -260,10 +318,21 @@ class InstanceDiagnosticTests(unittest.TestCase):
                     "EXPECTED_RENDER_INSTANCE": SERVICE + "-7d458c8976-zsc58",
                     "NIJA_APPROVED_RENDER_DEPLOYMENT_ID": "dep-synthetic",
                 }, clear=True), patch(
-                    "scripts.nija_kraken_instance_diagnostic.urlopen",
+                    "scripts.nija_kraken_instance_diagnostic._open_render_api",
                     side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
-                ):
+                ) as request:
                     report = inspect_render_api()
+                self.assertEqual(request.call_count, 11)
+                windows = set()
+                for call in request.call_args_list[2:]:
+                    query = parse_qs(urlsplit(call.args[0].full_url).query)
+                    self.assertEqual(query.get("instance"), [SERVICE + "-zsc58"])
+                    self.assertEqual(query.get("type"), ["app"])
+                    self.assertEqual(query.get("resource"), [SERVICE])
+                    self.assertEqual(query.get("startTime"), ["2026-11-02T00:00:00Z"])
+                    windows.add(query["endTime"][0])
+                self.assertEqual(len(windows), 1)
+                self.assertTrue(windows.pop().endswith("Z"))
                 self.assertEqual("INVALID_SIGNATURE" in report["log_signals"], accepted)
                 self.assertNotIn("private-canary", json.dumps(report))
                 self.assertNotIn("synthetic-only", json.dumps(report))
@@ -280,7 +349,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
                         "id": "dep-synthetic", "status": "live",
                         "commit": {"id": BASELINE}, "createdAt": "2026-11-02T00:00:00Z",
                     }}],
-                    {"logs": [
+                    {"hasMore": False, "logs": [
                         {
                             "timestamp": "2026-11-02T00:00:01Z",
                             "message": "KRAKEN_INITIALIZATION",
@@ -301,13 +370,13 @@ class InstanceDiagnosticTests(unittest.TestCase):
                             "labels": [{"name": "instance", "value": SERVICE + "-zsc58"}],
                         },
                     ]},
-                ] + [{"logs": []}] * 8
+                ] + [{"hasMore": False, "logs": []}] * 8
                 with patch.dict(os.environ, {
                     "RENDER_API_KEY": "synthetic-only",  # pragma: allowlist secret (offline mocked HTTP fixture)
                     "EXPECTED_RENDER_INSTANCE": expected_instance,
                     "NIJA_APPROVED_RENDER_DEPLOYMENT_ID": "dep-synthetic",
                 }, clear=True), patch(
-                    "scripts.nija_kraken_instance_diagnostic.urlopen",
+                    "scripts.nija_kraken_instance_diagnostic._open_render_api",
                     side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
                 ):
                     report = inspect_render_api()
@@ -321,7 +390,7 @@ class InstanceDiagnosticTests(unittest.TestCase):
             [{"deploy": {"id": "dep-current", "status": "live", "commit": {"id": "b" * 40}}}],
         ]
         with patch.dict(os.environ, {"RENDER_API_KEY": "synthetic-only"}, clear=True), patch(  # pragma: allowlist secret (offline mocked HTTP fixture)
-            "scripts.nija_kraken_instance_diagnostic.urlopen",
+            "scripts.nija_kraken_instance_diagnostic._open_render_api",
             side_effect=[io.BytesIO(json.dumps(row).encode()) for row in responses],
         ) as request:
             report = inspect_render_api(deployment_only=True)

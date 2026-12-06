@@ -85,7 +85,7 @@ All tests passed successfully:
 
 ```
 ✅ Dust Identification: PASSED
-✅ Cap Excess Identification: PASSED  
+✅ Cap Excess Identification: PASSED
 ✅ Per-User Cap Logic: PASSED
 ✅ Safety Verification: PASSED
 

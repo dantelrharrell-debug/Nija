@@ -228,7 +228,10 @@ def test_precommit_failure_propagates_and_reports_real_outcome():
     assert run["id"] == "precommit"
     assert run["run"] == "python -S scripts/run_precommit_validation.py --report pre-commit-report.json"
     from scripts.run_precommit_validation import COMMAND
-    assert COMMAND == ["pre-commit", "run", "--all-files", "--show-diff-on-failure"]
+    assert COMMAND == [
+        sys.executable, "-I", "-m", "pre_commit", "run",
+        "--all-files", "--show-diff-on-failure",
+    ]
     assert "continue-on-error" not in job
     assert all("continue-on-error" not in step for step in steps)
     assert "|| true" not in run["run"]

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 import pytest
 
@@ -92,9 +92,13 @@ def test_all_three_venues_rotate_every_eligible_ticker_without_trading(market_fi
     assert final["venues"]["coinbase"]["catalog_count"] == 23
     assert final["venues"]["okx"]["catalog_count"] == 43
     assert all(v["coverage_pct_24h"] == 100.0 for v in final["venues"].values())
-    assert any("0/public/Ticker?pair=" in url for url in calls)
-    assert any("api.exchange.coinbase.com" in url for url in calls)
-    assert any("api/v5/market/tickers?" in url for url in calls)
+    hosts = {urlparse(url).hostname for url in calls}
+    assert hosts <= {"api.kraken.com", "api.exchange.coinbase.com", "www.okx.com"}
+    assert any(urlparse(url).hostname == "api.kraken.com" and urlparse(url).path == "/0/public/Ticker"
+               for url in calls)
+    assert any(urlparse(url).hostname == "api.exchange.coinbase.com" for url in calls)
+    assert any(urlparse(url).hostname == "www.okx.com" and urlparse(url).path == "/api/v5/market/tickers"
+               for url in calls)
 
 
 def test_observer_runs_when_live_execution_is_blocked(monkeypatch, market_fixture):
@@ -134,23 +138,21 @@ def test_catalog_api_failure_does_not_claim_completed_coverage(monkeypatch):
 def test_only_literal_exchange_public_hosts_and_get_method(monkeypatch):
     requests = []
 
-    class Response:
-        def __enter__(self):
-            return self
+    from email.message import Message
+    from io import BytesIO
+    from urllib.request import HTTPSHandler
+    from urllib.response import addinfourl
 
-        def __exit__(self, *_a):
-            return None
-
-        def read(self, _max_bytes):
-            return json.dumps({"ok": True}).encode()
-
-    def fake_urlopen(request, timeout):
+    def fixture_https(self, request):
         requests.append(request)
         assert request.get_method() == "GET"
+        assert request.timeout == 4.0
         assert not any(k.lower() in ("authorization", "api-key", "api-sign") for k, _ in request.header_items())
-        return Response()
+        response = addinfourl(BytesIO(b'{"ok": true}'), Message(), request.full_url, 200)
+        response.msg = ""
+        return response
 
-    monkeypatch.setattr(observer, "urlopen", fake_urlopen)
+    monkeypatch.setattr(HTTPSHandler, "https_open", fixture_https)
     assert observer._http_json("https://api.kraken.com/0/public/AssetPairs") == {"ok": True}
     assert len(requests) == 1
     with pytest.raises(ValueError, match="host_not_allowed"):
@@ -169,3 +171,31 @@ def test_render_liveness_config_still_disables_live_heartbeat_orders():
     assert "import bot." not in scanner and "from bot." not in scanner
     assert "place_market_order" not in scanner and "submit_order" not in scanner
     assert '"trading_authority_unchanged": True' in scanner
+
+
+def test_market_request_does_not_follow_redirect(monkeypatch):
+    from email.message import Message
+    from io import BytesIO
+    from urllib.error import HTTPError
+    from urllib.request import HTTPSHandler
+    from urllib.response import addinfourl
+
+    requests = []
+    endpoint = "https://api.kraken.com/0/public/AssetPairs"
+
+    def fixture_https(self, request):
+        requests.append(request.full_url)
+        headers = Message()
+        if request.full_url == endpoint:
+            headers["Location"] = "https://www.okx.com/fixture"
+            response = addinfourl(BytesIO(b""), headers, request.full_url, 302)
+        else:
+            response = addinfourl(BytesIO(b'{"fixture": true}'), headers, request.full_url, 200)
+        response.msg = ""
+        return response
+
+    monkeypatch.setattr(HTTPSHandler, "https_open", fixture_https)
+    with pytest.raises(HTTPError) as caught:
+        observer._http_json(endpoint)
+    assert caught.value.code == 302
+    assert requests == [endpoint]

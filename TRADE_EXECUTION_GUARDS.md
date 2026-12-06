@@ -1,6 +1,6 @@
 # Trade Execution Guards - Implementation Guide
 
-> **⚠️ NOTE:** This document contains references to a deprecated copy trading feature.  
+> **⚠️ NOTE:** This document contains references to a deprecated copy trading feature.
 > NIJA now uses an independent trading model. See [USER_FAQ.md](USER_FAQ.md) for details.
 
 ## Overview

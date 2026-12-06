@@ -116,7 +116,7 @@ def _credential_key(broker: Any) -> tuple[str, bool]:
             key, proven = helper(broker)
             return str(key or ""), bool(proven)
     except Exception:
-        pass
+        return "", False
     return "", False
 
 
@@ -129,6 +129,14 @@ def _valid_balance_response(response: Any) -> bool:
     return isinstance(response.get("result"), Mapping)
 
 
+def _failure_serial(broker: Any) -> int | None:
+    """Return v286's authoritative failure serial, or None when unreadable."""
+    try:
+        return int(getattr(broker, "_nija_authoritative_position_failure_serial_v286", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+
+
 def _record_observation(broker: Any, response: Any) -> bool:
     if not _valid_balance_response(response):
         return False
@@ -136,11 +144,13 @@ def _record_observation(broker: Any, response: Any) -> bool:
     if not key or not proven:
         return False
     now = time.monotonic()
+    failure_serial = _failure_serial(broker)
     with _LOCK:
         _OBSERVATIONS[key] = {
             "identity": object(),
             "response": _clone(response),
             "observed_at": now,
+            "failure_serial": failure_serial,
             "account": str(getattr(broker, "account_identifier", "unknown") or "unknown"),
         }
         if len(_OBSERVATIONS) > 64:
@@ -169,6 +179,13 @@ def _fresh_observation(broker: Any, *, not_before: float) -> dict[str, Any] | No
             return None
         if observed_at + _epoch_slack_s() < max(0.0, float(not_before or 0.0)):
             return None
+        # An authenticated failure recorded after this Balance was observed
+        # (for example, local read contention rejecting this same response)
+        # supersedes it. Never hand a pre-failure response to a later flight.
+        recorded_serial = row.get("failure_serial")
+        if recorded_serial is None or recorded_serial != _failure_serial(broker):
+            _OBSERVATIONS.pop(key, None)
+            return None
         response = row.get("response")
         if not _valid_balance_response(response):
             return None
@@ -176,6 +193,7 @@ def _fresh_observation(broker: Any, *, not_before: float) -> dict[str, Any] | No
             "identity": row.get("identity"),
             "response": _clone(response),
             "observed_at": observed_at,
+            "failure_serial": row.get("failure_serial"),
             "age_s": age,
             "account": str(row.get("account") or "unknown"),
         }
@@ -266,7 +284,9 @@ def _patch_v286_finish_flight() -> bool:
     @wraps(original)
     def finish_auth_flight_v312(flight: dict[str, Any], broker: Any) -> None:
         started_at = _float(flight.get("started_at")) if isinstance(flight, dict) else 0.0
-        observation = _fresh_observation(broker, not_before=started_at)
+        with v286._AUTH_LOCK:
+            initial_epoch = _snapshot_epoch(broker)
+            observation = _fresh_observation(broker, not_before=started_at)
         if observation is None or observation.get("identity") is None:
             return original(flight, broker)
 
@@ -276,7 +296,12 @@ def _patch_v286_finish_flight() -> bool:
             rows = _build_observation_rows(broker, observation)
             with v286._AUTH_LOCK, _LOCK:
                 fresh = _fresh_observation(broker, not_before=started_at)
-                if fresh is not None and fresh.get("identity") is observation["identity"]:
+                if (
+                    not flight.get("retired")
+                    and _snapshot_epoch(broker) == initial_epoch
+                    and fresh is not None
+                    and fresh.get("identity") is observation["identity"]
+                ):
                     generation = v286._record_snapshot_success(broker, rows)
                     flight["result"] = v286._PublishedBalanceRows(rows, generation)
                     flight["error"] = None
@@ -287,13 +312,14 @@ def _patch_v286_finish_flight() -> bool:
         except Exception as exc:
             LOGGER.warning(
                 "KRAKEN_BALANCE_EPOCH_V312_HANDOFF_DEFERRED marker=%s account=%s source=new_flight_pre_read "
-                "error=%s:%s fallback=normal_authoritative_read fail_closed=true readiness_granted=false",
+                "error_type=%s fallback=normal_authoritative_read fail_closed=true readiness_granted=false",
                 MARKER,
                 str(getattr(broker, "account_identifier", "unknown") or "unknown"),
                 type(exc).__name__,
-                exc,
             )
-            return original(flight, broker)
+            # Leave the handler before the fallback so a failure in it does
+            # not render the private handoff error as an exception context.
+            fresh = None
         if fresh is None:
             return original(flight, broker)
         _log_handoff(broker, fresh, rows, "new_flight_pre_read")
@@ -342,14 +368,13 @@ def _patch_v286_authoritative_positions() -> bool:
             except Exception as exc:
                 LOGGER.warning(
                     "KRAKEN_BALANCE_EPOCH_V312_HANDOFF_DEFERRED marker=%s account=%s "
-                    "source=bounded_wait_timeout_recovery error=%s:%s "
+                    "source=bounded_wait_timeout_recovery error_type=%s "
                     "original_timeout_preserved=true fail_closed=true readiness_granted=false",
                     MARKER,
                     str(getattr(broker, "account_identifier", "unknown") or "unknown"),
                     type(exc).__name__,
-                    exc,
                 )
-                raise timeout_exc from exc
+                raise timeout_exc from None
             if fresh is None:
                 raise
             _log_handoff(broker, fresh, rows, "bounded_wait_timeout_recovery")

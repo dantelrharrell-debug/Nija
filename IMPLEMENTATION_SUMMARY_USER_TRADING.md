@@ -3,7 +3,7 @@
 ## Problem Statement
 
 Enable NIJA to actively manage and sell positions for individual user accounts:
-- Trader-daivon_frazier  
+- Trader-daivon_frazier
 - Trader-tania_gilbert
 
 Requirements:

@@ -1,8 +1,8 @@
 # NIJA Store Listing Materials
 
-**Status date:** 2026-08-27  
-**Working title:** NIJA AI Trading  
-**Positioning:** Education-first trading software with broker-connected automation controls.  
+**Status date:** 2026-08-27
+**Working title:** NIJA AI Trading
+**Positioning:** Education-first trading software with broker-connected automation controls.
 **Do not publish claims that cannot be substantiated by the release build.**
 
 ## Core positioning

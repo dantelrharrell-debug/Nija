@@ -269,11 +269,11 @@ The simulation uses a fixed random seed (42) to ensure reproducible results for 
 
 This simulation demonstrates that the position cap enforcement deployment will:
 
-✅ Successfully reduce both users from 59/54 positions to 8 positions each  
-✅ Preserve 86.4% of total capital while eliminating 85.8% of positions  
-✅ Close primarily dust positions and small losing positions  
-✅ Keep the largest and most valuable positions  
-✅ Track all profit/loss outcomes for each closure  
-✅ Maintain account isolation and safety features  
+✅ Successfully reduce both users from 59/54 positions to 8 positions each
+✅ Preserve 86.4% of total capital while eliminating 85.8% of positions
+✅ Close primarily dust positions and small losing positions
+✅ Keep the largest and most valuable positions
+✅ Track all profit/loss outcomes for each closure
+✅ Maintain account isolation and safety features
 
 The deployment is safe, predictable, and will significantly improve capital efficiency for both users.

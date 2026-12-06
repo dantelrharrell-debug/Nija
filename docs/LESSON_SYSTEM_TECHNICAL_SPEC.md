@@ -1,7 +1,7 @@
 # NIJA Educational Onboarding System - Technical Specification
 
-**Version:** 1.0  
-**Date:** January 31, 2026  
+**Version:** 1.0
+**Date:** January 31, 2026
 **Status:** Ready for Implementation
 
 ---
@@ -59,24 +59,24 @@ interface Lesson {
   category: string;               // "getting_started", "trading_basics", etc.
   difficulty: "beginner" | "intermediate" | "advanced";
   order: number;                  // 1-50
-  
+
   // Content (YOU WRITE THIS)
   title: string;
   content: string;                // Markdown supported
   key_points: string[];
-  
+
   // Configuration
   duration_minutes: number;
   is_required: boolean;
   prerequisites: string[];        // Lesson IDs
-  
+
   // Media (URLs you provide)
   image_url?: string;
   video_url?: string;
-  
+
   // Compliance
   compliance_disclaimer?: "trading_risk" | "no_guarantee" | "not_advice" | "regulatory";
-  
+
   // Quiz (YOU WRITE THESE)
   quiz_questions: QuizQuestion[];
 }
@@ -99,7 +99,7 @@ interface Tutorial {
   name: string;                   // YOU WRITE
   description: string;            // YOU WRITE
   tutorial_type: "onboarding" | "feature_intro" | "workflow";
-  
+
   steps: TutorialStep[];          // YOU WRITE THESE
 }
 
@@ -222,19 +222,19 @@ content/
   "order": 1,
   "is_required": true,
   "prerequisites": [],
-  
+
   "content": "# YOUR LESSON TITLE\n\nYOUR LESSON CONTENT HERE (Markdown format)...",
-  
+
   "key_points": [
     "Key point 1 - YOU WRITE",
     "Key point 2 - YOU WRITE",
     "Key point 3 - YOU WRITE"
   ],
-  
+
   "image_url": "https://cdn.nija.app/lessons/gs_001.jpg",
   "video_url": null,
   "compliance_disclaimer": "trading_risk",
-  
+
   "quiz_questions": [
     {
       "question_id": "gs_001_q1",
@@ -264,7 +264,7 @@ content/
   "tutorial_type": "onboarding",
   "trigger": "on_first_launch",
   "is_required": true,
-  
+
   "steps": [
     {
       "step_id": "welcome_1",

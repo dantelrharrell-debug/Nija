@@ -1,6 +1,6 @@
 # NIJA Mobile Data Inventory
 
-**Status date:** 2026-08-27  
+**Status date:** 2026-08-27
 **Purpose:** Working source of truth for privacy review, Apple App Privacy, Google Play Data Safety, deletion testing, security review, and counsel.
 
 > This is a technical inventory, not a legal conclusion. Before submission, reconcile it against the exact production release build, production database schema, observability stack, payment configuration, push provider, analytics SDKs, AI/LLM providers, and vendor contracts.

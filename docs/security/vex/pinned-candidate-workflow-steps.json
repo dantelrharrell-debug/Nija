@@ -1,0 +1,46 @@
+{
+  "Record whether the CVE-2026-119586 VEX record binds this exact image": {
+    "name": "Record whether the CVE-2026-119586 VEX record binds this exact image",
+    "if": "${{ !cancelled() && steps.scan-target.outcome == 'success' }}",
+    "env": {
+      "SCAN_IMAGE_ID": "${{ steps.scan-target.outputs.id }}"
+    },
+    "run": "set -euo pipefail\n# Evidence only: the record is never passed to a scanner. A mismatch\n# (any other digest, package, library or a CLI entry) is recorded as\n# binding_valid=false and does not change this job's gates.\ncontainer=$(docker create --entrypoint /bin/true \"$SCAN_IMAGE_ID\")\ntrap 'docker rm \"$container\" >/dev/null' EXIT\nstatus=0\ndocker export \"$container\" | python3 -I -S scripts/validate_vex_image_binding.py \\\n  --vex docs/security/vex/CVE-2026-119586.openvex.json \\\n  --image-id \"$SCAN_IMAGE_ID\" \\\n  --package-verification \"$RUNNER_TEMP/nija-alpine/nija-sqlite-backport/package-verification.json\" \\\n  --output \"$RUNNER_TEMP/nija-alpine/vex-image-binding.json\" || status=$?\njq -e --arg image \"$SCAN_IMAGE_ID\" '.image_id == $image and\n  .applies_or_waives_anything == false and (.binding_valid | type == \"boolean\")' \\\n  \"$RUNNER_TEMP/nija-alpine/vex-image-binding.json\" >/dev/null\necho \"vex_binding_exit=$status\"\n"
+  },
+  "Bind a draft CVE-2026-119586 VEX record to this exact scanned image": {
+    "name": "Bind a draft CVE-2026-119586 VEX record to this exact scanned image",
+    "if": "${{ !cancelled() && steps.scan-target.outcome == 'success' }}",
+    "env": {
+      "SCAN_IMAGE_ID": "${{ steps.scan-target.outputs.id }}"
+    },
+    "run": "set -euo pipefail\n# Evidence only, for owner approval and attestation: only the product\n# digest of the reviewed template is replaced with the image Grype\n# scans. The draft is never passed to a scanner and waives nothing.\nevidence=\"$RUNNER_TEMP/nija-alpine\"\npython3 -I -S scripts/bind_vex_to_image.py \\\n  --template docs/security/vex/CVE-2026-119586.openvex.json \\\n  --image-id \"$SCAN_IMAGE_ID\" \\\n  --product-name nija-isolated-alpine-runtime-candidate \\\n  --source \"Isolated Alpine runtime candidate run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT at $GITHUB_SHA\" \\\n  --output \"$evidence/vex-build-bound-draft.openvex.json\"\ncontainer=$(docker create --entrypoint /bin/true \"$SCAN_IMAGE_ID\")\ntrap 'docker rm \"$container\" >/dev/null' EXIT\nstatus=0\ndocker export \"$container\" | python3 -I -S scripts/validate_vex_image_binding.py \\\n  --vex \"$evidence/vex-build-bound-draft.openvex.json\" \\\n  --image-id \"$SCAN_IMAGE_ID\" \\\n  --package-verification \"$evidence/nija-sqlite-backport/package-verification.json\" \\\n  --output \"$evidence/vex-build-bound-binding.json\" || status=$?\njq -e --arg image \"$SCAN_IMAGE_ID\" '.image_id == $image and\n  .applies_or_waives_anything == false and (.binding_valid | type == \"boolean\")' \\\n  \"$evidence/vex-build-bound-binding.json\" >/dev/null\necho \"vex_build_bound_exit=$status\"\n"
+  },
+  "Scan the exact candidate with Trivy": {
+    "name": "Scan the exact candidate with Trivy",
+    "if": "${{ !cancelled() && steps.scan-target.outcome == 'success' }}",
+    "env": {
+      "SCAN_IMAGE_ID": "${{ steps.scan-target.outputs.id }}"
+    },
+    "run": "bash scripts/run_trivy_scan.sh image --image-src docker --format json \\\n  --output \"$RUNNER_TEMP/nija-alpine/trivy.json\" \\\n  --severity HIGH,CRITICAL \"$SCAN_IMAGE_ID\"\n"
+  },
+  "Scan the exact candidate with Grype": {
+    "name": "Scan the exact candidate with Grype",
+    "if": "${{ !cancelled() && steps.scan-target.outcome == 'success' }}",
+    "uses": "anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2",
+    "id": "grype-scan",
+    "with": {
+      "image": "docker:${{ steps.scan-target.outputs.id }}",
+      "fail-build": true,
+      "severity-cutoff": "high",
+      "cache-db": false
+    }
+  },
+  "Generate the exact-image software bill of materials": {
+    "name": "Generate the exact-image software bill of materials",
+    "if": "${{ !cancelled() && steps.scan-target.outcome == 'success' }}",
+    "env": {
+      "SCAN_IMAGE_ID": "${{ steps.scan-target.outputs.id }}"
+    },
+    "run": "set -euo pipefail\ntrivy image --image-src docker --format cyclonedx \\\n  --output \"$RUNNER_TEMP/nija-alpine/sbom.cdx.json\" \"$SCAN_IMAGE_ID\"\njq -e '.bomFormat == \"CycloneDX\" and (.components | type == \"array\" and length > 0)' \\\n  \"$RUNNER_TEMP/nija-alpine/sbom.cdx.json\" >/dev/null\n"
+  }
+}

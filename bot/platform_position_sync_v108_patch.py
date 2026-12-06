@@ -44,6 +44,8 @@ MARKER = "20260816-platform-position-sync-v108"
 _PATCH_ATTR = "_nija_platform_position_sync_v108"
 _LOCK = threading.RLock()
 _ACTIVE: set[tuple[int, int]] = set()
+_KRAKEN_WORKER_STARTED: dict[tuple[int, int], float] = {}
+_KRAKEN_REFRESH_OVERDUE_S = 30.0  # Diagnostic threshold only; not a readiness or retry limit.
 _INSTALLED = False
 _MONITOR_STARTED = False
 
@@ -198,6 +200,7 @@ def _worker(manager: Any, broker_name: str, broker: Any, key: tuple[int, int], t
         _publish_readiness(manager, source=f"v108:{trigger}:{broker_name}:final")
         with _LOCK:
             _ACTIVE.discard(key)
+            _KRAKEN_WORKER_STARTED.pop(key, None)
 
 
 def dispatch_platform_position_sync(manager: Any, *, trigger: str) -> int:
@@ -205,10 +208,31 @@ def dispatch_platform_position_sync(manager: Any, *, trigger: str) -> int:
     started = 0
     for broker_name, broker in _connected_unsynced_platform_brokers(manager):
         key = (id(manager), id(broker))
+        overdue_age = None
         with _LOCK:
-            if key in _ACTIVE:
-                continue
-            _ACTIVE.add(key)
+            active = key in _ACTIVE
+            if not active:
+                _ACTIVE.add(key)
+                if broker_name == "kraken":
+                    _KRAKEN_WORKER_STARTED[key] = time.monotonic()
+            elif broker_name == "kraken":
+                started_at = _KRAKEN_WORKER_STARTED.get(key)
+                if started_at is not None:
+                    age = time.monotonic() - started_at
+                    if age >= _KRAKEN_REFRESH_OVERDUE_S:
+                        # Emit once for this worker. This does not retire it,
+                        # reissue its read, or grant readiness.
+                        _KRAKEN_WORKER_STARTED.pop(key)
+                        overdue_age = age
+        if active:
+            if overdue_age is not None:
+                LOGGER.warning(
+                    "PLATFORM_POSITION_SYNC_V108_KRAKEN_REFRESH_OVERDUE "
+                    "marker=%s worker_age_s=%.1f duplicate_worker_started=false readiness_changed=false",
+                    MARKER,
+                    overdue_age,
+                )
+            continue
         try:
             thread = threading.Thread(
                 target=_worker,
@@ -221,6 +245,7 @@ def dispatch_platform_position_sync(manager: Any, *, trigger: str) -> int:
         except BaseException:
             with _LOCK:
                 _ACTIVE.discard(key)
+                _KRAKEN_WORKER_STARTED.pop(key, None)
             raise
     if started:
         LOGGER.info(

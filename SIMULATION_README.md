@@ -73,11 +73,11 @@ The simulation demonstrates:
 
 This simulation proves that the deployment will:
 
-✅ Successfully enforce the 8-position cap  
-✅ Preserve the vast majority of capital (86.4%)  
-✅ Close mostly dust positions and small losing positions  
-✅ Keep the largest and most valuable positions  
-✅ Track all profit/loss outcomes accurately  
+✅ Successfully enforce the 8-position cap
+✅ Preserve the vast majority of capital (86.4%)
+✅ Close mostly dust positions and small losing positions
+✅ Keep the largest and most valuable positions
+✅ Track all profit/loss outcomes accurately
 
 ## Full Documentation
 

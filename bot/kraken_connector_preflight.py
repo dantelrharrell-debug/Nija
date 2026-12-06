@@ -11,7 +11,7 @@ from bot.kraken_protected_startup_root import (
     _manifest,
     _read_protected,
 )
-from bot.kraken_startup_receipts import _receipt, verify_startup_receipt_set
+from bot.kraken_startup_receipts import approved_source_digest, verify_startup_receipt_set
 
 PASS = "protected_artifact_signatures_and_source_digest_match"
 
@@ -45,8 +45,7 @@ def inspect_protected_artifacts() -> str:
     except (OSError, ProtectedStartupDenied):
         return "protected_source_unreadable_or_unsafe"
 
-    review = _receipt(receipts["independent_review"])["payload"]
-    if review["artifact_sha256"] != hashlib.sha256(source).hexdigest():
+    if approved_source_digest(receipts) != hashlib.sha256(source).hexdigest():
         return "protected_source_digest_mismatch"
     if not verify_startup_receipt_set(receipts, trust):
         return "protected_receipts_or_runtime_scope_denied"

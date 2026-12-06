@@ -232,6 +232,8 @@ def test_requested_ledger_links_survive_every_page_pass_and_transport(cursor, di
             return {'error': [], 'result': {field: {}, 'count': 0, 'cursor': {}}}
         assert params['ledgers'] == ('true' if direct else True)
         assert params['consolidate_taker'] == ('false' if direct else False)
+        if not cursor and params['ofs'] == 2:
+            return {'error': [], 'result': {'trades': {}, 'count': 2, 'cursor': {}}}
         second = params.get('cursor') == 'next' if cursor else params['ofs'] == 1
         identity = 'fill-b' if second else 'fill-a'
         return {'error': [], 'result': {'trades': {identity: originals[identity]},
@@ -243,7 +245,11 @@ def test_requested_ledger_links_survive_every_page_pass_and_transport(cursor, di
     result = collect_from_existing_broker(broker, account_scope='platform:kraken',
                                          monitoring_category='monitoring', use_cursor=cursor,
                                          include_ledger_links=True)
-    assert len([c for c in calls if c[0] == 'TradesHistory']) == 4
+    trade_calls = [params for endpoint, params in calls if endpoint == 'TradesHistory']
+    if cursor:
+        assert [params.get('cursor') for params in trade_calls] == [None, 'next', None, 'next']
+    else:
+        assert [params['ofs'] for params in trade_calls] == [0, 1, 2, 0, 1, 2]
     assert result['history']['trades'] == originals
     assert result['ledger_links_verified'] is False
     assert result['trading_authorized'] is False

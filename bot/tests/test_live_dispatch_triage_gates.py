@@ -189,3 +189,72 @@ class TestLiveDispatchTriageGateInference(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_alert_delivery_does_not_follow_redirect(monkeypatch, caplog):
+    from email.message import Message
+    from io import BytesIO
+    from urllib.request import HTTPSHandler
+    from urllib.response import addinfourl
+
+    endpoint = "https://hooks.example.test/fixture"
+    redirected = "https://other.example.test/redirected"
+    visited = []
+
+    def synthetic_https(_handler, request):
+        visited.append((request.full_url, request.get_method()))
+        headers = Message()
+        if request.full_url == endpoint:
+            headers["Location"] = redirected
+            response = addinfourl(BytesIO(), headers, request.full_url, 302)
+        else:
+            response = addinfourl(BytesIO(b"ok"), headers, request.full_url, 200)
+        response.msg = ""
+        return response
+
+    monkeypatch.setenv("OBS_ALERT_WEBHOOK", endpoint)
+    monkeypatch.setattr(HTTPSHandler, "https_open", synthetic_https)
+    MetricCollector()._send_webhook_alert({"message": "offline", "timestamp": "fixture"})
+
+    assert visited == [(endpoint, "POST")]
+    assert endpoint not in caplog.text
+    assert redirected not in caplog.text
+
+
+def test_alert_delivery_sends_one_https_post_and_closes_response(monkeypatch):
+    import json
+    from email.message import Message
+    from io import BytesIO
+    from urllib.request import HTTPSHandler
+    from urllib.response import addinfourl
+
+    endpoint = "https://hooks.example.test/fixture"
+    calls = []
+    body = BytesIO()
+
+    def synthetic_https(_handler, request):
+        calls.append((request.full_url, request.get_method(), request.timeout, json.loads(request.data)))
+        response = addinfourl(body, Message(), request.full_url, 204)
+        response.msg = ""
+        return response
+
+    monkeypatch.setenv("OBS_ALERT_WEBHOOK", endpoint)
+    monkeypatch.setattr(HTTPSHandler, "https_open", synthetic_https)
+    MetricCollector()._send_webhook_alert({"message": "offline", "timestamp": "fixture"})
+
+    assert calls == [(endpoint, "POST", 5, {"text": "🚨 NIJA CRITICAL: offline at fixture"})]
+    assert body.closed
+
+
+def test_alert_delivery_rejects_non_https_and_user_info(monkeypatch, caplog):
+    from urllib.request import HTTPHandler, HTTPSHandler
+
+    calls = []
+    monkeypatch.setattr(HTTPHandler, "http_open", lambda _, req: calls.append(req))
+    monkeypatch.setattr(HTTPSHandler, "https_open", lambda _, req: calls.append(req))
+
+    for endpoint in ("http://hooks.example.test/fixture", "https://example@hooks.example.test/fixture"):
+        monkeypatch.setenv("OBS_ALERT_WEBHOOK", endpoint)
+        MetricCollector()._send_webhook_alert({"message": "offline", "timestamp": "fixture"})
+        assert endpoint not in caplog.text
+    assert calls == []

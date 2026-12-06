@@ -1,6 +1,6 @@
 # NIJA Terms of Service
 
-**Last Updated:** January 31, 2026  
+**Last Updated:** January 31, 2026
 **Effective Date:** January 31, 2026
 
 ## 1. Acceptance of Terms
@@ -285,15 +285,15 @@ For questions about these Terms, contact us at:
 
 BY CLICKING "I ACCEPT" OR USING THE SERVICE, YOU ACKNOWLEDGE THAT:
 
-✓ You have read and understood these Terms  
-✓ You accept all risks associated with cryptocurrency trading  
-✓ You understand you may lose money  
-✓ You are solely responsible for your trading decisions  
-✓ NIJA is not a financial advisor  
-✓ You are at least 18 years old  
-✓ You will comply with all applicable laws  
-✓ You understand automated trading carries unique risks  
-✓ You can stop trading at any time  
+✓ You have read and understood these Terms
+✓ You accept all risks associated with cryptocurrency trading
+✓ You understand you may lose money
+✓ You are solely responsible for your trading decisions
+✓ NIJA is not a financial advisor
+✓ You are at least 18 years old
+✓ You will comply with all applicable laws
+✓ You understand automated trading carries unique risks
+✓ You can stop trading at any time
 
 ---
 
@@ -304,7 +304,7 @@ BY CLICKING "I ACCEPT" OR USING THE SERVICE, YOU ACKNOWLEDGE THAT:
 ---
 
 © 2026 NIJA AI Trading LLC. All rights reserved.
-**Last Updated**: January 31, 2026  
+**Last Updated**: January 31, 2026
 **Effective Date**: January 31, 2026
 
 ## IMPORTANT NOTICE
@@ -853,19 +853,19 @@ In case of translation, the English version of these Terms controls.
 
 For questions about these Terms, please contact:
 
-**NIJA Support**  
-Email: support@nija-trading.com  
-Business Phone: 425-765-0283  
-Legal Inquiries: legal@nija-trading.com  
-Technical Support: technical@nija-trading.com  
+**NIJA Support**
+Email: support@nija-trading.com
+Business Phone: 425-765-0283
+Legal Inquiries: legal@nija-trading.com
+Technical Support: technical@nija-trading.com
 Billing Questions: billing@nija-trading.com
 
 For comprehensive support options and response times, see our [Customer Support](SUPPORT.md) page.
 
-**Mailing Address**:  
-NIJA AI Trading LLC  
-[Street Address]  
-[City, State, ZIP]  
+**Mailing Address**:
+NIJA AI Trading LLC
+[Street Address]
+[City, State, ZIP]
 [Country]
 
 ---
@@ -874,17 +874,17 @@ NIJA AI Trading LLC
 
 **BY USING NIJA, YOU ACKNOWLEDGE THAT:**
 
-✓ You have read and understood these Terms  
-✓ You agree to be bound by these Terms  
-✓ You understand the risks of automated trading  
-✓ You are eligible to use the Service  
-✓ You will use the Service in compliance with all applicable laws  
-✓ You accept all disclaimers and limitations of liability  
-✓ You agree to arbitration and waive class action rights (unless opted out)  
+✓ You have read and understood these Terms
+✓ You agree to be bound by these Terms
+✓ You understand the risks of automated trading
+✓ You are eligible to use the Service
+✓ You will use the Service in compliance with all applicable laws
+✓ You accept all disclaimers and limitations of liability
+✓ You agree to arbitration and waive class action rights (unless opted out)
 
 **IF YOU DO NOT AGREE, DO NOT USE NIJA.**
 
 ---
 
-**Last Updated**: January 31, 2026  
+**Last Updated**: January 31, 2026
 **Version**: 1.0

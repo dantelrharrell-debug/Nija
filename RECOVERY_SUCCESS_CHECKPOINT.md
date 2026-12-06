@@ -1,7 +1,7 @@
 # NIJA Verified Success & Recovery Checkpoint
 
-**Verified production window:** July 27–28, 2026  
-**Verified deployed commit:** `2fe06b40b52754d335b13c7a601225090cf4aca0`  
+**Verified production window:** July 27–28, 2026\
+**Verified deployed commit:** `2fe06b40b52754d335b13c7a601225090cf4aca0`\
 **Startup hardening commit:** `187c5ee448afc3a8fcedb2dff9ad31e9aba34fbb`
 
 This file records the strongest production state verified so far and the exact evidence required to return NIJA to that state after a regression.

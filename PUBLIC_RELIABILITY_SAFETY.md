@@ -1,6 +1,6 @@
 # NIJA Reliability & Safety - Public Trust Page
 
-**Last Updated:** February 4, 2026  
+**Last Updated:** February 4, 2026
 **Purpose:** Trust accelerator for prospective users
 
 ---
@@ -47,7 +47,7 @@ A **kill switch** is your emergency brake. One tap stops all trading immediately
 - System fails safely (pauses, doesn't continue)
 - No runaway bot scenarios
 
-**User Control:** 
+**User Control:**
 ```
 ✅ "Pause Trading" button always visible
 ✅ One tap → instant pause (< 1 second)
@@ -168,7 +168,7 @@ If retrying could succeed → RETRY (with backoff)
 ❌ Bad Design (Other Bots):
 [15:01] Error: API key invalid
 [15:01] Restarting...
-[15:02] Error: API key invalid  
+[15:02] Error: API key invalid
 [15:02] Restarting...
 [15:03] Error: API key invalid
 [15:03] Restarting...
@@ -188,10 +188,10 @@ If retrying could succeed → RETRY (with backoff)
 
 ### Why Education Comes First
 
-**The Problem:**  
+**The Problem:**
 Most trading platforms push you to deposit money and trade immediately. More trades = more fees for them. But unprepared traders lose money fast.
 
-**Our Approach:**  
+**Our Approach:**
 You can't trade with real money until you understand the risks, the strategy, and the safety mechanisms.
 
 ### Graduated Onboarding Path
@@ -229,18 +229,18 @@ You can't trade with real money until you understand the risks, the strategy, an
 
 ### What This Prevents
 
-❌ **Uninformed trading** (jumping in without understanding)  
-❌ **Unrealistic expectations** (thinking it's guaranteed profit)  
-❌ **Panic selling** (freaking out at first loss)  
-❌ **Ignoring safety features** (not knowing kill switch exists)  
+❌ **Uninformed trading** (jumping in without understanding)
+❌ **Unrealistic expectations** (thinking it's guaranteed profit)
+❌ **Panic selling** (freaking out at first loss)
+❌ **Ignoring safety features** (not knowing kill switch exists)
 ❌ **Poor risk management** (over-sizing positions)
 
 ### What This Creates
 
-✅ **Informed users** who understand the system  
-✅ **Realistic expectations** about risks and returns  
-✅ **Confident trading** with proper preparation  
-✅ **Lower churn** (educated users stay longer)  
+✅ **Informed users** who understand the system
+✅ **Realistic expectations** about risks and returns
+✅ **Confident trading** with proper preparation
+✅ **Lower churn** (educated users stay longer)
 ✅ **Better outcomes** (knowledge reduces costly mistakes)
 
 ---
@@ -428,13 +428,13 @@ We built these as **hard constraints** because they protect you from costly mist
 
 **Evaluating NIJA? Key Safety Evidence:**
 
-✅ **Zero-custody architecture** (user funds never leave exchange)  
-✅ **Multi-layer safety mechanisms** (documented and enforced)  
-✅ **Education-first onboarding** (paper trading required)  
-✅ **Transparent risk disclosure** (no profit guarantees)  
-✅ **Independent trading model** (no copy-trading regulatory issues)  
-✅ **Open documentation** (this page and 100+ other docs)  
-✅ **User control maintained** (kill switch, API revocation)  
+✅ **Zero-custody architecture** (user funds never leave exchange)
+✅ **Multi-layer safety mechanisms** (documented and enforced)
+✅ **Education-first onboarding** (paper trading required)
+✅ **Transparent risk disclosure** (no profit guarantees)
+✅ **Independent trading model** (no copy-trading regulatory issues)
+✅ **Open documentation** (this page and 100+ other docs)
+✅ **User control maintained** (kill switch, API revocation)
 ✅ **Stable operation** (no restart loops, health monitoring)
 
 **Due Diligence Resources:**
@@ -459,8 +459,8 @@ If that resonates with you, welcome aboard. 🚀
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** February 4, 2026  
+**Document Version:** 1.0
+**Last Updated:** February 4, 2026
 **For:** Public distribution (users, partners, reviewers)
 
 ---

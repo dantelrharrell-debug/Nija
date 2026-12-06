@@ -4,7 +4,7 @@
 
 This guide walks you through the process of safely transitioning NIJA from DRY_RUN mode to LIVE trading mode. The `go_live.py` script automates all pre-flight checks to ensure your system is ready for live trading.
 
-**Primary Broker:** Kraken (cryptocurrency trading)  
+**Primary Broker:** Kraken (cryptocurrency trading)
 **Secondary Broker:** Coinbase (optional, disabled by default)
 
 ## Prerequisites
@@ -60,7 +60,7 @@ User accounts allow multiple people to trade independently using NIJA's strategy
    # User: Daivon Frazier
    KRAKEN_USER_DAIVON_API_KEY=daivon_api_key_here
    KRAKEN_USER_DAIVON_API_SECRET=daivon_api_secret_here
-   
+
    # User: Tania Gilbert
    KRAKEN_USER_TANIA_API_KEY=tania_api_key_here
    KRAKEN_USER_TANIA_API_SECRET=tania_api_secret_here
@@ -201,27 +201,27 @@ Monitor these metrics every hour:
 ## Detailed Check Descriptions
 
 ### 1. DRY_RUN Mode Check
-**Purpose:** Ensures simulation mode is disabled  
-**Critical:** Yes  
+**Purpose:** Ensures simulation mode is disabled
+**Critical:** Yes
 **Remediation:** Set `DRY_RUN_MODE=false` in `.env`
 
 ### 2. Live Capital Verification
-**Purpose:** Confirms live trading is explicitly enabled  
-**Critical:** Yes  
+**Purpose:** Confirms live trading is explicitly enabled
+**Critical:** Yes
 **Remediation:** Set `LIVE_CAPITAL_VERIFIED=true` in `.env`
 
 ### 3. Broker Health Check
-**Purpose:** Validates all brokers are operational  
-**Critical:** Yes (failed brokers), Warning (degraded brokers)  
-**Remediation:** 
+**Purpose:** Validates all brokers are operational
+**Critical:** Yes (failed brokers), Warning (degraded brokers)
+**Remediation:**
 - Check broker status pages (Kraken, Coinbase, etc.)
 - Verify API credentials
 - Test connectivity manually
 - Review observability dashboard
 
 ### 4. Kraken Platform Account Check
-**Purpose:** Validates Kraken platform account credentials are configured  
-**Critical:** Yes  
+**Purpose:** Validates Kraken platform account credentials are configured
+**Critical:** Yes
 **Remediation:**
 - Set `KRAKEN_PLATFORM_API_KEY` and `KRAKEN_PLATFORM_API_SECRET` in `.env`
 - Alternative: Set legacy `KRAKEN_API_KEY` and `KRAKEN_API_SECRET`
@@ -229,16 +229,16 @@ Monitor these metrics every hour:
 - Do NOT enable "Withdraw Funds" permission
 
 ### 5. Kraken User Accounts Check
-**Purpose:** Confirms user account credentials for multi-user trading  
-**Critical:** No (Informational)  
+**Purpose:** Confirms user account credentials for multi-user trading
+**Critical:** No (Informational)
 **Remediation:**
 - Optional: Add user credentials following pattern `KRAKEN_USER_{FIRSTNAME}_API_KEY`
 - Each user needs their own Kraken API credentials
 - Configure in `config/users/retail_kraken.json` or `investor_kraken.json`
 
 ### 6. Kraken Platform Connection
-**Purpose:** Tests actual connection to Kraken API  
-**Critical:** Yes (if credentials configured), Warning (if broker not initialized)  
+**Purpose:** Tests actual connection to Kraken API
+**Critical:** Yes (if credentials configured), Warning (if broker not initialized)
 **Remediation:**
 - Verify API credentials are correct
 - Check Kraken API status at https://status.kraken.com
@@ -246,16 +246,16 @@ Monitor these metrics every hour:
 - Ensure broker is initialized in broker_manager
 
 ### 7. Adoption Failures Check
-**Purpose:** Detects user onboarding/authentication issues  
-**Critical:** No (Warning only)  
+**Purpose:** Detects user onboarding/authentication issues
+**Critical:** No (Warning only)
 **Remediation:**
 - Review observability dashboard
 - Check API credential validity
 - Verify user onboarding flow
 
 ### 8. Trading Threads Check
-**Purpose:** Ensures no trading threads are halted or deadlocked  
-**Critical:** Yes  
+**Purpose:** Ensures no trading threads are halted or deadlocked
+**Critical:** Yes
 **Remediation:**
 - Check application logs for exceptions
 - Restart halted threads
@@ -263,32 +263,32 @@ Monitor these metrics every hour:
 - Review thread status in dashboard
 
 ### 9. Capital Safety Thresholds
-**Purpose:** Validates capital reservation and safety buffers  
-**Critical:** Yes  
+**Purpose:** Validates capital reservation and safety buffers
+**Critical:** Yes
 **Remediation:**
 - Ensure `bot/capital_reservation_manager.py` is available
 - Verify safety buffer configuration (default: 20%)
 - Confirm minimum free capital settings
 
 ### 10. Multi-Account Isolation
-**Purpose:** Confirms account isolation system is operational  
-**Critical:** Yes  
+**Purpose:** Confirms account isolation system is operational
+**Critical:** Yes
 **Remediation:**
 - Ensure `bot/account_isolation_manager.py` is available
 - Verify isolation configuration
 - Test account separation
 
 ### 11. Recovery Mechanisms
-**Purpose:** Validates circuit breakers and recovery systems  
-**Critical:** Yes  
+**Purpose:** Validates circuit breakers and recovery systems
+**Critical:** Yes
 **Remediation:**
 - Ensure recovery systems are configured
 - Verify circuit breaker thresholds (default: 5 failures, 300s timeout)
 - Test recovery flows
 
 ### 12. Emergency Stop Check
-**Purpose:** Ensures no emergency stop file exists  
-**Critical:** Yes  
+**Purpose:** Ensures no emergency stop file exists
+**Critical:** Yes
 **Remediation:** Remove `EMERGENCY_STOP` file if present
 
 ## Environment Configuration

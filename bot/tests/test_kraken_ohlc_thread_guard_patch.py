@@ -96,5 +96,37 @@ class TestBackgroundWorkerThreadStartGuard(unittest.TestCase):
             first.join(timeout=2)
 
 
+class TestKrakenOHLCTransport(unittest.TestCase):
+    def test_thread_guard_rejects_public_candle_redirect(self):
+        from email.message import Message
+        from io import BytesIO
+        from urllib.error import HTTPError
+        from urllib.request import HTTPSHandler
+        from urllib.response import addinfourl
+
+        from bot import kraken_ohlc_thread_guard_patch as guard
+
+        visited = []
+
+        def fixture_https(_handler, request):
+            visited.append(request.full_url)
+            headers = Message()
+            if len(visited) == 1:
+                headers["Location"] = "https://example.invalid/fixture"
+                response = addinfourl(BytesIO(), headers, request.full_url, 302)
+            else:
+                response = addinfourl(
+                    BytesIO(b'{"error":[],"result":{"XXBTZUSD":[],"last":1}}'),
+                    headers, request.full_url, 200,
+                )
+            response.msg = ""
+            return response
+
+        with patch.object(HTTPSHandler, "https_open", fixture_https):
+            with self.assertRaises(HTTPError) as refused:
+                guard._public_ohlc_rest("XBTUSD", 5, 2.0)
+        self.assertEqual(refused.exception.code, 302)
+        self.assertEqual(visited, ["https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=5"])
+
 if __name__ == "__main__":
     unittest.main()

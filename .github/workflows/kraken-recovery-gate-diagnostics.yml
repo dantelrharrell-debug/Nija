@@ -70,13 +70,13 @@ jobs:
                   or os.environ.get('RENDER_GIT_COMMIT') != os.environ.get('NIJA_APPROVED_RENDER_COMMIT')):
               raise SystemExit('BLOCKED: independently approved deployment changed')
 
-          def checked_file(label, path, expected):
+          def checked_file(label, path, *expected):
               p = Path(path)
               safe = False
               try:
                   info = p.lstat()
                   safe = stat.S_ISREG(info.st_mode) and not p.is_symlink()
-                  matched = safe and hashlib.sha256(p.read_bytes()).hexdigest() == expected
+                  matched = safe and hashlib.sha256(p.read_bytes()).hexdigest() in expected
               except (OSError, ValueError):
                   matched = False
               print(label + ('_MATCH' if matched else '_MISSING_OR_CHANGED'))
@@ -90,11 +90,22 @@ jobs:
                       print('HISTORY_SOURCE_NOT_A_REGULAR_FILE')
               return matched
 
-          all_sources_ok = all((
-              checked_file('PREFLIGHT_SOURCE', '/app/bot/kraken_sqlite_readonly_preflight_v488.py',
-                           '89a1213bb4048109b3722b3d6f80b3882a8aa8c9975ff789e868e9dd7b8845ae'),
-              checked_file('HISTORY_SOURCE', '/app/bot/kraken_live_history_recovery.py',
-                           '57f2d361ae421bc8376bdc309e4fc10d1b1b75888d67eb01f161dab44e88d220'),
+          # Exact-commit (preflight, history) source maps: deployed production
+          # 37ec05484 and the PR candidate. Both digests must come from the same
+          # map; mixed or other byte sequences stay blocked.
+          source_maps = (
+              ('c63c84fab8b84aca8322d61ac498e84a744add50bb4adc2a24e310a8a9de9835',
+               '57f2d361ae421bc8376bdc309e4fc10d1b1b75888d67eb01f161dab44e88d220'),
+              ('c0bbb6cb6f5fbd57faa03580fae4e1a9c89359fada89055396f7db47f524b19d',
+               'e3942b8ad1f58315bc9da0572e00638e8c11dfa582f09468b38909d51e7e1e02'),
+          )
+          source_map_ok = any(
+              checked_file('PREFLIGHT_SOURCE', '/app/bot/kraken_sqlite_readonly_preflight_v488.py', preflight)
+              and checked_file('HISTORY_SOURCE', '/app/bot/kraken_live_history_recovery.py', history)
+              for preflight, history in source_maps
+          )
+          print('SOURCE_MAP_' + ('MATCH' if source_map_ok else 'MISSING_OR_MIXED'))
+          all_sources_ok = source_map_ok and all((
               checked_file('CURRENT_INVENTORY_SOURCE', '/app/bot/kraken_current_inventory.py',
                            'a00d541ffb6382145fba6c329cce8281f4729b3fea9724a9b814bba1bc58e72d'),
               checked_file('HISTORY_JOURNAL_SOURCE', '/app/bot/kraken_history_response_journal.py',

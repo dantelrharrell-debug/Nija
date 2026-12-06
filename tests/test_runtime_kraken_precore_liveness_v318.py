@@ -37,7 +37,8 @@ def test_v318_precore_path_is_patch_only_and_has_no_direct_broker_io_calls() -> 
         "runtime_kraken_cost_basis_bulk_v288_patch",
         "runtime_kraken_authoritative_snapshot_ownership_v305_patch",
     )
-    positions = [text.index(name) for name in required_order]
+    # Match the ("bot.<module>", "<label>") install entries, not earlier helper lookups.
+    positions = [text.index(f'("bot.{name}", "') for name in required_order]
     assert positions == sorted(positions)
 
     # v288 chains v304 and v305 chains v306. The pre-core certificate must

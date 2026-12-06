@@ -140,6 +140,7 @@ class UniversalExitFillReconciliationV67Tests(unittest.TestCase):
         )
         module = types.ModuleType("bot.multi_account_broker_manager")
         module.multi_account_broker_manager = manager
+        module.get_broker_manager = lambda: manager
 
         universal = types.SimpleNamespace(_register_broker=lambda value: None)
         with unittest.mock.patch.dict(sys.modules, {"bot.multi_account_broker_manager": module}):

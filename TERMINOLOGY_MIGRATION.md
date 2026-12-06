@@ -40,7 +40,7 @@ Align NIJA's terminology with Apple's requirements for transparency and user exp
    - One account controls others
    - Signal distribution service
    - Managed account arrangement
-   
+
 2. **Regulatory Classification Risks:**
    - May classify system as "signal service"
    - May trigger broker-dealer regulations
@@ -103,7 +103,7 @@ find . -type f \( -name "*.py" -o -name "*.js" -o -name "*.jsx" -o -name "*.ts" 
   -exec sed -i 's/master_balance/platform_balance/g' {} \;
   -exec sed -i 's/MASTER_/PLATFORM_/g' {} \;
 
-# Documentation files  
+# Documentation files
 find . -type f -name "*.md" \
   -exec sed -i 's/platform account/platform account/gi' {} \;
   -exec sed -i 's/Platform Account/Platform Account/g' {} \;
@@ -150,7 +150,7 @@ def get_platform_api_key():
     """Get platform API key with backward compatibility"""
     # Try new name first
     api_key = os.getenv('KRAKEN_PLATFORM_API_KEY')
-    
+
     # Fallback to old name with deprecation warning
     if not api_key:
         api_key = os.getenv('KRAKEN_PLATFORM_API_KEY')
@@ -159,7 +159,7 @@ def get_platform_api_key():
                 "⚠️  KRAKEN_PLATFORM_API_KEY is deprecated. "
                 "Please use KRAKEN_PLATFORM_API_KEY instead."
             )
-    
+
     return api_key
 ```
 
@@ -188,12 +188,12 @@ Hi [User],
 
 We're updating NIJA's terminology to better reflect how the system works:
 
-OLD: "Platform Account" 
+OLD: "Platform Account"
 NEW: "Platform Account"
 
 What this means:
 • The "platform account" is the system-operated account
-• Your account is a "user account"  
+• Your account is a "user account"
 • Both types use the same independent trading algorithm
 • No changes to how the system works - only terminology
 
@@ -292,7 +292,7 @@ grep -ri "MASTER_" --exclude-dir=.git --exclude="*.md" .
 ### Manual Checks
 - [ ] Read through startup logs - no "master" terminology
 - [ ] Check dashboard UI - shows "platform account"
-- [ ] Check mobile app - shows "platform account"  
+- [ ] Check mobile app - shows "platform account"
 - [ ] Check email templates - uses new terminology
 - [ ] Check error messages - uses new terminology
 
@@ -392,7 +392,7 @@ pre-commit run check-terminology --all-files
 
 ---
 
-**Migration Owner**: Development Team  
-**Legal Review**: Required before deployment  
-**Target Completion**: 14 days from start  
+**Migration Owner**: Development Team
+**Legal Review**: Required before deployment
+**Target Completion**: 14 days from start
 **Last Updated**: February 1, 2026

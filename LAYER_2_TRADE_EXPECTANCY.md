@@ -80,10 +80,10 @@ if self.quality_gate:
 if self.profit_protection:
     # Check partial exits
     exit_action = self.profit_protection.check_partial_exit(...)
-    
+
     # Check break-even move
     new_stop = self.profit_protection.check_breakeven_move(...)
-    
+
     # Check stagnation
     stagnation_reason = self.profit_protection.check_stagnation_exit(...)
 ```
@@ -347,6 +347,6 @@ A: Winners are exempt from stagnation exits if they're above profit thresholds.
 ## See Also
 
 - `bot/trade_quality_gate.py` - Implementation
-- `bot/profit_protection_system.py` - Implementation  
+- `bot/profit_protection_system.py` - Implementation
 - `bot/market_readiness_gate.py` - Layer 1 foundation
 - `MARKET_READINESS_GATE.md` - Layer 1 documentation

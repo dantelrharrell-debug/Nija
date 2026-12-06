@@ -74,7 +74,7 @@ if MIN_NOTIONAL_GATE_AVAILABLE:
         is_stop_loss=False,
         broker_name="coinbase"
     )
-    
+
     if not is_valid:
         logger.warning(f"❌ Entry rejected: {reason}")
         return None

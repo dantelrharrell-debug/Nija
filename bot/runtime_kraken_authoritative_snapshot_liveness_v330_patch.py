@@ -133,20 +133,42 @@ def _patch_timeout_epoch_recovery() -> bool:
     @wraps(original)
     def authoritative_positions_v330(broker: Any):
         retry_started = time.monotonic()
+        v312 = _v312()
+        with v286._AUTH_LOCK:
+            previous_flight = v286._AUTH_FLIGHTS.get(id(broker))
+            initial_epoch = v312._snapshot_epoch(broker)
         try:
             return original(broker)
         except TimeoutError as timeout_exc:
-            flight_started = _flight_started_at(broker, retry_started)
             try:
-                v312 = _v312()
-                getter = getattr(v312, "_fresh_observation", None)
-                rows_builder = getattr(v312, "_rows_from_observation", None)
-                if not callable(getter) or not callable(rows_builder):
-                    raise timeout_exc
-                observation = getter(broker, not_before=flight_started)
-                if not isinstance(observation, dict):
-                    raise timeout_exc
-                rows = rows_builder(broker, observation)
+                with v286._AUTH_LOCK:
+                    flight = v286._AUTH_FLIGHTS.get(id(broker))
+                    if not isinstance(flight, dict) or flight.get("retired") or flight["event"].is_set():
+                        raise timeout_exc
+                    flight_started = _float(flight.get("started_at"))
+                    if flight_started <= 0.0 or (
+                        flight is not previous_flight and flight_started < retry_started
+                    ):
+                        raise timeout_exc
+                    observation = v312._fresh_observation(broker, not_before=flight_started)
+                    if not isinstance(observation, dict) or observation.get("identity") is None:
+                        raise timeout_exc
+                # Public price lookups can outlast the observation or race
+                # a newer authenticated result. Recheck all ownership and
+                # evidence before writing through the existing v286 owner.
+                rows = v312._build_observation_rows(broker, observation)
+                with v286._AUTH_LOCK, v312._LOCK:
+                    fresh = v312._fresh_observation(broker, not_before=flight_started)
+                    if (
+                        v286._AUTH_FLIGHTS.get(id(broker)) is not flight
+                        or flight.get("retired")
+                        or flight["event"].is_set()
+                        or v312._snapshot_epoch(broker) != initial_epoch
+                        or fresh is None
+                        or fresh.get("identity") is not observation["identity"]
+                    ):
+                        raise timeout_exc
+                    v286._record_snapshot_success(broker, rows)
                 LOGGER.critical(
                     "KRAKEN_AUTHORITATIVE_V330_SAME_FLIGHT_HANDOFF marker=%s account=%s held_assets=%d "
                     "flight_age_s=%.3f retry_age_s=%.3f observation_age_s=%.3f "

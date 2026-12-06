@@ -459,6 +459,7 @@ def verify_snapshot(
                 if restored_journal != journal_counts:
                     raise ValueError("submission journal restore did not preserve table counts")
     result = dict(manifest)
+    result["verified_archive_sha256"] = digest.hexdigest()
     if exercise_restore:
         result["isolated_restore_test_verified"] = True
         result["off_host_backup_verified"] = False

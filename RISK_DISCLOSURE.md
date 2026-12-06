@@ -368,20 +368,20 @@ If you have questions about risks:
 
 BY PROCEEDING TO USE LIVE TRADING, YOU ACKNOWLEDGE:
 
-☑ I have read this Risk Disclosure Statement in full  
-☑ I understand cryptocurrency trading involves substantial risk of loss  
-☑ I understand I may lose some or all of my capital  
-☑ I understand past performance does not guarantee future results  
-☑ I understand automated trading has unique risks  
-☑ I understand NIJA makes no guarantees of profitability  
-☑ I understand NIJA is not a financial advisor  
-☑ I am solely responsible for my trading decisions  
-☑ I have considered my financial situation and risk tolerance  
-☑ I am using only money I can afford to lose  
-☑ I understand I can stop trading at any time  
-☑ I will monitor my account regularly  
-☑ I will use appropriate risk management  
-☑ I have sought independent advice if needed  
+☑ I have read this Risk Disclosure Statement in full
+☑ I understand cryptocurrency trading involves substantial risk of loss
+☑ I understand I may lose some or all of my capital
+☑ I understand past performance does not guarantee future results
+☑ I understand automated trading has unique risks
+☑ I understand NIJA makes no guarantees of profitability
+☑ I understand NIJA is not a financial advisor
+☑ I am solely responsible for my trading decisions
+☑ I have considered my financial situation and risk tolerance
+☑ I am using only money I can afford to lose
+☑ I understand I can stop trading at any time
+☑ I will monitor my account regularly
+☑ I will use appropriate risk management
+☑ I have sought independent advice if needed
 
 ---
 

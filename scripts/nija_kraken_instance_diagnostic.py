@@ -19,7 +19,7 @@ import stat
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 SERVICE = "srv-d98dsr5aeets73fpbaqg"
 BASELINE = os.environ.get("NIJA_APPROVED_RENDER_COMMIT", "")
@@ -273,6 +273,17 @@ def inspect_instance() -> dict:
     return result
 
 
+class _RenderRedirectHandler(HTTPRedirectHandler):
+    """Keep authenticated reads on the fixed Render API endpoint."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
+        return None
+
+
+def _open_render_api(request: Request, *, timeout: int):
+    return build_opener(_RenderRedirectHandler()).open(request, timeout=timeout)
+
+
 def inspect_render_api(*, deployment_only: bool = False) -> dict:
     """Fetch sanitized live-deploy metadata and exact-instance logs from Render."""
     result = {
@@ -288,7 +299,7 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
         request = Request("https://api.render.com/v1/" + path, headers={
             "Authorization": "Bearer " + token, "Accept": "application/json",
         })
-        with urlopen(request, timeout=20) as response:
+        with _open_render_api(request, timeout=20) as response:
             data = response.read(MAX_BYTES + 1)
             if len(data) > MAX_BYTES:
                 raise ValueError("render_response_budget_exceeded")
@@ -337,7 +348,10 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
         seen: set[str] = set()
         observed_instances: set[str] = set()
         matching_full_instances: set[str] = set()
-        result["log_rows_returned"] = 0
+        log_rows_returned = 0
+        window_end = datetime.fromtimestamp(
+            result["observed_at_epoch"], tz=timezone.utc
+        ).isoformat().replace("+00:00", "Z")
         # Fixed searches bound response size and avoid unrelated customer logs.
         for text in (
             "KRAKEN_INITIALIZATION", "KRAKEN_NONCE_STARTUP", "PRETRADE_INDEPENDENT",
@@ -346,14 +360,18 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
             "Price fetch failed",
         ):
             query = urlencode({
-                "ownerId": owner, "resource": SERVICE,
-                "text": text, "limit": 100, "direction": "backward",
-                "startTime": live[0]["createdAt"],
+                "ownerId": owner, "resource": SERVICE, "instance": instance_label,
+                "type": "app", "text": text, "limit": 100, "direction": "backward",
+                "startTime": live[0]["createdAt"], "endTime": window_end,
             })
             response = get("logs?" + query)
-            if not isinstance(response, dict) or not isinstance(response.get("logs"), list):
+            if (not isinstance(response, dict) or not isinstance(response.get("logs"), list)
+                    or len(response["logs"]) > 100):
                 raise ValueError("render_log_response_invalid")
-            result["log_rows_returned"] += len(response["logs"])
+            if response.get("hasMore") is not False:
+                result["failures"].append("render_log_window_incomplete")
+                return result
+            log_rows_returned += len(response["logs"])
             for row in response["logs"]:
                 if not isinstance(row, dict):
                     raise ValueError("render_log_response_invalid")
@@ -396,6 +414,7 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
                     continue
                 seen.add(identity)
                 counts.update(classify_log(stamp + " " + message, since=0))
+        result["log_rows_returned"] = log_rows_returned
         result["log_signals"] = dict(counts)
         result["observed_log_instances"] = sorted(observed_instances)
         result["status"] = "DIAGNOSTIC_ONLY"
@@ -405,7 +424,7 @@ def inspect_render_api(*, deployment_only: bool = False) -> dict:
         result["failures"].append("render_api_http_" + str(exc.code))
         if exc.code == 400:
             detail = exc.read(4096).decode("utf-8", errors="replace").lower()
-            for parameter in ("ownerid", "resource", "instance", "text", "starttime", "limit", "direction"):
+            for parameter in ("ownerid", "resource", "instance", "text", "starttime", "endtime", "limit", "direction"):
                 if parameter in detail:
                     result["failures"].append("render_api_rejected_parameter_" + parameter)
     except (OSError, URLError):

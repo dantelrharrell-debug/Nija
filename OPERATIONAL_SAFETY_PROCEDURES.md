@@ -1,7 +1,7 @@
 # NIJA Operational Safety Procedures
 
-**Version**: 1.0  
-**Date**: February 4, 2026  
+**Version**: 1.0
+**Date**: February 4, 2026
 **Status**: ACTIVE
 
 This document outlines operational safety procedures for the NIJA trading platform, including emergency response, alerting, and schema management.
@@ -389,5 +389,5 @@ print(monitoring.alerts[-10:])
 
 ---
 
-**Last Updated**: February 4, 2026  
+**Last Updated**: February 4, 2026
 **Review Frequency**: Monthly

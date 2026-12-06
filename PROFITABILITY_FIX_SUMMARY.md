@@ -87,8 +87,8 @@ Scenarios:
 | `PROFITABILITY_FIX_DEPLOYMENT.md` | 320 (NEW) | Deployment guide |
 | `PROFITABILITY_FIX_PATCH.diff` | 558 (NEW) | Exact patch file |
 
-**Total:** 1,336 lines (mostly new audit/documentation)  
-**Core Logic:** ~50 lines changed  
+**Total:** 1,336 lines (mostly new audit/documentation)
+**Core Logic:** ~50 lines changed
 **Risk Level:** LOW (surgical, well-tested)
 
 ---
@@ -197,10 +197,10 @@ Scenarios:
    # Option A: Git merge
    git merge copilot/start-nija-trading-bot-f70d0839-20a3-48b5-9a61-0a4faf1940f7
    git push origin main
-   
+
    # Option B: Apply patch
    git apply PROFITABILITY_FIX_PATCH.diff
-   
+
    # Option C: Railway auto-deploy
    # (push to main, Railway deploys automatically)
    ```
@@ -211,7 +211,7 @@ Scenarios:
    # - Stop-loss triggers
    # - Profit targets hit
    # - Profitability guard alerts
-   
+
    # Check metrics:
    python3 check_profit_status.py
    ```
@@ -305,9 +305,9 @@ c528f07 - Fix comment accuracy per code review
 
 ---
 
-**STATUS:** ✅ COMPLETE - READY FOR DEPLOYMENT  
-**IMPACT:** CRITICAL - Fixes unprofitable trading  
-**SAFETY:** HIGH - All checks pass, rollback plan ready  
+**STATUS:** ✅ COMPLETE - READY FOR DEPLOYMENT
+**IMPACT:** CRITICAL - Fixes unprofitable trading
+**SAFETY:** HIGH - All checks pass, rollback plan ready
 **CONFIDENCE:** 100% - Mathematically proven profitable
 
 ---

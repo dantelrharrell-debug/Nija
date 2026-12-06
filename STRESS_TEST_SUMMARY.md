@@ -3,7 +3,7 @@
 ## ✅ All Requirements Met
 
 1. ✅ **Stress-test state machine under market crash simulation**
-2. ✅ **Integrate with sector cap state layer**  
+2. ✅ **Integrate with sector cap state layer**
 3. ✅ **Design portfolio-level super-state machine**
 
 ## Deliverables

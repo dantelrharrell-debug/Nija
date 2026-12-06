@@ -1,8 +1,8 @@
 # App Review Notes for NIJA - Automated Crypto Trading
 
-**Submission Contact:** support@nija.app  
-**App Category:** Finance  
-**Age Rating:** 17+  
+**Submission Contact:** support@nija.app
+**App Category:** Finance
+**Age Rating:** 17+
 **Review Date:** February 2026
 
 ---
@@ -118,11 +118,11 @@ Users are explicitly informed that results WILL differ because:
 
 ### Key Risk Messages
 
-✅ "Substantial risk of loss - you may lose all invested capital"  
-✅ "No profit promises"  
-✅ "Past performance does not predict future results"  
-✅ "Results may differ per account"  
-✅ "Not financial advice - you are responsible for trading decisions"  
+✅ "Substantial risk of loss - you may lose all invested capital"
+✅ "No profit promises"
+✅ "Past performance does not predict future results"
+✅ "Results may differ per account"
+✅ "Not financial advice - you are responsible for trading decisions"
 ✅ "Only invest what you can afford to lose"
 
 ---
@@ -246,18 +246,18 @@ User's Phone → HTTPS → Exchange API (Coinbase/Kraken)
 
 ### Apple Financial App Requirements:
 
-✅ **Clear risk disclosure** - Multiple warnings throughout app  
-✅ **No return promises** - Explicitly stated in all disclaimers  
-✅ **Transparent operation** - Independent trading model clearly explained  
-✅ **User control** - Users maintain control via exchange accounts  
-✅ **Age restrictions** - 17+ rating, 18+/21+ age gate enforced  
-✅ **Geographic compliance** - User must confirm legal jurisdiction  
-✅ **Not financial advice** - Clearly stated throughout  
-✅ **Risk warnings visible** - First launch, activation, daily, settings  
-✅ **Terms of service** - Complete ToS included  
-✅ **Privacy policy** - Privacy policy included  
-✅ **No misleading claims** - Transparent about result variations  
-✅ **Educational content** - FAQ explains trading model  
+✅ **Clear risk disclosure** - Multiple warnings throughout app
+✅ **No return promises** - Explicitly stated in all disclaimers
+✅ **Transparent operation** - Independent trading model clearly explained
+✅ **User control** - Users maintain control via exchange accounts
+✅ **Age restrictions** - 17+ rating, 18+/21+ age gate enforced
+✅ **Geographic compliance** - User must confirm legal jurisdiction
+✅ **Not financial advice** - Clearly stated throughout
+✅ **Risk warnings visible** - First launch, activation, daily, settings
+✅ **Terms of service** - Complete ToS included
+✅ **Privacy policy** - Privacy policy included
+✅ **No misleading claims** - Transparent about result variations
+✅ **Educational content** - FAQ explains trading model
 
 ---
 
@@ -308,29 +308,29 @@ We avoid these terms:
 
 ## Summary for Quick Review
 
-**What:** Trading automation software  
-**How:** Runs algorithm on user's exchange account via API  
-**Funds:** Stay on user's exchange, never held by app  
-**Model:** Independent evaluation per account (NOT copy trading)  
-**Results:** Differ between users (clearly disclosed)  
-**Risks:** Clearly disclosed at launch, activation, daily  
-**Advice:** NOT financial advice - it's software  
-**Control:** User maintains full control via exchange  
-**Age:** 17+ rating, 18+/21+ gate  
-**Compliance:** ✅ All Apple financial app requirements met  
+**What:** Trading automation software
+**How:** Runs algorithm on user's exchange account via API
+**Funds:** Stay on user's exchange, never held by app
+**Model:** Independent evaluation per account (NOT copy trading)
+**Results:** Differ between users (clearly disclosed)
+**Risks:** Clearly disclosed at launch, activation, daily
+**Advice:** NOT financial advice - it's software
+**Control:** User maintains full control via exchange
+**Age:** 17+ rating, 18+/21+ gate
+**Compliance:** ✅ All Apple financial app requirements met
 
 ---
 
 ## Contact for Questions
 
-**Email:** support@nija.app  
-**Response Time:** Within 24 hours  
+**Email:** support@nija.app
+**Response Time:** Within 24 hours
 **Available For:** Clarifications, demo account, technical questions
 
 Thank you for your thorough review. We've designed NIJA to meet Apple's high standards while providing genuine value to users who want trading automation.
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** February 1, 2026  
+**Document Version:** 1.0
+**Last Updated:** February 1, 2026
 **Prepared For:** Apple App Review Team

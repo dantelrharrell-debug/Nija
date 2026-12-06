@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from types import SimpleNamespace
 
 
 def _module():
@@ -287,6 +288,9 @@ def test_authenticated_recovery_promotes_connected_and_writer_ready(monkeypatch)
     monkeypatch.setenv("NIJA_KRAKEN_RECOVERY_WINDOW_S", "60")
     monkeypatch.setenv("NIJA_WRITER_LEASE_GENERATION", "11")
     monkeypatch.delenv("NIJA_WRITER_FENCING_TOKEN", raising=False)
+    for key in ("NIJA_RUNTIME_TRADING_STATE", "NIJA_KRAKEN_CONNECTED", "kraken_connected",
+                "NIJA_WRITER_READY", "writer_ready"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(module, "_writer_lineage", lambda: (True, "lineage_ready_without_token generation=11"))
 
     class Broker:
@@ -395,34 +399,25 @@ def test_kraken_permission_retry_reenables_detailed_logging(monkeypatch):
     broker._hard_stop_reason = ""
     broker.register_broker = lambda *_args, **_kwargs: None
 
-    try:
-        from bot.broker_manager import AccountType, _KRAKEN_STARTUP_FSM
-        broker.account_type = AccountType.PLATFORM
-        _KRAKEN_STARTUP_FSM.begin_platform_boot = lambda: None
-    except Exception:
-        pass
+    from bot.broker_manager import AccountType, _KRAKEN_STARTUP_FSM
+
+    broker.account_type = AccountType.PLATFORM
+    monkeypatch.setattr(_KRAKEN_STARTUP_FSM, "begin_platform_boot", lambda: None)
+    # Keep the process-wide platform registry out of this unit test; earlier
+    # tests may already have locked it with a different Kraken instance.
+    registry = SimpleNamespace(platform_brokers={"kraken": broker}, register_broker=lambda *_a, **_k: None)
+    monkeypatch.setattr("bot.multi_account_broker_manager.get_broker_manager", lambda: registry)
 
     monkeypatch.setenv("KRAKEN_PLATFORM_API_KEY", "key")
     monkeypatch.setenv("KRAKEN_PLATFORM_API_SECRET", "secret")
     monkeypatch.delenv("NIJA_KRAKEN_GATEWAY_ONLY", raising=False)
     monkeypatch.setattr("bot.broker_manager.os.getenv", __import__("os").getenv)
 
-    class StopAfterCacheClear(Exception):
-        pass
-
-    real_import = __import__
-
-    def fake_import(name, *args, **kwargs):
-        if name == "krakenex":
-            raise StopAfterCacheClear()
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr("builtins.__import__", fake_import)
-
-    try:
-        broker.connect()
-    except StopAfterCacheClear:
-        pass
+    # "secret" is not valid base64, so the inner connect clears the permission
+    # cache and then rejects the secret encoding locally, before any Kraken I/O.
+    # The lifecycle wrapper needs a fully constructed broker, so call the inner
+    # connect directly.
+    assert KrakenBroker.connect.__wrapped__(broker) is False
 
     assert "PLATFORM" not in KrakenBroker._permission_failed_accounts
     assert KrakenBroker._permission_error_details_logged is False

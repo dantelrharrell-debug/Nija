@@ -37,6 +37,10 @@ def test_activation_monitor_observes_runtime_without_importing_it(monkeypatch) -
         "trading_state_machine",
         "bot.capital_authority",
         "capital_authority",
+        "bot.multi_account_broker_manager",
+        "multi_account_broker_manager",
+        "bot.broker_manager",
+        "broker_manager",
     ):
         monkeypatch.delitem(sys.modules, name, raising=False)
 
@@ -122,8 +126,9 @@ def test_broker_manager_snapshot_accepts_coinbase_without_multi_account_manager(
     broker_manager = ModuleType("bot.broker_manager")
     broker_manager.get_broker_manager = lambda: manager
     monkeypatch.setitem(sys.modules, "bot.broker_manager", broker_manager)
-    monkeypatch.delitem(sys.modules, "bot.multi_account_broker_manager", raising=False)
-    monkeypatch.delitem(sys.modules, "bot.capital_authority", raising=False)
+    for name in ("bot.multi_account_broker_manager", "multi_account_broker_manager",
+                 "bot.capital_authority", "capital_authority", "broker_manager"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
 
     accepted, meta = module._broker_manager_snapshot()
 

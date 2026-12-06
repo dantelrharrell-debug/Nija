@@ -312,3 +312,68 @@ def test_invalid_authenticated_balance_rows_revoke_previous_snapshot():
     )
     assert broker._nija_authoritative_position_raw_generation_v286 == 1
     assert broker._nija_authoritative_position_failure_serial_v286 == 1
+
+
+def test_newer_authenticated_success_survives_earlier_failure_during_ordinary_read():
+    """Only the newest genuine publication controls the canonical snapshot."""
+    from bot import runtime_authoritative_position_coverage_v285_patch as v285
+
+    broker = Broker()
+    v286._record_snapshot_success(broker, [])
+    entered = threading.Event()
+    release = threading.Event()
+    results = []
+
+    def ordinary(_broker):
+        entered.set()
+        assert release.wait(3)
+        return []
+
+    wrapped = v305._wrap_get_positions(ordinary)
+    worker = threading.Thread(target=lambda: results.append(wrapped(broker)))
+    worker.start()
+    try:
+        assert entered.wait(3)
+        v286._record_snapshot_failure(broker, "fixture_balance_timeout")
+        assert v285._snapshot_status(broker)[0] is False
+        v286._record_snapshot_success(broker, [])
+        timestamp = broker._nija_authoritative_position_snapshot_at_monotonic_v285
+    finally:
+        release.set()
+        worker.join(timeout=3)
+
+    assert not worker.is_alive()
+    assert results == [[]]
+    assert v285._snapshot_status(broker)[0] is True
+    assert broker._nija_authoritative_position_snapshot_at_monotonic_v285 == timestamp
+    assert broker._nija_authoritative_position_raw_generation_v286 == 2
+
+
+def test_latest_authenticated_failure_invalidates_success_during_ordinary_read():
+    from bot import runtime_authoritative_position_coverage_v285_patch as v285
+
+    broker = Broker()
+    v286._record_snapshot_success(broker, [])
+
+    def ordinary(current):
+        v286._record_snapshot_success(current, [])
+        v286._record_snapshot_failure(current, "fixture_balance_timeout")
+        return []
+
+    assert v305._wrap_get_positions(ordinary)(broker) == []
+    assert v285._snapshot_status(broker)[0] is False
+
+
+def test_ordinary_read_cannot_mint_new_authenticated_publication_after_failure():
+    from bot import runtime_authoritative_position_coverage_v285_patch as v285
+
+    broker = Broker()
+    v286._record_snapshot_success(broker, [])
+
+    def ordinary(current):
+        v286._record_snapshot_failure(current, "fixture_balance_timeout")
+        assert v285._record_snapshot_success(current, [])
+        return []
+
+    assert v305._wrap_get_positions(ordinary)(broker) == []
+    assert v285._snapshot_status(broker)[0] is False

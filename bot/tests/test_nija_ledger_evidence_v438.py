@@ -66,3 +66,30 @@ def test_nonledger_sqlite_fails_closed(tmp_path):
         conn.execute("CREATE TABLE unrelated (id INT)")
     with pytest.raises(RuntimeError, match="missing required ledger tables"):
         inspect_ledger(source)
+
+
+def test_archive_comparison_uses_digest_of_verified_bytes(tmp_path, monkeypatch):
+    import sys
+    from scripts import nija_trade_ledger_snapshot_v436 as snapshot
+    from scripts.nija_ledger_evidence_v438 import compare_archive
+
+    source = tmp_path / "ledger.db"
+    _fixture(source)
+    monkeypatch.chdir(tmp_path)
+    captured = snapshot.create_snapshot(source, tmp_path / "exports")
+    archive = Path(captured["archive"])
+    monkeypatch.setitem(sys.modules, "nija_trade_ledger_snapshot_v436", snapshot)
+
+    open_path = Path.open
+
+    def forbid_reopen(path, *args, **kwargs):
+        if path == archive:
+            raise AssertionError("archive must be hashed only by the pinned verifier")
+        return open_path(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", forbid_reopen)
+    report = compare_archive(archive, inspect_ledger(source)["tables"])
+
+    assert report["archive_sha256"] == captured["sha256"]
+    assert report["archive_sqlite_and_member_hashes_verified"] is True
+    assert report["off_host_copy_independently_verified"] is False

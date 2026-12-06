@@ -68,7 +68,7 @@ strategy = recommendation.recommended_strategy_id
 regime = recommendation.market_regime
 
 # Record trades for learning
-god_mode.record_trade_entry(trade_id, market_data, indicators, 
+god_mode.record_trade_entry(trade_id, market_data, indicators,
                              strategy, entry_price, params)
 god_mode.record_trade_exit(trade_id, market_data, indicators,
                             exit_price, profit_loss, params)
@@ -106,12 +106,12 @@ god_mode.record_trade_exit(trade_id, market_data, indicators,
 
 ## Key Advantages
 
-✅ **Self-Optimizing:** Automatically tunes parameters based on performance  
-✅ **Regime-Aware:** Adapts to changing market conditions  
-✅ **Portfolio-Level:** True risk management across all positions  
-✅ **Continuously Learning:** Improves from every trade  
-✅ **Out-of-Sample Validated:** Prevents overfitting  
-✅ **Production-Ready:** Designed for live trading  
+✅ **Self-Optimizing:** Automatically tunes parameters based on performance
+✅ **Regime-Aware:** Adapts to changing market conditions
+✅ **Portfolio-Level:** True risk management across all positions
+✅ **Continuously Learning:** Improves from every trade
+✅ **Out-of-Sample Validated:** Prevents overfitting
+✅ **Production-Ready:** Designed for live trading
 
 ## Architecture
 
@@ -133,7 +133,7 @@ Works seamlessly with existing NIJA components:
 class MyStrategy:
     def __init__(self):
         self.god_mode = GodModeEngine(config)
-    
+
     def should_enter(self, df, indicators):
         rec = self.god_mode.get_recommendation(df, indicators)
         params = rec.recommended_parameters

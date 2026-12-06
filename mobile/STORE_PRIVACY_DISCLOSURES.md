@@ -1,7 +1,7 @@
 # NIJA Store Privacy Disclosure Worksheet
 
-**Status date:** 2026-08-27  
-**Purpose:** Pre-fill the factual work needed for Apple App Privacy and Google Play Data safety.  
+**Status date:** 2026-08-27
+**Purpose:** Pre-fill the factual work needed for Apple App Privacy and Google Play Data safety.
 **Rule:** Final answers must match the exact signed release build, production backend, enabled SDKs, and current store definitions at submission time.
 
 ## Release facts to lock before answering store forms

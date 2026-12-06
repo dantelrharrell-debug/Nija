@@ -770,7 +770,7 @@ class _PerKeyRedisBackend:
         self._startup_backoff_done.add(key_id)
         if _REDIS_LEASE_STARTUP_BACKOFF_MAX_S <= 0:
             return
-        delay = random.uniform(
+        delay = random.SystemRandom().uniform(
             _REDIS_LEASE_STARTUP_BACKOFF_MIN_S,
             _REDIS_LEASE_STARTUP_BACKOFF_MAX_S,
         )

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_DOWN, ROUND_UP, InvalidOperation
 from typing import Dict, Optional, Tuple
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 logger = logging.getLogger("nija.ecel")
 
@@ -96,6 +96,21 @@ class CompileResult:
     rule: Optional[ContractRule] = None
     diagnostics: Dict[str, float] = field(default_factory=dict)
     compiled_order: Optional[CompiledOrder] = None
+
+
+
+_PUBLIC_SCHEMA_ENDPOINTS = frozenset({
+    "https://api.exchange.coinbase.com/products",
+    "https://api.kraken.com/0/public/AssetPairs",
+})
+_MAX_SCHEMA_BYTES = 5 * 1024 * 1024
+
+
+class _NoSchemaRedirect(HTTPRedirectHandler):
+    """Do not accept contract constraints from any redirected location."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl) -> None:
+        return None
 
 
 class ContractSchemaMap:
@@ -241,6 +256,8 @@ class ContractSchemaMap:
         return x
 
     def _fetch_json(self, url: str) -> Optional[dict]:
+        if url not in _PUBLIC_SCHEMA_ENDPOINTS:
+            return None
         try:
             req = Request(
                 url,
@@ -249,8 +266,13 @@ class ContractSchemaMap:
                     "Accept": "application/json",
                 },
             )
-            with urlopen(req, timeout=self._http_timeout_s) as response:
-                payload = response.read().decode("utf-8")
+            opener = build_opener(_NoSchemaRedirect())
+            with opener.open(req, timeout=self._http_timeout_s) as response:
+                if response.status != 200:
+                    return None
+                payload = response.read(_MAX_SCHEMA_BYTES + 1)
+            if len(payload) > _MAX_SCHEMA_BYTES:
+                return None
             return json.loads(payload)
         except (URLError, TimeoutError, json.JSONDecodeError, ValueError) as exc:
             logger.debug("ECEL schema fetch failed for %s: %s", url, exc)

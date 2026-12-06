@@ -37,16 +37,9 @@ def _check_credentials() -> tuple:
         print()
         print("❌ Coinbase credentials not found in environment.")
         print()
-        print("   Set the following environment variables and re-run:")
-        print()
-        print('   export COINBASE_API_KEY="organizations/YOUR-ORG-ID/apiKeys/YOUR-KEY-ID"')
-        print('   export COINBASE_API_SECRET="-----BEGIN EC PRIVATE KEY-----\\nYOUR_KEY\\n-----END EC PRIVATE KEY-----\\n"')
-        print('   # or:')
-        print('   export COINBASE_PEM_CONTENT="-----BEGIN EC PRIVATE KEY-----\\nYOUR_KEY\\n-----END EC PRIVATE KEY-----\\n"')
-        print()
-        print("   Or create a .env file in the project root with the above values.")
-        print("   See .env.example for the full configuration template.")
-        print()
+        print("   Configure COINBASE_API_KEY and COINBASE_API_SECRET (or")
+        print("   COINBASE_PEM_CONTENT) in your existing private secret store.")
+        print("   Do not paste credentials into a shell command or support message.")
         sys.exit(1)
 
     return api_key, api_secret
@@ -135,18 +128,11 @@ def main():
     # 2. Connect
     try:
         client, accounts_resp = _connect(api_key, api_secret)
-    except Exception as exc:
+    except Exception:
         print()
-        print(f"❌ Connection failed: {exc}")
-        print()
-        print("   Common causes:")
-        print("   • Invalid API key or secret")
-        print("   • API key lacks required permissions (needs 'View' at minimum)")
-        print("   • Secret is not in PEM format (must include BEGIN/END headers)")
-        print("   • Network connectivity issue")
-        print()
-        print("   See README.md → '🔐 Coinbase API Setup' for help.")
-        print()
+        print("❌ Coinbase read-only connection check failed.")
+        print("   Verify local key format, account View access, and connectivity.")
+        print("   The provider error may contain sensitive details and was not printed.")
         sys.exit(1)
 
     print("✅ Connected!")
@@ -154,11 +140,10 @@ def main():
     # 3. Balances
     try:
         balances = _get_balances(client, accounts_resp)
-    except Exception as exc:
+    except Exception:
         print()
-        print(f"⚠️  Could not parse balances: {exc}")
-        print("   Connection succeeded but balance details are unavailable.")
-        print()
+        print("⚠️  Connection succeeded but balance details are unavailable.")
+        print("   The provider response was not printed.")
         sys.exit(1)
 
     print()
@@ -179,8 +164,7 @@ def main():
         print("✅✅✅ SUCCESS! NIJA CAN SEE YOUR FUNDS!")
     else:
         print("⚠️  Connected successfully but trading balance is $0.00.")
-        print("   If you have funds in a Consumer wallet, transfer them to your")
-        print("   Advanced Trade portfolio at https://www.coinbase.com/advanced-trade")
+
 
     print()
 
