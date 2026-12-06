@@ -90,8 +90,17 @@ Read-only checks first, from a Render shell during an approved window (prints na
 
 ```sh
 python -S scripts/check_state_storage.py            # as the bootstrap starts Python
+python -S scripts/check_state_storage.py --redis-readonly   # PING, INFO persistence/memory/eviction, SCAN count
+python -S scripts/check_state_storage.py --redis-readonly --verify-mark /data/nija/state/<file>.json
 python -S scripts/check_state_storage.py --write-probe   # only with approval: creates /data/nija/{state,anchors}
 ```
+
+`--verify-mark` issues one Redis GET per snapshot (no write, no recovery): it reports whether the mark exists,
+whether its MAC verifies with the configured key, and whether its sequence and digest equal the on-disk header
+(`marks_valid_and_current`). It loads `bot/state_hwm.py` by path, so the `bot` package and its runtime hooks
+are never imported. Tested against real Redis with redis 5.0.1: current mark → `matches_disk=true`; stale
+restored mark → `false`; deleted mark → `mark_present=false`; forged record → `hwm_invalid`; the Redis
+key/value set is byte-identical before and after.
 
 `/data` for uid 1000 (gid 103), choose one with the owner:
 

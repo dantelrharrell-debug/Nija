@@ -107,3 +107,31 @@ def test_storage_preflight_mount_imports_and_redis_readonly(env, monkeypatch):
     monkeypatch.setenv("NIJA_STATE_HWM_REDIS_URL", "redis://127.0.0.1:1/0")
     local = check_state_storage.redis_readonly()
     assert local["off_host"] is False and local["error"] == "ConnectionError"
+
+
+def test_verify_mark_is_get_only_and_detects_missing_or_stale(env, monkeypatch):
+    url = os.environ.get("NIJA_TEST_REDIS_URL", "").strip()
+    if not url:
+        pytest.skip("NIJA_TEST_REDIS_URL not set")
+    import redis
+
+    client = redis.Redis.from_url(url)
+    client.flushdb()
+    state_hwm.set_backend_for_tests(state_hwm.RedisBackend(url))
+    monkeypatch.setenv(state_hwm.REDIS_URL_ENV, url)
+    path = str(env / "data" / "nija" / "state" / "rl.json")
+    snap.write_state(path, PURPOSE, SCHEMA, CTX, b'{"n":1}', LIMIT)
+    before = {k: client.get(k) for k in client.keys("*")}
+    [ok] = check_state_storage.verify_marks([path])
+    assert ok == {"file": "rl.json", "purpose": PURPOSE, "disk_seq": 1, "mark_present": True, "mark_valid": True,
+                  "mark_seq": 1, "matches_disk": True}
+    assert {k: client.get(k) for k in client.keys("*")} == before  # nothing written
+    snap.write_state(path, PURPOSE, SCHEMA, CTX, b'{"n":2}', LIMIT)
+    key = state_hwm.record_key(PURPOSE, CTX)
+    client.set(key, before[key.encode()])  # stale mark restored
+    assert check_state_storage.verify_marks([path])[0]["matches_disk"] is False
+    client.delete(key)
+    assert check_state_storage.verify_marks([path])[0]["mark_present"] is False
+    client.set(key, b"{}")
+    assert check_state_storage.verify_marks([path])[0]["error"] == "hwm_invalid"
+    assert KEY not in json.dumps(check_state_storage.verify_marks([path]))

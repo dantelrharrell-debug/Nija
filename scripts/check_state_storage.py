@@ -9,8 +9,9 @@ Reports, without printing any secret value, whether:
   * the protected-state settings are present (names only) and the recovery public key decodes;
   * ``redis`` and ``cryptography`` actually import from the current ``sys.path`` (versions reported);
   * with ``--redis-readonly``: the configured Redis answers PING, is not on this host, reports its
-    persistence and ``maxmemory-policy``, and how many ``nija:state-hwm:v1:*`` marks exist. Only GET-free
-    read commands are used (PING, INFO, SCAN); no key values, URL or credentials are printed.
+    persistence and ``maxmemory-policy``, and how many ``nija:state-hwm:v1:*`` marks exist (PING, INFO, SCAN);
+  * with ``--verify-mark SNAPSHOT``: one GET per snapshot; the mark exists, its MAC verifies with the configured
+    key, and its sequence and digest equal the on-disk header. No writes, no values, URL or credentials printed.
 
 Exit 0 when every required check passes, 2 otherwise. Changes nothing unless ``--write-probe``.
 To check the private bootstrap, run this the same way the bootstrap starts Python; the script does not
@@ -109,7 +110,69 @@ def redis_readonly() -> dict:
     return out
 
 
-def check(data: str, write_probe: bool, with_redis: bool = False) -> dict:
+def _load_state_hwm():
+    """Load bot/state_hwm.py by path (stdlib only) so the ``bot`` package and its runtime hooks never import."""
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bot", "state_hwm.py")
+    spec = importlib.util.spec_from_file_location("nija_state_hwm_readonly", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _accepted_keys() -> dict:
+    import hashlib
+
+    keys = {}
+    for env, file_env in (("NIJA_STATE_HMAC_KEY", "NIJA_STATE_HMAC_KEY_FILE"),
+                          ("NIJA_STATE_HMAC_KEY_PREVIOUS", "NIJA_STATE_HMAC_KEY_PREVIOUS_FILE")):
+        raw = None
+        if os.environ.get(file_env):
+            with open(os.environ[file_env], "rb") as fh:
+                raw = fh.read().rstrip(b"\n")
+        elif os.environ.get(env):
+            raw = os.environ[env].encode("utf-8")
+        if raw:
+            keys[hashlib.sha256(b"NIJA-KID\0" + raw).hexdigest()[:16]] = raw
+    return keys
+
+
+def verify_marks(paths) -> list:
+    """GET-only check that each snapshot's independent mark exists, verifies, and equals the on-disk header."""
+    results = []
+    try:
+        hwm = _load_state_hwm()
+        accepted = _accepted_keys()
+        url = (os.environ.get(hwm.REDIS_URL_ENV) or os.environ.get(hwm.FALLBACK_REDIS_URL_ENV) or "").strip()
+        store = hwm.RedisBackend(url) if url else None
+    except Exception as exc:
+        return [{"error": type(exc).__name__}]
+    for path in paths:
+        item = {"file": os.path.basename(path)}
+        try:
+            with open(path, "rb") as fh:
+                head = fh.read(4096)
+            if not head.startswith(b"NIJASNAP1\n"):
+                raise ValueError("not_sealed")
+            header = json.loads(head.split(b"\n", 2)[1])
+            item.update(purpose=header["purpose"], disk_seq=header["seq"])
+            if store is None or not accepted:
+                raise ValueError("redis_url_or_key_missing")
+            mark = hwm.load(store, header["purpose"], header["context"], accepted)
+            item["mark_present"] = mark is not None
+            if mark is not None:
+                item["mark_valid"] = True
+                item["mark_seq"] = mark.seq
+                item["matches_disk"] = mark.seq == header["seq"] and mark.sha256 == header["sha256"]
+        except Exception as exc:
+            item["error"] = getattr(exc, "reason", None) or type(exc).__name__
+        results.append(item)
+    return results
+
+
+def check(data: str, write_probe: bool, with_redis: bool = False, mark_paths=()) -> dict:
     out: dict = {"uid": os.getuid(), "gid": os.getgid(), "no_site_flag": bool(sys.flags.no_site),
                  "site_packages_on_path": [p for p in sys.path if p.endswith(("site-packages", "dist-packages"))]}
     req: dict = {"non_root": os.getuid() != 0}
@@ -161,6 +224,10 @@ def check(data: str, write_probe: bool, with_redis: bool = False) -> dict:
         req["redis_persistence"] = bool(rd.get("aof_enabled") or rd.get("rdb_last_bgsave_ok"))
         req["redis_noeviction"] = rd.get("maxmemory_policy") in ("noeviction", "volatile-lru", "volatile-lfu",
                                                                   "volatile-random", "volatile-ttl")
+    if mark_paths:
+        marks = verify_marks(mark_paths)
+        out["marks"] = marks
+        req["marks_valid_and_current"] = all(m.get("matches_disk") is True for m in marks)
     out["required"] = req
     out["ok"] = all(req.values())
     return out
@@ -171,8 +238,10 @@ def main(argv=None) -> int:
     ap.add_argument("--data", default="/data")
     ap.add_argument("--write-probe", action="store_true")
     ap.add_argument("--redis-readonly", action="store_true", help="PING/INFO/SCAN the configured Redis")
+    ap.add_argument("--verify-mark", action="append", default=[], metavar="SNAPSHOT",
+                    help="GET-only: the snapshot's mark exists, verifies with the configured key and matches disk")
     args = ap.parse_args(argv)
-    result = check(args.data, args.write_probe, args.redis_readonly)
+    result = check(args.data, args.write_probe, args.redis_readonly, args.verify_mark)
     print(json.dumps(result, sort_keys=True))
     return 0 if result["ok"] else 2
 
