@@ -20,6 +20,10 @@ O_APPEND. Protected mode REQUIRES the anchor directory; provision it so the bot 
 truncate or delete (append-only attribute / separate owner): that OS control, not this code, is what
 stops someone who can rewrite both the snapshot and the anchor directory.
 
+With NIJA_STATE_HWM_BACKEND=redis an independent, MAC-sealed high-water mark in Redis
+(``bot/state_hwm.py``) is also required to match on every read and is advanced after every write,
+so restoring an older copy of the whole disk is refused unless Redis is rolled back with it.
+
 Mode (NIJA_STATE_INTEGRITY_MODE): protected is the default. ``standard`` (migration only) must be
 selected explicitly and is ignored on any production signal; an unset, empty or unrecognised value is
 protected, so deleting environment variables can only tighten the mode. Protected fails closed on a
@@ -48,6 +52,8 @@ except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
 
 import logging
+
+from bot import state_hwm
 
 logger = logging.getLogger(__name__)
 
@@ -477,6 +483,51 @@ def _anchor_append(anchor_dir: str, purpose: str, context: str, cur: tuple[str, 
     return new
 
 
+
+# ----------------------------------------------------------------------------- independent high-water mark
+def _hwm_store() -> Optional["state_hwm.Backend"]:
+    try:
+        return state_hwm.backend() if state_hwm.enabled() else None
+    except state_hwm.HwmError as exc:
+        raise SnapshotError(exc.reason, exc.detail) from None
+
+
+def _hwm_load(store, purpose: str, context: str, accepted: dict[str, bytes]) -> Optional["state_hwm.Mark"]:
+    try:
+        return state_hwm.load(store, purpose, context, accepted)
+    except state_hwm.HwmError as exc:
+        raise SnapshotError(exc.reason, exc.detail) from None
+
+
+def _hwm_advance(store, purpose: str, context: str, previous, seq: int, sha: str,
+                 cur: tuple[str, bytes]) -> None:
+    try:
+        state_hwm.advance(store, purpose, context, previous, seq, sha, cur[0], cur[1])
+    except state_hwm.HwmError as exc:
+        raise SnapshotError(exc.reason, exc.detail) from None
+
+
+def _hwm_verify_read(purpose: str, context: str, seq: int, sha: str, cur: tuple[str, bytes],
+                     accepted: dict[str, bytes], allow_bootstrap: bool) -> None:
+    store = _hwm_store()
+    if store is None:
+        return
+    mark = _hwm_load(store, purpose, context, accepted)
+    if mark is None:
+        if not allow_bootstrap:
+            raise SnapshotError("hwm_missing", "no independent high-water mark; operator must initialise it")
+        _hwm_advance(store, purpose, context, None, seq, sha, cur)
+    elif seq < mark.seq:
+        raise SnapshotError("hwm_rollback", f"seq {seq} is older than the independent mark {mark.seq}")
+    elif seq == mark.seq:
+        if not hmac.compare_digest(sha, mark.sha256):
+            raise SnapshotError("hwm_mismatch", "same sequence, different content than the independent mark")
+    else:  # a genuine sealed envelope newer than the mark: a crash before the mark advanced
+        logger.warning("%s snapshot seq %d is ahead of the independent mark %d; rolling the mark forward",
+                       purpose, seq, mark.seq)
+        _hwm_advance(store, purpose, context, mark, seq, sha, cur)
+
+
 # ----------------------------------------------------------------------------- envelope
 def _parse_envelope(raw: bytes, purpose: str, schema: int, context: str, accepted: dict[str, bytes],
                     max_bytes: int) -> tuple[bytes, dict]:
@@ -565,6 +616,7 @@ def read_state(path: str, purpose: str, schema: int, context: str, max_bytes: in
                 _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)  # finish an interrupted commit
             else:
                 raise SnapshotError("anchor_mismatch", "sequence is ahead of anything this host committed")
+        _hwm_verify_read(purpose, context, seq, sha, cur, accepted, allow_anchor_bootstrap)
         _HIGH_WATER[ident] = max(_HIGH_WATER.get(ident, 0), seq)
         _SEALED_SEEN.add(ident)
         return Loaded(payload, seq, True, header["kid"] != cur[0])
@@ -599,6 +651,10 @@ def write_state(path: str, purpose: str, schema: int, context: str, payload: byt
             if existing.startswith(MAGIC):
                 _, old = _parse_envelope(existing, purpose, schema, context, accepted, max_bytes)
                 seq = max(seq, old["seq"])
+        hwm_store = _hwm_store()
+        mark = _hwm_load(hwm_store, purpose, context, accepted) if hwm_store is not None else None
+        if mark is not None and mark.seq > seq:
+            raise SnapshotError("hwm_rollback", f"local state {seq} is older than the independent mark {mark.seq}")
         seq += 1
         sha = hashlib.sha256(payload).hexdigest()
         header = {"v": 1, "purpose": purpose, "schema": schema, "context": context, "seq": seq,
@@ -610,6 +666,8 @@ def write_state(path: str, purpose: str, schema: int, context: str, payload: byt
         _atomic_write(path, blob)
         if anchor_dir is not None:
             _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)
+        if hwm_store is not None:
+            _hwm_advance(hwm_store, purpose, context, mark, seq, sha, cur)
         _HIGH_WATER[ident] = seq
         _SEALED_SEEN.add(ident)
         return seq
