@@ -3,7 +3,7 @@
 State and anchors share the single /data disk, as on Render. Each step runs in a fresh interpreter started by
 multiprocessing's spawn method, which re-applies the parent's -S flag; no command line or code string is executed.
 """
-import glob, json, multiprocessing, os, shutil, sys, time
+import glob, json, multiprocessing, os, shutil, sys, tempfile, time
 
 SITE = glob.glob("/usr/local/lib/python3.11/site-packages")[0]
 sys.path.insert(0, SITE); sys.path.insert(0, "/src")
@@ -63,14 +63,17 @@ def check(name, ok, detail=""):
     res.append(bool(ok)); print(("PASS " if ok else "FAIL ") + name + (f" [{detail}]" if detail else ""))
 
 
+BACKUPS = tempfile.mkdtemp(prefix="nija-standin-backups-")  # private 0700 directory, not a fixed /tmp path
+
+
 def snapshot(tag):
-    shutil.rmtree(f"/tmp/{tag}", ignore_errors=True)
-    shutil.copytree(DATA + "/nija", f"/tmp/{tag}", symlinks=True)
+    shutil.rmtree(os.path.join(BACKUPS, tag), ignore_errors=True)
+    shutil.copytree(DATA + "/nija", os.path.join(BACKUPS, tag), symlinks=True)
 
 
 def restore(tag):
     shutil.rmtree(DATA + "/nija")
-    shutil.copytree(f"/tmp/{tag}", DATA + "/nija", symlinks=True)
+    shutil.copytree(os.path.join(BACKUPS, tag), DATA + "/nija", symlinks=True)
 
 
 def disk_header():

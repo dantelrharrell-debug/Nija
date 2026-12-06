@@ -1,17 +1,11 @@
 """Keep the CVE-2026-119586 not-affected evidence true: no image installs the sqlite3 CLI."""
+import importlib.util
 import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILES = ("Dockerfile", "Dockerfile.api", "Dockerfile.dashboard", "Dockerfile.gateway")
-EVIDENCE_ONLY_VEX_LINES = {
-    "- name: Record whether the CVE-2026-119586 VEX record binds this exact image",
-    "- name: Bind a draft CVE-2026-119586 VEX record to this exact scanned image",
-    "--template docs/security/vex/CVE-2026-119586.openvex.json \\",
-    '--output "$evidence/vex-build-bound-draft.openvex.json"',
-    '--vex "$evidence/vex-build-bound-draft.openvex.json" \\',
-}
 CLI_PACKAGE = re.compile(r"(?:apk\s+add|apt-get\s+install|apt\s+install)[^\n]*?(?<![\w-])(sqlite3?|sqlite-tools)(?![\w-])")
 
 
@@ -25,18 +19,11 @@ def test_vex_record_is_not_wired_into_scanners():
     vex = json.loads((ROOT / "docs/security/vex/CVE-2026-119586.openvex.json").read_text())
     assert [s["status"] for s in vex["statements"]] == ["not_affected"]
     assert vex["statements"][0]["justification"] == "vulnerable_code_not_present"
-    for workflow in (ROOT / ".github/workflows").glob("*.y*ml"):
-        text = workflow.read_text()
-        for line in text.splitlines():
-            if "CVE-2026-119586" in line or "openvex" in line.lower():
-                # Only the evidence-only binder and binding validator may read the record.
-                assert workflow.name == "kraken-alpine-runtime-candidate.yml", workflow.name
-                assert ("--vex docs/security/vex/CVE-2026-119586.openvex.json" in line
-                        or line.strip() in EVIDENCE_ONLY_VEX_LINES), line
-        for scanner in ("trivy", "grype"):
-            for line in text.splitlines():
-                if scanner in line.lower():
-                    assert "vex" not in line.lower(), (workflow.name, line)
+    # Per-step YAML-aware guard (continuation lines, aliases, env, inputs); see test_vex_scanner_isolation.py.
+    spec = importlib.util.spec_from_file_location("vexguard", ROOT / "scripts/check_vex_scanner_isolation.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    assert guard.violations(ROOT) == []
 
 
 def test_vex_products_are_bound_to_one_exact_image_and_package():

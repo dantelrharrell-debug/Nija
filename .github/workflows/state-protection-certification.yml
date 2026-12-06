@@ -1,0 +1,99 @@
+name: State protection certification (pinned stack, real Redis)
+
+on:
+  pull_request:
+    branches: [main, release/justcall-handoff-only-20261017]
+    paths:
+      - '.github/workflows/state-protection-certification.yml'
+      - 'bot/authenticated_snapshot.py'
+      - 'bot/state_hwm.py'
+      - 'bot/safe_model_io.py'
+      - 'scripts/check_state_storage.py'
+      - 'scripts/state_hwm_recovery.py'
+      - 'scripts/check_vex_scanner_isolation.py'
+      - 'scripts/xgboost_frozen_crosscheck.py'
+      - 'tests/test_state_hwm_redis.py'
+      - 'tests/test_snapshot_storage_rollback.py'
+      - 'tests/test_state_storage_tools.py'
+      - 'tests/test_xgboost_frozen_compat.py'
+      - 'tests/test_authenticated_snapshot_adversarial.py'
+      - 'tests/test_vex_scanner_isolation.py'
+      - 'requirements.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  certify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NIJA_DEFER_RUNTIME_SITE_HOOKS: '1'
+      LIVE_TRADING: 'false'
+      OUT: ${{ runner.temp }}/nija-state-certification
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.18'
+      - name: Install the pinned dependency set
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --retries 5 -r requirements.txt \
+            pytest==8.2.2 pytest-asyncio==1.3.0
+          mkdir -p "$OUT"
+          python -m pip freeze > "$OUT/pip-freeze.txt"
+      - name: Start a disposable Redis with noeviction and an RDB save schedule
+        run: |
+          set -euo pipefail
+          docker run -d --name nija-cert-redis -p 127.0.0.1:6379:6379 redis:7.4.12-alpine \
+            redis-server --maxmemory-policy noeviction --save "3600 1 300 100 60 10000" --appendonly no
+          for _ in $(seq 1 30); do docker exec nija-cert-redis redis-cli PING | grep -q PONG && break; sleep 1; done
+          docker exec nija-cert-redis redis-cli INFO server > "$OUT/real-redis-info-server.txt"
+          docker exec nija-cert-redis redis-cli CONFIG GET maxmemory-policy > "$OUT/real-redis-config.txt"
+          docker exec nija-cert-redis redis-cli CONFIG GET save >> "$OUT/real-redis-config.txt"
+      - name: Real-Redis replay-protection suite
+        env:
+          NIJA_TEST_REDIS_URL: redis://127.0.0.1:6379/15
+        run: |
+          python -m pytest -v -p no:cacheprovider -rs --junitxml="$OUT/real-redis-junit.xml" \
+            tests/test_snapshot_storage_rollback.py tests/test_state_hwm_redis.py tests/test_state_storage_tools.py \
+            2>&1 | tee "$OUT/real-redis-pytest-verbose.txt"
+      - name: Pinned selected suite
+        run: |
+          python -m pytest -q -p no:cacheprovider -rs --junitxml="$OUT/pinned-selected-junit.xml" \
+            tests/test_account_state_diagnostics.py tests/test_account_state_persistent_root_diagnostics.py \
+            tests/test_activation_snapshot_proof_truth_v251.py tests/test_authenticated_snapshot_adversarial.py \
+            tests/test_final_execution_state_router_convergence_v138.py tests/test_independent_state_hardening_review.py \
+            tests/test_kraken_position_snapshot_reuse.py tests/test_kraken_risk_snapshot_diagnostic_v490.py \
+            tests/test_kraken_same_flight_snapshot_handoff.py tests/test_kraken_snapshot_early_rejection_diagnostics.py \
+            tests/test_kraken_snapshot_generation_owner_regression.py tests/test_meta_optimizer_json_state.py \
+            tests/test_nija_account_state_preservation_v447.py tests/test_nija_lead_protected_snapshot.py \
+            tests/test_nija_state_store_persistence_audit_v441.py tests/test_paid_user_state_redis.py \
+            tests/test_pretrade_collector_snapshot_20261110.py tests/test_runtime_account_scoped_position_state_v289.py \
+            tests/test_runtime_heartbeat_state_machine_gate_v263.py \
+            tests/test_runtime_kraken_authoritative_snapshot_liveness_v330.py \
+            tests/test_runtime_kraken_authoritative_snapshot_ownership_v305.py \
+            tests/test_runtime_kraken_inflight_snapshot_truth_v298.py \
+            tests/test_runtime_protective_exit_state_machine_bridge_v340.py tests/test_snapshot_storage_rollback.py \
+            tests/test_state_hwm_redis.py tests/test_state_storage_tools.py tests/test_xgboost_frozen_compat.py \
+            tests/test_vex_scanner_isolation.py tests/test_sqlite_cli_absent_for_vex.py \
+            tests/test_bind_vex_to_image.py tests/test_validate_vex_image_binding.py \
+            2>&1 | tee "$OUT/pinned-selected-pytest.txt"
+      - name: Scanner-isolation guard on the whole repository
+        run: python scripts/check_vex_scanner_isolation.py | tee "$OUT/scanner-isolation.json"
+      - name: Hash retained evidence
+        if: ${{ !cancelled() }}
+        run: |
+          printf '%s\n' "$GITHUB_SHA" > "$OUT/COMMIT"
+          (cd "$OUT" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - name: Retain certification evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: state-protection-certification-${{ github.sha }}
+          path: ${{ runner.temp }}/nija-state-certification
+          retention-days: 30

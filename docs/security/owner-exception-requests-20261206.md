@@ -16,6 +16,9 @@ the absolute path from `shutil.which("git")` with a fixed argv (`diff --name-onl
 missing or fails, the report omits paths. That removed the B607 partial-path findings and one of the two
 B603 calls. B404 (import) and the B603 on `run()` exist at the base commit `37ec0548` and are unchanged.
 Requested exception: B603 on this single line only, with no rule-wide or file-wide skip.
+Full unfiltered Bandit output and the per-finding list of everything introduced since base `37ec0548` are in
+`docs/security/pr4394-certification-20261206.md` section 2; the only MEDIUM finding in non-test code
+(B108 in `scripts/render_state_hwm_stand_in.py`) is fixed rather than requested.
 
 ## 2. Gitleaks: 16 working-tree findings (hook runs `--no-git`)
 
@@ -61,11 +64,18 @@ has SHA-256 `3be707b48a7aa68f987ed82b219dff32de67677402a0c05356a631ec0ed86e4d`, 
 PyPI published on 2026-11-16. The notebooks report (`requirements-notebooks.txt`, not in any production
 image) is reviewed separately in `docs/security/rfc3986-validator-investigation-20261205.md`.
 
+Exact-row requests for every production finding (208 rows across the three requirement files, each with
+package, version, installed wheel, PyPI-verified wheel SHA-256, rule and file:line) are in
+`docs/security/guarddog-exact-row-requests-20261206.tsv`. For the 35 threat-class rows (14 packages) the flagged
+line was also found identical in the PyPI sdist. Approval would be per row; no package- or rule-wide entry is
+requested, and the checker still consumes no exception list.
+
 ## 4. Debian images: remediation, not exceptions
 
 On `70ba242d`, Trivy reports 48 HIGH (main) and 47 HIGH (api, dashboard, gateway), 0 CRITICAL. None of
 the 48 has a Debian fixed version (util-linux family, libsqlite3-0, perl-base, ncurses, systemd).
-No exception is requested; the remediation is the Alpine migration below.
+No exception is requested; the remediation is the Alpine migration below. The retirement and rollback plan is in
+`docs/security/debian-retirement-alpine-migration-plan-20261206.md` (not executed).
 
 ## 5. Alpine images and CVE-2026-119586
 
@@ -87,7 +97,9 @@ validates it against that image's filesystem, and keeps the image as artifact
 | gateway | `sha256:9b1b51e2b9e6ad10d505fdb9bb95ab294b11db2726253da29db44d2cc7264215` |
 
 Request V1: approve the draft for one exact image ID as a `not_affected` disposition. Until then
-the Grype gate stays red.
+the Grype gate stays red. Retained archives, SBOMs, file lists and per-image binding results for all four images
+and for the CI-scanned image are listed in `docs/security/pr4394-certification-20261206.md` section 3. The
+workflow guard that keeps the draft away from scanners is now YAML-aware and per step (same document, section 1).
 
 ## 6. CI merge reference
 
