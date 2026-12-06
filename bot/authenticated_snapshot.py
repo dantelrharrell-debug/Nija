@@ -602,6 +602,39 @@ def recover_hwm(path: str, purpose: str, schema: int, context: str, max_bytes: i
     return _read(path, purpose, schema, context, max_bytes, False, authorization)
 
 
+def verify_readonly(path: str, purpose: str, schema: int, context: str, max_bytes: int) -> dict:
+    """Value-free audit of one sealed snapshot without any write.
+
+    The full envelope is verified by ``_parse_envelope`` (header MAC, kid, purpose, schema, context, sequence,
+    size and payload digest) before the local anchor and the independent mark are compared with it. Unlike
+    ``read_state`` this takes no lock file, never appends to the anchor, never touches the mark and does not
+    update the process high-water state. Returns sequences and booleans only.
+    """
+    purpose = _check_purpose(purpose)
+    context = _check_context(context)
+    cur, accepted = _keys()
+    if cur is None:
+        raise SnapshotError("key_required", f"verification requires {KEY_ENV} or {KEY_FILE_ENV}")
+    raw = _read_bounded(path, max_bytes + _MAX_HEADER + len(MAGIC) + 1)
+    if not raw.startswith(MAGIC):
+        raise SnapshotError("unsigned_refused", "not a sealed snapshot")
+    _payload, header = _parse_envelope(raw, purpose, schema, context, accepted, max_bytes)
+    seq, sha = header["seq"], header["sha256"]
+    out = {"envelope_valid": True, "disk_seq": seq, "sealed_with_current_key": header["kid"] == cur[0]}
+    anchor_dir = _anchor_dir()
+    out["anchor_configured"] = anchor_dir is not None
+    if anchor_dir is not None:
+        anchor = _anchor_load(anchor_dir, purpose, context, accepted, cur[0])
+        out["anchor_present"] = anchor is not None
+        out["anchor_seq"] = anchor.seq if anchor else None
+        out["anchor_matches_disk"] = bool(anchor) and anchor.seq == seq and anchor.sha == sha
+    mark = _hwm_load(_hwm_store(True), purpose, context, accepted)
+    out["mark_present"] = mark is not None
+    out["mark_seq"] = mark.seq if mark else None
+    out["matches_disk"] = bool(mark) and mark.seq == seq and mark.sha256 == sha
+    return out
+
+
 def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
           allow_anchor_bootstrap: bool, recovery: Optional[str]) -> Loaded:
     purpose = _check_purpose(purpose)

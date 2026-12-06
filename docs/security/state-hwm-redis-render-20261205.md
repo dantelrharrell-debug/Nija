@@ -91,16 +91,36 @@ Read-only checks first, from a Render shell during an approved window (prints na
 ```sh
 python -S scripts/check_state_storage.py            # as the bootstrap starts Python
 python -S scripts/check_state_storage.py --redis-readonly   # PING, INFO persistence/memory/eviction, SCAN count
-python -S scripts/check_state_storage.py --redis-readonly --verify-mark /data/nija/state/<file>.json
+python -S scripts/check_state_storage.py --redis-readonly --verify-mark live_rl:2:33554432:/data/nija/state/<file>
 python -S scripts/check_state_storage.py --write-probe   # only with approval: creates /data/nija/{state,anchors}
 ```
 
-`--verify-mark` issues one Redis GET per snapshot (no write, no recovery): it reports whether the mark exists,
-whether its MAC verifies with the configured key, and whether its sequence and digest equal the on-disk header
-(`marks_valid_and_current`). It loads `bot/state_hwm.py` by path, so the `bot` package and its runtime hooks
-are never imported. Tested against real Redis with redis 5.0.1: current mark → `matches_disk=true`; stale
-restored mark → `false`; deleted mark → `mark_present=false`; forged record → `hwm_invalid`; the Redis
-key/value set is byte-identical before and after.
+`--verify-mark PURPOSE:SCHEMA:MAX_BYTES:PATH[:CONTEXT]` (CONTEXT defaults to `NIJA_STATE_CONTEXT`; the
+live-learning context carries the `|strategies=N` suffix) calls `authenticated_snapshot.verify_readonly`, which
+reuses `_parse_envelope`: header MAC and key ID, purpose, schema, context, sequence, size and payload SHA-256
+are verified before the local anchor and the independent mark (one GET) are compared with it. It takes no lock
+file, never appends to the anchor, never touches the mark and does not change process state. `matches_disk`
+is `true` only for an authentic envelope whose mark equals it; `marks_valid_and_current` also requires the
+anchor to match. Known purposes: `live_rl:2:33554432`, `meta_optimizer:1:16777216`,
+`trade_quality_model:2:67108864`. Errors are stable categories (`bad_signature`, `digest_mismatch`,
+`redis_unreachable`, `redis_auth_failed`, …); exception messages are never printed.
+
+Redis requirements are strict: `maxmemory-policy` must be exactly `noeviction` (volatile policies can evict the
+fencing, nonce and heartbeat keys that share this Redis), and persistence must be configured — AOF enabled with
+a healthy last write, or an RDB `save` schedule (CONFIG GET) with a healthy last save. If CONFIG is disabled
+and AOF is off, persistence is reported unverifiable and the requirement fails.
+
+Real-Redis tests (redis 5.0.1 client): valid snapshot → `matches_disk=true`; altered payload →
+`digest_mismatch`; replaced body (same size) → `digest_mismatch`; replaced body (other size) →
+`size_mismatch`; zeroed MAC and forged seq/digest → `bad_signature`; unknown key → `unknown_key`; wrong
+schema/context/purpose → refused; stale restored mark → `false`; deleted mark → `mark_present=false`;
+`volatile-lru`/`volatile-ttl`/`allkeys-lru` refused; `save ""` with AOF off refused. During a full
+`--redis-readonly --verify-mark` run, Redis `rdb_changes_since_last_save`, every key, value and TTL, and every
+file's inode, size, mtime and mode under the test root are unchanged; the commands issued are only PING, INFO,
+CONFIG GET, SCAN, GET, SELECT and CLIENT SETINFO. In the Alpine main image as uid 1000 with a read-only root,
+plain `python -S` reports `hwm_unavailable` (no `redis`), and `python -S` with site-packages on `sys.path`
+reports the full envelope, anchor and mark as current. This supersedes Claude's suggested stdlib
+re-implementation of the envelope check (same cases covered, no duplicated MAC logic).
 
 `/data` for uid 1000 (gid 103), choose one with the owner:
 
