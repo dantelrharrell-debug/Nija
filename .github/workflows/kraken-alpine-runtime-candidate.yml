@@ -6,9 +6,11 @@ on:
     paths:
       - '.github/workflows/kraken-alpine-runtime-candidate.yml'
       - 'scripts/prepare_alpine_runtime_candidate.py'
+      - 'scripts/prepare_alpine_service_candidates.py'
       - 'scripts/alpine_runtime_candidate_checks.py'
       - 'scripts/sqlite_backport_candidate.py'
       - 'tests/test_alpine_runtime_candidate.py'
+      - 'tests/test_alpine_service_candidates.py'
       - 'tests/test_protected_alpine_build_contract.py'
       - 'tests/test_sqlite_backport_candidate.py'
       - 'tests/test_render_container_startup.py'
@@ -16,11 +18,19 @@ on:
       - 'tests/test_kraken_startup_receipts.py'
       - 'tests/test_kraken_canonical_startup_factory.py'
       - 'Dockerfile'
+      - 'Dockerfile.api*'
+      - 'Dockerfile.dashboard*'
+      - 'Dockerfile.gateway*'
       - '.dockerignore'
       - 'requirements.txt'
       - 'scripts/install_pinned_trivy.sh'
       - 'scripts/run_trivy_scan.sh'
   workflow_dispatch:
+    inputs:
+      retain_artifacts:
+        description: Retain image archives and evidence as billed-storage artifacts
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -471,7 +481,7 @@ jobs:
           cp "$GRYPE_SARIF" "$evidence/grype.sarif"
           git diff --exit-code -- Dockerfile requirements.txt
       - name: Hash retained evidence including unsuccessful build output
-        if: ${{ always() && steps.recipe.outcome == 'success' }}
+        if: ${{ always() && steps.recipe.outcome == 'success' && (github.event_name == 'pull_request' || inputs.retain_artifacts) }}
         env:
           GRYPE_SARIF: ${{ steps.grype-scan.outputs.sarif }}
         run: |
@@ -494,7 +504,7 @@ jobs:
             ${{ runner.temp }}/nija-alpine/*
             !${{ runner.temp }}/nija-alpine/startup-probe.py
       - name: Retain the exact scanned image archive
-        if: ${{ always() && steps.retain-image.outcome == 'success' }}
+        if: ${{ always() && steps.retain-image.outcome == 'success' && (github.event_name == 'pull_request' || inputs.retain_artifacts) }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: isolated-alpine-image-${{ github.sha }}
@@ -502,3 +512,135 @@ jobs:
           retention-days: 30
           compression-level: 0
           path: ${{ runner.temp }}/nija-alpine-image/candidate-image.tar.gz
+
+  service-candidates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, dashboard, gateway]
+    env:
+      SERVICE: ${{ matrix.service }}
+      BUILDX_METADATA_PROVENANCE: max
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install checksum-pinned Trivy
+        run: bash scripts/install_pinned_trivy.sh
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - name: Build and retain one exact service image
+        id: service-image
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/nija-service-evidence"
+          recipes="$RUNNER_TEMP/nija-service-recipes"
+          support="$RUNNER_TEMP/nija-service-support"
+          mkdir "$evidence" "$support"
+          for helper in alpine_runtime_candidate_checks.py sqlite_backport_candidate.py; do
+            test ! -L "scripts/$helper"
+            git ls-files --error-unmatch "scripts/$helper" >/dev/null
+            cp "scripts/$helper" "$support/"
+            sha256sum "scripts/$helper" >> "$evidence/support-source-sha256.txt"
+          done
+          python3 -I -S scripts/prepare_alpine_service_candidates.py --output-dir "$recipes"
+          recipe="$recipes/Dockerfile.$SERVICE.alpine"
+          sha256sum "$recipe" > "$evidence/recipe-sha256.txt"
+          signer_directory=$(mktemp -d)
+          trap 'rm -rf -- "$signer_directory"' EXIT
+          signer="$signer_directory/sqlite.rsa"
+          (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out "$signer" 2>/dev/null)
+          docker buildx build --platform linux/amd64 --load --progress=plain \
+            --build-context "nija-candidate-support=$support" --secret "id=nija-sqlite-ci-key,src=$signer" \
+            --metadata-file "$evidence/build-metadata.json" --build-arg "GIT_COMMIT=$GITHUB_SHA" \
+            --build-arg GIT_BRANCH=isolated-alpine-candidate -f "$recipe" -t "nija-alpine-$SERVICE:local" . \
+            2>&1 | tee "$evidence/build.log"
+          image=$(docker image inspect --format '{{.Id}}' "nija-alpine-$SERVICE:local")
+          manifest=$(jq -r '."containerimage.digest" // empty' "$evidence/build-metadata.json")
+          config=$(jq -r '."containerimage.config.digest" // empty' "$evidence/build-metadata.json")
+          if [[ -z "$manifest" ]]; then
+            manifest=$(sed -En 's/^#[0-9]+ exporting manifest (sha256:[0-9a-f]{64})( [0-9]+([.][0-9]+)?s)? done$/\1/p' "$evidence/build.log" | sort -u)
+          fi
+          if [[ -z "$config" ]]; then
+            config=$(sed -En 's/^#[0-9]+ exporting config (sha256:[0-9a-f]{64})( [0-9]+([.][0-9]+)?s)? done$/\1/p' "$evidence/build.log" | sort -u)
+          fi
+          [[ "$image" =~ ^sha256:[a-f0-9]{64}$ && "$manifest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          test "$image" = "$config"
+          jq -e '."buildx.build.provenance" | type == "object" and length > 0' "$evidence/build-metadata.json" >/dev/null
+          jq -n --arg service "$SERVICE" --arg head "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --arg commit "$(git rev-parse HEAD)" --arg config "$config" --arg manifest "$manifest" \
+            '{service:$service,pr_head:$head,checkout_commit:$commit,config_digest:$config,manifest_digest:$manifest}' \
+            > "$evidence/scan-target.json"
+          docker save "$image" | gzip -1 > "$evidence/image.tar.gz"
+          container=$(docker create --entrypoint /bin/true "$image")
+          trap 'docker rm "$container" >/dev/null; rm -rf -- "$signer_directory"' EXIT
+          docker cp "$container:/opt/nija-sqlite-backport" "$evidence/"
+          printf 'id=%s\n' "$image" >> "$GITHUB_OUTPUT"
+      - name: Validate offline native imports and SQLite on the retained image
+        if: ${{ !cancelled() && steps.service-image.outcome == 'success' }}
+        env:
+          IMAGE_ID: ${{ steps.service-image.outputs.id }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --tmpfs /tmp --entrypoint python "$IMAGE_ID" -I -B -c '
+          import importlib.util, json, sqlite3
+          import cryptography, numpy, pandas, psycopg2, redis, xgboost
+          db = sqlite3.connect(":memory:")
+          if (sqlite3.sqlite_version != "3.54.1" or db.execute("SELECT 1").fetchone() != (1,)
+              or xgboost.__version__ != "2.0.3" or importlib.util.find_spec("setuptools") is not None):
+              raise SystemExit("native runtime contract failed")
+          print(json.dumps({"sqlite":sqlite3.sqlite_version,"xgboost":xgboost.__version__,
+                            "psycopg2":psycopg2.__version__,"redis":redis.__version__}))
+          ' | tee "$RUNNER_TEMP/nija-service-evidence/native-runtime.json"
+      - name: Scan the service image with Trivy
+        if: ${{ !cancelled() && steps.service-image.outcome == 'success' }}
+        env:
+          IMAGE_ID: ${{ steps.service-image.outputs.id }}
+        run: |
+          bash scripts/run_trivy_scan.sh image --image-src docker --format json \
+            --output "$RUNNER_TEMP/nija-service-evidence/trivy.json" --severity HIGH,CRITICAL "$IMAGE_ID"
+      - name: Scan the service image with Grype
+        id: service-grype
+        if: ${{ !cancelled() && steps.service-image.outcome == 'success' }}
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2
+        with:
+          image: docker:${{ steps.service-image.outputs.id }}
+          fail-build: true
+          severity-cutoff: high
+          cache-db: false
+      - name: Generate an SBOM for the service image
+        if: ${{ !cancelled() && steps.service-image.outcome == 'success' }}
+        env:
+          IMAGE_ID: ${{ steps.service-image.outputs.id }}
+        run: |
+          set -euo pipefail
+          trivy image --image-src docker --format cyclonedx \
+            --output "$RUNNER_TEMP/nija-service-evidence/sbom.cdx.json" "$IMAGE_ID"
+          jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' \
+            "$RUNNER_TEMP/nija-service-evidence/sbom.cdx.json" >/dev/null
+      - name: Hash service evidence
+        if: ${{ !cancelled() && steps.service-image.outcome != 'skipped' }}
+        env:
+          GRYPE_SARIF: ${{ steps.service-grype.outputs.sarif }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/nija-service-evidence"
+          if [[ -n "$GRYPE_SARIF" && -s "$GRYPE_SARIF" ]]; then
+            cp "$GRYPE_SARIF" grype.sarif
+          fi
+          find . -type f ! -path ./SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          if [[ -s scan-target.json ]]; then
+            cat scan-target.json
+            awk '$2 == "./image.tar.gz" {print}' SHA256SUMS.txt
+          fi
+      - name: Retain service evidence even when a gate fails
+        if: ${{ !cancelled() && steps.service-image.outcome != 'skipped' && (github.event_name == 'pull_request' || inputs.retain_artifacts) }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-alpine-${{ matrix.service }}-${{ github.sha }}
+          path: ${{ runner.temp }}/nija-service-evidence/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

@@ -10,7 +10,7 @@ import pytest
 
 from bot import authenticated_snapshot as snap
 from bot import state_hwm
-from scripts import check_state_storage, state_hwm_recovery
+from scripts import check_state_storage, state_checkpoint, state_hwm_recovery
 
 KEY = "tools-" + "P0o9I8u7" * 6
 CTX = "account=kraken-platform"
@@ -42,6 +42,21 @@ def _last_json(capsys):
 def test_recovery_cli_round_trip_never_prints_key_material(env, monkeypatch, capsys):
     path = str(env / "data" / "nija" / "state" / "rl.json")
     snap.write_state(path, PURPOSE, SCHEMA, CTX, b'{"n":1}', LIMIT)
+    candidate = env / "candidate.json"
+    checkpoint = env / "checkpoint.json"
+    signer = env / "checkpoint.key"
+    identity = ["--path", path, "--purpose", PURPOSE, "--schema", str(SCHEMA), "--context", CTX,
+                "--max-bytes", str(LIMIT)]
+    assert state_checkpoint.main(["capture", *identity]) == 0
+    candidate.write_text(capsys.readouterr().out)
+    assert state_checkpoint.main(["keygen", "--output", str(signer)]) == 0
+    public = _last_json(capsys)["checkpoint_public_key"]
+    assert state_checkpoint.main(["sign", "--first", "--private-key", str(signer), "--candidate", str(candidate),
+                                  "--output", str(checkpoint)]) == 0
+    digest = _last_json(capsys)["checkpoint_digest"]
+    evidence = ["--checkpoint", str(checkpoint), "--checkpoint-public-key", public, "--checkpoint-digest", digest]
+    assert state_checkpoint.main(["verify", *identity, *evidence]) == 0
+    assert _last_json(capsys)["checkpoint_matches"]
     state_hwm.backend().data.clear()  # the mark is lost
     key_file = env / "offline.key"
     assert state_hwm_recovery.main(["keygen", "--private-key-out", str(key_file)]) == 0
@@ -59,8 +74,7 @@ def test_recovery_cli_round_trip_never_prints_key_material(env, monkeypatch, cap
                                     "--sha256", header["sha256"]]) == 0
     token = capsys.readouterr().out.strip()
     (env / "token").write_text(token)
-    argv = ["apply", "--path", path, "--purpose", PURPOSE, "--schema", str(SCHEMA), "--context", CTX,
-            "--max-bytes", str(LIMIT), "--token-file", str(env / "token")]
+    argv = ["apply", *identity, "--token-file", str(env / "token"), *evidence]
     assert state_hwm_recovery.main(argv) == 0
     assert _last_json(capsys) == {"result": "recovered", "purpose": PURPOSE, "seq": 1}
     assert state_hwm_recovery.main(argv) == 1

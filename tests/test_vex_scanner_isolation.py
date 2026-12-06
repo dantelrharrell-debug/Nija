@@ -162,6 +162,11 @@ def test_logical_commands_join_continuations_and_quotes():
     assert guard.logical_commands(script) == ["foo --vex x y", "jq -e 'a and b' f >/dev/null"]
 
 
+def test_normalized_shell_resolves_literal_words_without_evaluating_commands():
+    shell = 'part="cer"; report --cert="re""port" "${part}tify" "$(compute)"'
+    assert guard.normalized_shell(shell) == "; report --cert=report certify $(compute)"
+
+
 def test_cli_exit_codes(repo, capsys):
     assert guard.main(["--root", str(ROOT)]) == 0
     _mutate(repo, "          cache-db: false\n", "          cache-db: false\n          vex: d\n")

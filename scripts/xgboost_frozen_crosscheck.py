@@ -13,13 +13,18 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import shutil
 import sys
 import sysconfig
 from pathlib import Path
 
-for extra in (sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"], "/app",
+executable_root = Path(sys.executable).parent.parent
+library_paths = sysconfig.get_paths()
+if (executable_root / "pyvenv.cfg").is_file():
+    library_paths = sysconfig.get_paths(vars={"base": str(executable_root), "platbase": str(executable_root)})
+for extra in (library_paths["purelib"], library_paths["platlib"], "/app",
               str(Path(__file__).resolve().parents[1])):
     if extra not in sys.path:
         sys.path.append(extra)
@@ -41,7 +46,8 @@ def _fixture() -> np.ndarray:
 
 
 def _sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def seal(directory: Path) -> dict:
@@ -75,12 +81,23 @@ def seal(directory: Path) -> dict:
                                                                   rtol=0))}
 
 
-def verify(directory: Path) -> dict:
+def verify(directory: Path, model_digest: str | None = None, reference_digest: str | None = None) -> dict:
     """Fresh-process load of the sealed file and comparison with the reference outputs."""
     from bot import safe_model_io as smio
 
     path = directory / "trade_quality_filter.json"
-    ref = json.loads((directory / "reference.json").read_text())
+    reference = directory / "reference.json"
+    if model_digest is not None and not hmac.compare_digest(_sha(path), model_digest):
+        raise ValueError("sealed model digest differs from independent manifest")
+    with reference.open("rb") as stream:
+        reference_bytes = stream.read((16 << 20) + 1)
+    if len(reference_bytes) > 16 << 20:
+        raise ValueError("reference exceeds the cross-check size limit")
+    if reference_digest is not None and not hmac.compare_digest(
+        hashlib.sha256(reference_bytes).hexdigest(), reference_digest
+    ):
+        raise ValueError("reference digest differs from independent manifest")
+    ref = json.loads(reference_bytes)
     loaded = smio.load_model(str(path))
     frozen = loaded["model"]
     scaled = np.asarray(ref["scaled_rows"], dtype=np.float64)
@@ -92,7 +109,8 @@ def verify(directory: Path) -> dict:
         xgb_version = xgb.__version__
     except ImportError:
         xgb_version = None
-    return {"stage": "verify", "python": sys.version.split()[0], "xgboost_in_image": xgb_version,
+    return {"stage": "verify", "independent_input_digests_checked": model_digest is not None and reference_digest is not None,
+            "python": sys.version.split()[0], "xgboost_in_image": xgb_version,
             "sealed_sha256": _sha(path), "rows": int(scaled.shape[0]), "trees": len(frozen.trees),
             "max_abs_proba_diff_vs_xgboost": float(np.max(np.abs(proba - np.asarray(ref["proba"])))),
             "max_abs_margin_diff_vs_xgboost": float(np.max(np.abs(margin - np.asarray(ref["margin"])))),
@@ -131,8 +149,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("stage", choices=("seal", "verify", "rollback"))
     parser.add_argument("--dir", required=True)
+    parser.add_argument("--expected-model-sha256")
+    parser.add_argument("--expected-reference-sha256")
     args = parser.parse_args(argv)
-    result = {"seal": seal, "verify": verify, "rollback": rollback}[args.stage](Path(args.dir))
+    digests = (args.expected_model_sha256, args.expected_reference_sha256)
+    if any(digests) and (args.stage != "verify" or not all(
+        value and len(value) == 64 and all(c in "0123456789abcdef" for c in value) for value in digests
+    )):
+        parser.error("supply both lowercase SHA-256 digests to verify")
+    try:
+        if args.stage == "verify":
+            result = verify(Path(args.dir), *digests)
+        else:
+            result = {"seal": seal, "rollback": rollback}[args.stage](Path(args.dir))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(json.dumps({"stage": args.stage, "result": "refused", "error_type": type(exc).__name__}))
+        return 1
     print(json.dumps(result, indent=2))
     ok = {"seal": result.get("frozen_matches_xgboost_in_process"), "verify": result.get("equivalent"),
           "rollback": result.get("rollback_refused")}[args.stage]

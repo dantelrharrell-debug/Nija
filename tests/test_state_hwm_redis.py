@@ -6,6 +6,7 @@ When ``NIJA_TEST_REDIS_URL`` is set, the same scenarios also run against a real 
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -18,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
 
 from bot import authenticated_snapshot as snap
-from bot import state_hwm
+from bot import state_checkpoint, state_hwm
 
 KEY = "hwm-test-" + "Q7w8E9r0" * 6
 OLD_KEY = "hwm-old-" + "Z1x2C3v4" * 6
@@ -182,9 +183,19 @@ def _disk_header(path):
     return header["seq"], header["sha256"]
 
 
-def _recover(path, token):
+def _checkpoint(path, identity=None):
+    signer = Ed25519PrivateKey.generate()
+    seq, digest = identity or _disk_header(path)
+    snapshot = state_checkpoint.Checkpoint.for_snapshot(PURPOSE, SCHEMA, CTX, seq, digest)
+    record = state_checkpoint.sign(snapshot, signer.private_bytes_raw())
+    return state_checkpoint.CheckpointEvidence(
+        record, signer.public_key().public_bytes_raw(), hashlib.sha256(record).hexdigest()
+    )
+
+
+def _recover(path, token, checkpoint=None):
     snap.reset_process_state_for_tests()
-    return snap.recover_hwm(path, PURPOSE, SCHEMA, CTX, LIMIT, token)
+    return snap.recover_hwm(path, PURPOSE, SCHEMA, CTX, LIMIT, token, checkpoint=checkpoint or _checkpoint(path))
 
 
 def test_missing_mark_is_never_recreated_implicitly(store, tmp_path):
@@ -268,7 +279,9 @@ def test_combined_disk_rollback_and_redis_flush_is_refused(store, tmp_path, monk
     assert _reason(_write, p, b"overwrite") == "hwm_missing"
     private = _recovery_key(monkeypatch)
     token = state_hwm.sign_recovery(private, PURPOSE, CTX, *current)  # operator authorized the real seq 2
-    assert _reason(_recover, p, token) == "hwm_recovery_refused"  # the restored seq 1 does not match
+    checkpoint = _checkpoint(p, current)
+    assert _reason(_recover, p, token, checkpoint) == "checkpoint_mismatch"
+    assert _reason(snap.recover_hwm, p, PURPOSE, SCHEMA, CTX, LIMIT, token) == "checkpoint_required"
     assert _raw(store) is None
 
 
@@ -419,15 +432,25 @@ def test_invalid_backend_value_fails_closed(store, tmp_path, monkeypatch):
     assert _reason(_write, _path(tmp_path), b"one") == "hwm_config_invalid"
 
 
-def test_disk_plus_replayed_signed_record_is_a_documented_limit(store, tmp_path):
-    """Rolling back BOTH the disk and Redis (with an older signed record) is not detected."""
+def test_independent_preflight_detects_matching_disk_and_redis_rollback(store, tmp_path):
+    """The separately retained checkpoint detects a rollback of two otherwise matching stores."""
+    from scripts import state_checkpoint as checkpoint_cli
+
     p = _path(tmp_path)
     _write(p, b"one")
     old_disk, old_record = _backup(tmp_path, "seq1"), _raw(store)
     _write(p, b"two")
+    checkpoint = _checkpoint(p)
+    evidence = tmp_path / "independent.json"
+    evidence.write_bytes(checkpoint.record)
+    args = ["verify", "--path", p, "--purpose", PURPOSE, "--schema", str(SCHEMA), "--context", CTX,
+            "--max-bytes", str(LIMIT), "--checkpoint", str(evidence), "--checkpoint-public-key",
+            checkpoint.public_key.hex(), "--checkpoint-digest", checkpoint.expected_sha256]
+    assert checkpoint_cli.main(args) == 0
     _restore(tmp_path, old_disk)
     assert store.cas(state_hwm.record_key(PURPOSE, CTX), _raw(store), old_record)
     assert _read(p).payload == b"one"
+    assert checkpoint_cli.main(args) == 1
 
 
 def test_env_resolution_and_real_unreachable_redis_fail_closed(store, tmp_path, monkeypatch):

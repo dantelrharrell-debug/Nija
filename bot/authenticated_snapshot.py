@@ -55,7 +55,7 @@ except ImportError:  # pragma: no cover
 
 import logging
 
-from bot import state_hwm
+from bot import state_checkpoint, state_hwm
 
 logger = logging.getLogger(__name__)
 
@@ -591,24 +591,40 @@ def read_state(path: str, purpose: str, schema: int, context: str, max_bytes: in
     return _read(path, purpose, schema, context, max_bytes, allow_anchor_bootstrap, None)
 
 
-def recover_hwm(path: str, purpose: str, schema: int, context: str, max_bytes: int, authorization: str) -> Loaded:
+def recover_hwm(path: str, purpose: str, schema: int, context: str, max_bytes: int, authorization: str,
+                *, checkpoint: state_checkpoint.CheckpointEvidence | None = None) -> Loaded:
     """Re-create a lost independent mark for the authenticated state on disk.
 
     Requires a missing mark, a valid envelope and local anchor, and an authorization signed with the
-    offline recovery key for exactly this ``(purpose, context, seq, sha256)`` (``state_hwm``).
+    offline recovery key for exactly this state. The latest independently pinned
+    checkpoint must attest the same state and use a different Ed25519 key.
     """
     if not isinstance(authorization, str) or not authorization:
         raise SnapshotError("hwm_recovery_refused", "authorization required")
-    return _read(path, purpose, schema, context, max_bytes, False, authorization)
+    if checkpoint is None:
+        raise SnapshotError("checkpoint_required", "independent checkpoint required for recovery")
+    try:
+        recovery_public_key = state_hwm._b64d(os.environ.get(state_hwm.RECOVERY_PUBKEY_ENV, ""))
+    except ValueError:
+        raise SnapshotError("hwm_recovery_refused", "invalid recovery public key") from None
+    if hmac.compare_digest(checkpoint.public_key, recovery_public_key):
+        raise SnapshotError("checkpoint_invalid", "recovery and checkpoint keys must be distinct")
+    try:
+        expected = checkpoint.verify()
+    except (state_checkpoint.CheckpointError, ImportError):
+        raise SnapshotError("checkpoint_invalid", "independent checkpoint verification failed") from None
+    return _read(path, purpose, schema, context, max_bytes, False, authorization, expected)
 
 
-def verify_readonly(path: str, purpose: str, schema: int, context: str, max_bytes: int) -> dict:
+def verify_readonly(path: str, purpose: str, schema: int, context: str, max_bytes: int,
+                    *, export_checkpoint: bool = False) -> dict:
     """Value-free audit of one sealed snapshot without any write.
 
     The full envelope is verified by ``_parse_envelope`` (header MAC, kid, purpose, schema, context, sequence,
     size and payload digest) before the local anchor and the independent mark are compared with it. Unlike
     ``read_state`` this takes no lock file, never appends to the anchor, never touches the mark and does not
-    update the process high-water state. Returns sequences and booleans only.
+    update the process high-water state. Explicit export adds the state digest and hashed identity
+    only when the on-disk anchor and Redis both agree with the authenticated envelope.
     """
     purpose = _check_purpose(purpose)
     context = _check_context(context)
@@ -632,11 +648,16 @@ def verify_readonly(path: str, purpose: str, schema: int, context: str, max_byte
     out["mark_present"] = mark is not None
     out["mark_seq"] = mark.seq if mark else None
     out["matches_disk"] = bool(mark) and mark.seq == seq and mark.sha256 == sha
+    if export_checkpoint:
+        if not (out.get("anchor_matches_disk") and out["matches_disk"]):
+            raise SnapshotError("checkpoint_inconsistent", "disk, local anchor and Redis must agree")
+        out["checkpoint"] = state_checkpoint.Checkpoint.for_snapshot(purpose, schema, context, seq, sha)
     return out
 
 
 def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
-          allow_anchor_bootstrap: bool, recovery: Optional[str]) -> Loaded:
+          allow_anchor_bootstrap: bool, recovery: Optional[str],
+          expected_checkpoint: state_checkpoint.Checkpoint | None = None) -> Loaded:
     purpose = _check_purpose(purpose)
     context = _check_context(context)
     protected = is_protected()
@@ -658,7 +679,7 @@ def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
                 raise SnapshotError("state_missing_after_commit", "committed snapshot has been deleted")
             raise
         if not raw.startswith(MAGIC):
-            if protected:
+            if protected or recovery is not None:
                 raise SnapshotError("unsigned_refused", "protected mode never accepts unsigned or legacy state")
             if (anchor and anchor.seq > 0) or ident in _SEALED_SEEN:
                 raise SnapshotError("downgrade_refused", "this snapshot was previously sealed")
@@ -670,6 +691,12 @@ def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
             raise SnapshotError("key_required", "sealed snapshot but no key configured")
         payload, header = _parse_envelope(raw, purpose, schema, context, accepted, max_bytes)
         seq, sha = header["seq"], header["sha256"]
+        if recovery is not None and expected_checkpoint != state_checkpoint.Checkpoint.for_snapshot(
+            purpose, schema, context, seq, sha
+        ):
+            raise SnapshotError("checkpoint_mismatch", "authenticated state differs from the independent checkpoint")
+        if recovery is not None and (anchor is None or anchor.seq != seq or anchor.sha != sha):
+            raise SnapshotError("anchor_mismatch", "recovery requires a matching committed local anchor")
         floor = max(_HIGH_WATER.get(ident, 0), anchor.seq if anchor else 0)
         if seq < floor:
             raise SnapshotError("replay", f"seq {seq} is older than committed {floor}")
@@ -681,7 +708,7 @@ def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
             elif seq == anchor.seq:
                 if sha != anchor.sha:
                     raise SnapshotError("replay", "same sequence, different content")
-                if anchor.mixed_kids:  # records under a previous key: roll to a checkpoint under the current key
+                if anchor.mixed_kids and recovery is None:  # a normal read can rekey the local anchor
                     _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)
             elif seq == anchor.pseq and sha == anchor.psha:
                 _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)  # finish an interrupted commit

@@ -4,12 +4,25 @@ on:
   pull_request:
     branches: [main, release/justcall-handoff-only-20261017]
     paths:
-      - '.github/workflows/state-protection-certification.yml'
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '.github/**/*.sh'
+      - '.grype*'
+      - '.grype/**'
+      - 'grype.y*ml'
+      - '.trivy*'
+      - 'trivy.y*ml'
+      - 'docs/security/vex/**'
+      - 'scripts/**/*.sh'
+      - '*[vV][eE][xX]*'
       - 'bot/authenticated_snapshot.py'
       - 'bot/state_hwm.py'
+      - 'bot/state_checkpoint.py'
       - 'bot/safe_model_io.py'
       - 'scripts/check_state_storage.py'
       - 'scripts/state_hwm_recovery.py'
+      - 'scripts/state_checkpoint.py'
+      - 'scripts/render_state_hwm_stand_in.py'
       - 'scripts/check_vex_scanner_isolation.py'
       - 'scripts/xgboost_frozen_crosscheck.py'
       - 'tests/test_state_hwm_redis.py'
@@ -35,7 +48,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11.18'
       - name: Install the pinned dependency set
@@ -50,7 +63,8 @@ jobs:
       - name: Start a disposable Redis with noeviction and an RDB save schedule
         run: |
           set -euo pipefail
-          docker run -d --name nija-cert-redis -p 127.0.0.1:6379:6379 redis:7.4.12-alpine \
+          docker run -d --name nija-cert-redis -p 127.0.0.1:6379:6379 \
+            redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe \
             redis-server --maxmemory-policy noeviction --save "3600 1 300 100 60 10000" --appendonly no
           for _ in $(seq 1 30); do docker exec nija-cert-redis redis-cli PING | grep -q PONG && break; sleep 1; done
           docker exec nija-cert-redis redis-cli INFO server > "$OUT/real-redis-info-server.txt"

@@ -8,15 +8,15 @@ may mention VEX at all; they are pinned by content hash, may only run the binder
 scanner, write runner environment/output files, copy files or redirect output. Scanner configuration files that
 Grype or Trivy load implicitly must not carry VEX or an ignore entry for the reviewed CVE.
 
-This is a string-level guard, not a shell interpreter: deliberately obfuscated indirection in some other step is
-outside what it can prove. It exists so that an unreviewed edit cannot silently turn the evidence-only draft into
-a scanner waiver.
+Shell inspection joins quoted fragments and resolves simple literal assignments without executing commands.
+Computed shell expressions and externally supplied values still require review at the repository boundary.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -62,9 +62,12 @@ ALLOWED_EVIDENCE_COMMANDS = (
 )
 IMPLICIT_SCANNER_CONFIGS = (
     ".grype.yaml", ".grype.yml", ".grype/config.yaml", ".grype/config.yml", "grype.yaml", "grype.yml",
-    ".trivy.yaml", "trivy.yaml", ".trivyignore", ".trivyignore.yaml",
+    ".trivy.yaml", ".trivy.yml", "trivy.yaml", "trivy.yml", ".trivyignore", ".trivyignore.yaml",
+    ".trivyignore.yml",
 )
 VEX_DOC_DIR = "docs/security/vex/"
+_VARIABLE = re.compile(r"\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)")
+_LITERAL_ASSIGNMENT = re.compile(r"(?P<name>[A-Za-z_]\w*)=(?P<value>[A-Za-z0-9_.:/-]*)$")
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -72,11 +75,14 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 
 def _construct_unique(loader: _UniqueKeyLoader, node: yaml.MappingNode, deep: bool = False) -> dict:
-    keys = [loader.construct_object(k, deep=deep) for k, _ in node.value]
-    dupes = {repr(k) for k in keys if keys.count(k) > 1}
-    if dupes:
-        raise yaml.constructor.ConstructorError(None, None, f"duplicate keys {sorted(dupes)}", node.start_mark)
-    return loader.construct_mapping(node, deep=deep)
+    loader.flatten_mapping(node)
+    result = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if not isinstance(key, (str, int, bool, float, type(None))) or key in result:
+            raise yaml.constructor.ConstructorError(None, None, "duplicate or unsupported key", node.start_mark)
+        result[key] = loader.construct_object(value_node, deep=deep)
+    return result
 
 
 _UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique)
@@ -149,6 +155,30 @@ def _invokes_scanner(text: str) -> bool:
     return bool(SCANNER_TOKEN.search(BENIGN_SCANNER_REFS.sub("", text)))
 
 
+def normalized_shell(script: str, environment: dict | None = None) -> str:
+    """Recover literal shell words and simple variables for inspection, without evaluating shell code."""
+    values = {key: value for key, value in (environment or {}).items()
+              if isinstance(value, str) and "$" not in value}
+    commands = []
+    for command in logical_commands(script):
+        try:
+            words = shlex.shlex(command, posix=True, punctuation_chars=True)
+            words.whitespace_split = True
+            tokens = list(words)
+        except ValueError:
+            commands.append(command)
+            continue
+        for token in tokens:
+            assignment = _LITERAL_ASSIGNMENT.fullmatch(token)
+            if assignment:
+                values[assignment["name"]] = assignment["value"]
+            else:
+                commands.append(_VARIABLE.sub(
+                    lambda match: values.get(match[1] or match[2], match[0]), token
+                ))
+    return " ".join(commands)
+
+
 def _evidence_step_violations(where: str, step: dict) -> list[str]:
     out = []
     if set(step) - {"name", "id", "if", "env", "run"}:
@@ -175,13 +205,14 @@ def _scanner_step_violations(where: str, step: dict) -> list[str]:
     uses = str(step.get("uses", ""))
     if uses.startswith("anchore/scan-action"):
         with_ = step.get("with") or {}
-        if "fail-build" in with_ and with_["fail-build"] is not True:
+        if with_.get("fail-build") is not True:
             out.append(f"{where}: Grype fail-build is not true")
         if with_.get("severity-cutoff", "high") not in ("negligible", "low", "medium", "high"):
             out.append(f"{where}: Grype severity cutoff above high")
-        if set(with_) - {"image", "fail-build", "severity-cutoff", "cache-db", "output-format", "path",
-                         "only-fixed", "by-cve"}:
+        if set(with_) - {"image", "fail-build", "severity-cutoff", "cache-db", "output-format", "path", "by-cve"}:
             out.append(f"{where}: Grype step has unreviewed inputs {sorted(set(with_))}")
+        if step.get("continue-on-error", False) is not False:
+            out.append(f"{where}: Grype failures must fail the job")
     return out
 
 
@@ -198,9 +229,15 @@ def workflow_violations(name: str, text: str, evidence_workflow: bool, pins: dic
     if not isinstance(doc, dict):
         return [f"{name}: not a mapping"]
     out = []
-    for scope in [k for k in doc if k != "jobs"]:
-        if mentions_vex(canonical(doc.get(scope) or {})):
+    for scope in [k for k in doc if k not in ("jobs", "runs")]:
+        value = canonical(doc.get(scope) or {})
+        if scope is True or scope == "on":
+            value = value.replace('"docs/security/vex/**"', '""')
+        if mentions_vex(value):
             out.append(f"{name}: workflow-level {scope} mentions VEX")
+    runs = doc.get("runs")
+    if isinstance(runs, dict) and mentions_vex(canonical({k: v for k, v in runs.items() if k != "steps"})):
+        out.append(f"{name}: composite metadata mentions VEX")
     for job_id, job in (doc.get("jobs") or {}).items():
         for scope in ("env", "defaults", "container", "services", "with"):
             if mentions_vex(canonical((job or {}).get(scope) or {})):
@@ -211,25 +248,32 @@ def workflow_violations(name: str, text: str, evidence_workflow: bool, pins: dic
     for job_id, index, step in _steps(doc):
         where = f"{name}:{job_id}[{index}] {step.get('name', '')!s}"
         text_ = canonical(step)
+        job = (doc.get("jobs") or {}).get(job_id) or {}
+        environment = {}
+        for scope in (doc, job, step):
+            if isinstance(scope.get("env"), dict):
+                environment.update(scope["env"])
+        shell = normalized_shell(str(step.get("run", "")), environment)
+        is_candidate_job = evidence_workflow and job_id == "candidate"
         step_name = str(step.get("name", ""))
         if re.search(r"(?:GITHUB_ENV|GITHUB_PATH)", str(step.get("run", ""))) and re.search(
                 r"GRYPE|TRIVY|SYFT", str(step.get("run", "")), re.IGNORECASE):
             out.append(f"{where}: writes scanner settings to the runner environment")
-        is_evidence = evidence_workflow and step_name in EVIDENCE_STEPS
+        is_evidence = is_candidate_job and step_name in EVIDENCE_STEPS
         if is_evidence:
             seen[step_name] = seen.get(step_name, 0) + 1
             out.extend(_evidence_step_violations(where, step))
             if canonical(step) != canonical(pins.get(step_name)):
                 out.append(f"{where}: evidence step changed from {PINNED_STEPS_FILE}; review and re-pin")
-        elif mentions_vex(text_):
+        elif mentions_vex(text_) or mentions_vex(shell):
             out.append(f"{where}: VEX referenced outside the two pinned evidence steps")
-        if _invokes_scanner(canonical(_executable(step))):
+        if _invokes_scanner(canonical(_executable(step))) or _invokes_scanner(shell):
             out.extend(_scanner_step_violations(where, step))
-            if evidence_workflow and step_name in CANDIDATE_SCANNER_STEPS:
+            if is_candidate_job and step_name in CANDIDATE_SCANNER_STEPS:
                 seen[step_name] = seen.get(step_name, 0) + 1
                 if canonical(step) != canonical(pins.get(step_name)):
                     out.append(f"{where}: candidate scanner step changed from {PINNED_STEPS_FILE}; review")
-            elif evidence_workflow:
+            elif is_candidate_job:
                 out.append(f"{where}: unpinned scanner step in the candidate workflow")
     if evidence_workflow:
         for required in (*EVIDENCE_STEPS, *CANDIDATE_SCANNER_STEPS):
@@ -252,10 +296,12 @@ def config_violations(root: Path, extra_files: Iterable[str] = ()) -> list[str]:
         rel = path.relative_to(root).as_posix()
         if path.is_file() and rel.endswith((".json", ".yaml", ".yml")) and not rel.startswith(VEX_DOC_DIR):
             out.append(f"{rel}: VEX-like document outside {VEX_DOC_DIR}")
-    for script in sorted((root / "scripts").glob("*.sh")):
+    for script in sorted({*(root / "scripts").rglob("*.sh"), *(root / ".github").rglob("*.sh")}):
         text = script.read_text(errors="replace")
-        if _invokes_scanner(text) and VEX_TOKEN.search(text):
-            out.append(f"scripts/{script.name}: scanner wrapper mentions VEX")
+        shell = normalized_shell(text)
+        if (_invokes_scanner(text) or _invokes_scanner(shell)) and (
+                VEX_TOKEN.search(text) or VEX_TOKEN.search(shell)):
+            out.append(f"{script.relative_to(root).as_posix()}: scanner wrapper mentions VEX")
     return out
 
 

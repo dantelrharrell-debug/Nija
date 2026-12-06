@@ -3,7 +3,7 @@
 State and anchors share the single /data disk, as on Render. Each step runs in a fresh interpreter started by
 multiprocessing's spawn method, which re-applies the parent's -S flag; no command line or code string is executed.
 """
-import glob, json, multiprocessing, os, shutil, sys, tempfile, time
+import glob, hashlib, json, multiprocessing, os, shutil, sys, tempfile, time
 
 SITE = glob.glob("/usr/local/lib/python3.11/site-packages")[0]
 sys.path.insert(0, SITE); sys.path.insert(0, "/src")
@@ -22,7 +22,8 @@ def _child(conn, op, arg):
         elif op == "write":
             out = str(s.write_state(P, PUR, SCH, CTX, arg, MAX))
         elif op == "recover":
-            out = str(s.recover_hwm(P, PUR, SCH, CTX, MAX, arg).seq)
+            token, checkpoint = arg
+            out = str(s.recover_hwm(P, PUR, SCH, CTX, MAX, token, checkpoint=checkpoint).seq)
         elif op == "sign":
             from bot import state_hwm
             out = state_hwm.sign_recovery(arg[0], PUR, CTX, arg[1], arg[2], ttl=300)
@@ -91,6 +92,14 @@ def keypair():
     return k.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()), pub
 
 
+def make_checkpoint(private, public, seq, digest, previous=None):
+    from bot import state_checkpoint, state_hwm
+
+    candidate = state_checkpoint.Checkpoint.for_snapshot(PUR, SCH, CTX, seq, digest)
+    record = state_checkpoint.sign(candidate, private, previous)
+    return state_checkpoint.CheckpointEvidence(record, state_hwm._b64d(public), hashlib.sha256(record).hexdigest())
+
+
 def main():
     global BASE, CTX_MP
     url = os.environ["NIJA_STATE_HWM_REDIS_URL"]
@@ -100,6 +109,7 @@ def main():
     CTX_MP = multiprocessing.get_context("spawn")
     recovery_private, BASE["NIJA_STATE_HWM_RECOVERY_PUBKEY"] = keypair()
     other_private, _ = keypair()
+    checkpoint_private, checkpoint_public = keypair()
     r = redis.Redis.from_url(url); r.flushdb()
     st = os.stat(DATA)
     check("uid is non-root", os.getuid() != 0, f"uid={os.getuid()} gid={os.getgid()}")
@@ -149,33 +159,37 @@ def main():
     c, o, _ = run("read", True)
     check("anchor bootstrap flag cannot re-create the mark", c != 0 and o.startswith("hwm_missing") and not r.keys("nija:state-hwm:v1:*"), o)
     seq, sha = disk_header()
+    checkpoint = make_checkpoint(checkpoint_private, checkpoint_public, seq, sha)
     c, bad, _ = run("sign", (other_private, seq, sha))
-    c, o, _ = run("recover", bad)
+    c, o, _ = run("recover", (bad, checkpoint))
     check("recovery signed by an unknown key refused", c != 0 and o.startswith("hwm_recovery_refused"), o)
     c, stale, _ = run("sign", (recovery_private, seq + 1, sha))
-    c, o, _ = run("recover", stale)
+    c, o, _ = run("recover", (stale, checkpoint))
     check("recovery for other state refused", c != 0 and o.startswith("hwm_recovery_refused"), o)
     c, token, _ = run("sign", (recovery_private, seq, sha))
-    c, o, _ = run("recover", token)
+    c, o, _ = run("recover", (token, checkpoint))
     check("offline-signed recovery re-creates the exact mark", c == 0 and o == str(seq), o)
-    c, o, _ = run("recover", token)
+    c, o, _ = run("recover", (token, checkpoint))
     check("recovery token cannot overwrite an existing mark", c != 0 and o.startswith("hwm_recovery_refused"), o)
     c, o, _ = run("read")
     check("read after recovery", c == 0 and o.endswith(" %d" % seq), o)
 
     snapshot("pre-flush")
     c, o, _ = run("write", b'{"v":13}')
+    snapshot("latest")
+    latest_seq, latest_sha = disk_header()
+    checkpoint = make_checkpoint(checkpoint_private, checkpoint_public, latest_seq, latest_sha, checkpoint)
     restore("pre-flush"); r.flushdb()
     c, o, _ = run("read")
     check("combined /data rollback + Redis flush: read refused", c != 0 and o.startswith("hwm_missing"), o)
     c, o, _ = run("write", b'{"v":14}')
     check("combined /data rollback + Redis flush: write refused", c != 0 and o.startswith("hwm_missing"), o)
-    c, token, _ = run("sign", (recovery_private, seq + 1, "0" * 64))
-    c, o, _ = run("recover", token)
-    check("recovery for the real (newer) state does not match the rolled-back disk", c != 0 and o.startswith("hwm_recovery_refused"), o)
-    seq, sha = disk_header()
-    c, token, _ = run("sign", (recovery_private, seq, sha))
-    run("recover", token)
+    c, token, _ = run("sign", (recovery_private, latest_seq, latest_sha))
+    c, o, _ = run("recover", (token, checkpoint))
+    check("independent checkpoint rejects the rolled-back disk", c != 0 and o.startswith("checkpoint_mismatch"), o)
+    restore("latest")
+    c, o, _ = run("recover", (token, checkpoint))
+    check("latest independently attested state can be recovered", c == 0 and o == str(latest_seq), o)
     for value in ("", "off"):
         c, o, _ = run("read", NIJA_STATE_HWM_BACKEND=value)
         check(f"protected mode with NIJA_STATE_HWM_BACKEND={value!r} refused", c != 0 and o.startswith("hwm_required"), o)

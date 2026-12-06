@@ -8,6 +8,7 @@ recovery key; the service only ever holds the public half (``NIJA_STATE_HWM_RECO
     inspect --path FILE                     print purpose/context/seq/sha256 from the envelope header
     sign    --private-key FILE --purpose P --context C --seq N --sha256 H [--ttl 600]
     apply   --path FILE --purpose P --schema S --context C --max-bytes B --token-file FILE
+            --checkpoint FILE --checkpoint-public-key HEX --checkpoint-digest SHA256
 
 Before signing, the operator compares ``inspect`` output with independently retained evidence
 (release record, previous readback). Signing an older state authorizes a rollback; do not.
@@ -20,6 +21,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 
 def _keygen(args) -> int:
@@ -55,28 +57,37 @@ def _inspect(args) -> int:
 
 def _sign(args) -> int:
     from bot import state_hwm
+    from scripts.state_checkpoint import read_offline_private_key
 
-    with open(args.private_key, "rb") as fh:
-        private = fh.read()
+    private = read_offline_private_key(Path(args.private_key))
     print(state_hwm.sign_recovery(private, args.purpose, args.context, args.seq, args.sha256, ttl=args.ttl))
     return 0
 
 
 def _apply(args) -> int:
     from bot import authenticated_snapshot as snap
+    from scripts.state_checkpoint import read_evidence
 
-    with open(args.token_file, "r", encoding="ascii") as fh:
-        token = fh.read().strip()
     try:
-        loaded = snap.recover_hwm(args.path, args.purpose, args.schema, args.context, args.max_bytes, token)
+        checkpoint = read_evidence(args.checkpoint, args.checkpoint_public_key, args.checkpoint_digest)
+        with open(args.token_file, "r", encoding="ascii") as fh:
+            token = fh.read(4097).strip()
+        loaded = snap.recover_hwm(
+            args.path, args.purpose, args.schema, args.context, args.max_bytes, token, checkpoint=checkpoint
+        )
     except snap.SnapshotError as exc:
         print(json.dumps({"result": "refused", "reason": exc.reason}))
+        return 1
+    except (OSError, ValueError):
+        print(json.dumps({"result": "refused", "reason": "recovery_evidence_invalid"}))
         return 1
     print(json.dumps({"result": "recovered", "purpose": args.purpose, "seq": loaded.seq}))
     return 0
 
 
 def main(argv=None) -> int:
+    from scripts.state_checkpoint import add_evidence_arguments
+
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     k = sub.add_parser("keygen")
@@ -97,6 +108,7 @@ def main(argv=None) -> int:
     a.add_argument("--context", required=True)
     a.add_argument("--max-bytes", required=True, type=int)
     a.add_argument("--token-file", required=True)
+    add_evidence_arguments(a)
     args = ap.parse_args(argv)
     return {"keygen": _keygen, "inspect": _inspect, "sign": _sign, "apply": _apply}[args.cmd](args)
 
