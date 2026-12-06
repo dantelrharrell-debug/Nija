@@ -1,5 +1,22 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
+## Operational checkpoint | December 6, 2026 (9:08 AM Pacific)
+
+**Production trading remains NO-GO.** The December 5 authenticated runtime observation below is the last documented runtime baseline, not a fresh inspection. Keep `allow_new_orders=false`; no collector installation, deployment or activation is authorized by this documentation update.
+
+| Workstream | Latest repository evidence | Remaining gates |
+| --- | --- | --- |
+| Kraken recovery | [PR #4394](https://github.com/dantelrharrell-debug/Nija/pull/4394) remains open and unmerged at [`9a1e7935`](https://github.com/dantelrharrell-debug/Nija/commit/9a1e79350da8cf8809710262d65e91bc414b779f). Combined commit statuses report Devin Review and two Vercel deployment failures. | Independent exact-head review, all mandatory checks, authenticated storage and Redis prerequisites, protected startup and collector registration, common-cutoff reconciliation and 13/13 fresh production observations. Off-host isolated restore does not prove original journal continuity. |
+| Security | [#4415](https://github.com/dantelrharrell-debug/Nija/pull/4415), [#4416](https://github.com/dantelrharrell-debug/Nija/pull/4416), [#4418](https://github.com/dantelrharrell-debug/Nija/pull/4418), [#4419](https://github.com/dantelrharrell-debug/Nija/pull/4419) and [#4420](https://github.com/dantelrharrell-debug/Nija/pull/4420) document pre-commit, source-pin, package and image failures. Diagnostic merges do not remediate findings. | Exact-artifact review of GuardDog and HIGH image findings, source-bound security evidence and required CI. No blanket exceptions or threshold reductions. |
+| Private lead delivery | Merged [#4396](https://github.com/dantelrharrell-debug/Nija/pull/4396) adds isolated PocketBase-to-Render intake and transactional outbox; [#4410](https://github.com/dantelrharrell-debug/Nija/pull/4410) adds durable dispatch claims and worker liveness; [#4417](https://github.com/dantelrharrell-debug/Nija/pull/4417) holds legacy work and fences expired claims. | Hosted intake, consent, idempotency, CRM and mail delivery reconciliation; ambiguous attempts remain held. No historical replay or deployment inferred. |
+| Free Starter Kit | Merged [#4421](https://github.com/dantelrharrell-debug/Nija/pull/4421) adds the verified public PDF link to assessment receipts only; reports 121 Python and three adapter tests passing. | Verify deployed assessment-to-receipt delivery, suppression and deduplication; preserve free access and private paid-course boundaries. |
+| Privacy | Merged [#4409](https://github.com/dantelrharrell-debug/Nija/pull/4409) records dated Render subprocessor assurances and remaining contractual/technical gates. | Retain restricted evidence and verify applicable processing, opt-in and retention controls before claiming closure. |
+| Revenue and customer products | Prior Founding 100, Trading IQ, Foundations, Shopify and revenue checkpoints remain applicable. | Genuine hosted TEST payment and entitlement evidence, verified settlement and reconciled costs/visitors; no new live payment certification established. |
+
+This checkpoint is based on repository records and reported tests, not fresh production or provider inspection. The December 5 checkpoint below is retained for historical runtime evidence. Preserve existing independent review, release protections and fail-closed execution controls.
+
+---
+
 ## Kraken recovery status | December 5, 2026 (Pacific)
 
 **Live trading: NO-GO.** The December 5 read-only Render check at 3:20 p.m. Pacific showed `READ_ONLY_RECOVERY`, `allow_new_orders=false`, and no installed collector. The last certified production count remains **0 of 13**. Offline checks do not establish production readiness.
