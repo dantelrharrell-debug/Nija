@@ -9,8 +9,13 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import threading
+import time
 
 import pytest
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
 
 from bot import authenticated_snapshot as snap
 from bot import state_hwm
@@ -59,7 +64,7 @@ def store(request, monkeypatch, tmp_path):
     logging.disable(logging.CRITICAL)
     for n in (snap.MODE_ENV, snap.KEY_ENV, snap.KEY_FILE_ENV, snap.PREV_KEY_ENV, snap.PREV_KEY_FILE_ENV,
               snap.ANCHOR_ENV, snap.CONTEXT_ENV, state_hwm.BACKEND_ENV, state_hwm.REDIS_URL_ENV,
-              *snap._PRODUCTION_ENVS):
+              state_hwm.RECOVERY_PUBKEY_ENV, *snap._PRODUCTION_ENVS):
         monkeypatch.delenv(n, raising=False)
     backend = MemoryBackend() if request.param == "memory" else _redis_backend()
     state_hwm.set_backend_for_tests(backend)
@@ -155,18 +160,190 @@ def test_redis_outage_fails_closed_on_read_and_write(store, tmp_path):
     assert open(p, "rb").read() == before  # nothing written while the mark is unreachable
 
 
-def test_missing_mark_requires_operator_bootstrap(store, tmp_path):
-    p = _path(tmp_path)
-    _write(p, b"one")
+def _flush(store):
     if isinstance(store, MemoryBackend):
         store.data.clear()
     else:
         import redis
 
         redis.Redis.from_url(os.environ["NIJA_TEST_REDIS_URL"]).flushdb()
+
+
+def _recovery_key(monkeypatch):
+    private = Ed25519PrivateKey.generate()
+    raw_pub = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    monkeypatch.setenv(state_hwm.RECOVERY_PUBKEY_ENV, state_hwm._b64e(raw_pub))
+    return private.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+
+
+def _disk_header(path):
+    raw = open(path, "rb").read()
+    header = snap._strict_json(raw[len(snap.MAGIC):].split(b"\n", 1)[0])
+    return header["seq"], header["sha256"]
+
+
+def _recover(path, token):
+    snap.reset_process_state_for_tests()
+    return snap.recover_hwm(path, PURPOSE, SCHEMA, CTX, LIMIT, token)
+
+
+def test_missing_mark_is_never_recreated_implicitly(store, tmp_path):
+    """Delete / flush / eviction: reads, bootstrap reads and writes all refuse; nothing re-creates the mark."""
+    p = _path(tmp_path)
+    _write(p, b"one")
+    _flush(store)
     assert _reason(_read, p) == "hwm_missing"
-    assert _read(p, allow_anchor_bootstrap=True).seq == 1
-    assert _read(p).seq == 1
+    assert _reason(_read, p, allow_anchor_bootstrap=True) == "hwm_missing"
+    before = open(p, "rb").read()
+    assert _reason(_write, p, b"two") == "hwm_missing"
+    assert open(p, "rb").read() == before
+    assert _raw(store) is None
+
+
+def test_missing_mark_refused_even_without_local_anchor_or_after_restart(store, tmp_path):
+    p = _path(tmp_path)
+    _write(p, b"one")
+    _flush(store)
+    shutil.rmtree(tmp_path / "data" / "anchors")
+    (tmp_path / "data" / "anchors").mkdir()
+    snap.reset_process_state_for_tests()
+    assert _reason(_write, p, b"two") == "hwm_missing"  # sealed state on disk is enough to refuse
+    assert _raw(store) is None
+
+
+def test_signed_recovery_recreates_exactly_the_authenticated_state(store, tmp_path, monkeypatch):
+    p = _path(tmp_path)
+    _write(p, b"one")
+    _write(p, b"two")
+    _flush(store)
+    private = _recovery_key(monkeypatch)
+    seq, sha = _disk_header(p)
+    token = state_hwm.sign_recovery(private, PURPOSE, CTX, seq, sha, ttl=300)
+    assert _recover(p, token).payload == b"two"
+    assert _read(p).seq == 2
+    assert _write(p, b"three") == 3
+    assert _reason(_recover, p, token) == "hwm_recovery_refused"  # a mark exists: no reuse, no overwrite
+
+
+def test_unauthorized_reinitialisation_is_refused(store, tmp_path, monkeypatch):
+    p = _path(tmp_path)
+    _write(p, b"one")
+    _flush(store)
+    seq, sha = _disk_header(p)
+    private = Ed25519PrivateKey.generate().private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+    token = state_hwm.sign_recovery(private, PURPOSE, CTX, seq, sha)
+    assert _reason(_recover, p, token) == "hwm_recovery_refused"  # no public key configured
+    good = _recovery_key(monkeypatch)
+    assert _reason(_recover, p, token) == "hwm_recovery_refused"  # signed by a different key
+    now = time.time()
+    cases = [
+        state_hwm.sign_recovery(good, PURPOSE, CTX, seq, sha, ttl=60, now=now - 120),  # expired
+        state_hwm.sign_recovery(good, PURPOSE, CTX, seq, sha, ttl=900, now=now + 3600),  # beyond 15 minutes
+        state_hwm.sign_recovery(good, PURPOSE, CTX, seq + 1, sha),  # other sequence
+        state_hwm.sign_recovery(good, PURPOSE, CTX, seq, "0" * 64),  # other content
+        state_hwm.sign_recovery(good, PURPOSE, "account=other", seq, sha),  # other identity
+        state_hwm.sign_recovery(good, "meta_optimizer", CTX, seq, sha),
+        "not-a-token", "",
+    ]
+    body, sig = state_hwm.sign_recovery(good, PURPOSE, CTX, seq, sha).split(".")
+    tampered = state_hwm._b64d(body).replace(b'"seq":1', b'"seq":2')
+    cases.append(state_hwm._b64e(tampered) + "." + sig)
+    for bad in cases:
+        assert _reason(_recover, p, bad) == "hwm_recovery_refused", bad
+    with pytest.raises(ValueError):
+        state_hwm.sign_recovery(good, PURPOSE, CTX, seq, sha, ttl=901)
+    assert _raw(store) is None
+    assert _reason(_read, p) == "hwm_missing"
+
+
+def test_combined_disk_rollback_and_redis_flush_is_refused(store, tmp_path, monkeypatch):
+    p = _path(tmp_path)
+    _write(p, b"one")
+    old_disk = _backup(tmp_path, "seq1")
+    _write(p, b"two")
+    current = _disk_header(p)
+    _restore(tmp_path, old_disk)
+    _flush(store)
+    assert _reason(_read, p) == "hwm_missing"
+    assert _reason(_write, p, b"overwrite") == "hwm_missing"
+    private = _recovery_key(monkeypatch)
+    token = state_hwm.sign_recovery(private, PURPOSE, CTX, *current)  # operator authorized the real seq 2
+    assert _reason(_recover, p, token) == "hwm_recovery_refused"  # the restored seq 1 does not match
+    assert _raw(store) is None
+
+
+def test_stale_redis_backup_alone_rolls_forward(store, tmp_path):
+    p = _path(tmp_path)
+    _write(p, b"one")
+    old_record = _raw(store)
+    _write(p, b"two")
+    key = state_hwm.record_key(PURPOSE, CTX)
+    assert store.cas(key, _raw(store), old_record)  # Redis restored from an older backup
+    assert _read(p).payload == b"two"
+    assert state_hwm.load(store, PURPOSE, CTX, {snap._kid(KEY.encode()): KEY.encode()}).seq == 2
+
+
+def test_configuration_removal_fails_closed(store, tmp_path, monkeypatch):
+    p = _path(tmp_path)
+    _write(p, b"one")
+    for value in (None, "", "off", "none", "OFF"):
+        if value is None:
+            monkeypatch.delenv(state_hwm.BACKEND_ENV, raising=False)
+        else:
+            monkeypatch.setenv(state_hwm.BACKEND_ENV, value)
+        assert _reason(_read, p) == "hwm_required"
+        assert _reason(_write, p, b"two") == "hwm_required"
+    monkeypatch.setenv(snap.MODE_ENV, "standard")
+    monkeypatch.setenv("RENDER", "true")  # a production signal keeps protected mode
+    assert _reason(_read, p) == "hwm_required"
+    monkeypatch.setenv(state_hwm.BACKEND_ENV, "redis")
+    monkeypatch.delenv("RENDER")
+    monkeypatch.setenv(snap.MODE_ENV, "protected")
+    assert _read(p).payload == b"one"
+
+
+def test_split_brain_writers_on_separate_disks_cannot_regress(store, tmp_path, monkeypatch):
+    p = _path(tmp_path)
+    _write(p, b"a1")
+    _write(p, b"a2")
+    clone = _backup(tmp_path, "clone")  # writer B starts from a copy of A's disk
+    monkeypatch.setenv(snap.ANCHOR_ENV, str(clone / "anchors"))
+    snap.reset_process_state_for_tests()
+    assert _write(str(clone / "state" / "rl.json"), b"b3") == 3
+    monkeypatch.setenv(snap.ANCHOR_ENV, str(tmp_path / "data" / "anchors"))
+    snap.reset_process_state_for_tests()
+    assert _reason(_write, p, b"a3") == "hwm_rollback"  # A is now behind the shared mark
+    assert _reason(_read, p) == "hwm_rollback"
+    fresh = tmp_path / "fresh"
+    (fresh / "state").mkdir(parents=True)
+    (fresh / "anchors").mkdir()
+    monkeypatch.setenv(snap.ANCHOR_ENV, str(fresh / "anchors"))
+    snap.reset_process_state_for_tests()
+    assert _reason(_write, str(fresh / "state" / "rl.json"), b"c1") == "hwm_rollback"  # empty disk
+
+
+def test_concurrent_writers_on_one_disk_serialise_and_never_regress(store, tmp_path):
+    p = _path(tmp_path)
+    _write(p, b"seed")
+    errors, results = [], []
+
+    def worker(n):
+        for i in range(5):
+            try:
+                results.append(_write(p, b"w%d-%d" % (n, i)))
+            except snap.SnapshotError as exc:
+                errors.append(exc.reason)
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert set(errors) <= {"hwm_conflict"}
+    assert sorted(results) == list(range(2, 2 + len(results)))
+    final = _read(p)
+    assert final.seq == max(results)
+    assert state_hwm.load(store, PURPOSE, CTX, {snap._kid(KEY.encode()): KEY.encode()}).seq == final.seq
 
 
 def test_forged_or_foreign_records_are_refused(store, tmp_path):
@@ -282,3 +459,24 @@ def test_real_redis_outage_mid_run_fails_closed(store, tmp_path, monkeypatch):
     assert open(p, "rb").read() == before
     state_hwm.set_backend_for_tests(store)
     assert _read(p).payload == b"one"
+
+
+def test_missing_redis_client_fails_closed(store, tmp_path, monkeypatch):
+    """python -S without site-packages: the client import fails and protected access refuses."""
+    if not isinstance(store, MemoryBackend):
+        pytest.skip("runs once")
+    import builtins
+
+    p = _path(tmp_path)
+    state_hwm.set_backend_for_tests(None)
+    monkeypatch.setenv(state_hwm.REDIS_URL_ENV, "redis://127.0.0.1:1/0")
+    real_import = builtins.__import__
+
+    def no_redis(name, *a, **kw):
+        if name == "redis":
+            raise ImportError("no site-packages")
+        return real_import(name, *a, **kw)
+
+    monkeypatch.setattr(builtins, "__import__", no_redis)
+    assert _reason(_write, p, b"one") == "hwm_unavailable"
+    assert not os.path.exists(p)

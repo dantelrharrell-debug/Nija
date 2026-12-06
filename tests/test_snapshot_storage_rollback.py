@@ -118,14 +118,24 @@ def test_anchor_volume_loss_fails_closed(monkeypatch, tmp_path):
     assert _reason(path) == "anchor_missing"
 
 
-def test_single_shared_disk_cannot_detect_whole_disk_rollback(monkeypatch, tmp_path):
-    """Documents the residual risk of Render's single persistent disk: a consistent rollback is accepted."""
+def test_single_shared_disk_rollback_needs_the_independent_mark(monkeypatch, tmp_path):
+    """On Render's single disk the anchor rolls back with the state; only the independent mark refuses it.
+
+    Rolling back Redis to the matching older record as well is not detected (documented residual risk).
+    """
+    from bot import state_hwm
+
     disk, anchor_vol, path = _layout(monkeypatch, tmp_path, separate=False)
     assert anchor_vol == disk
     _write(path, b'{"n":1}')
     backup = _snapshot(disk, tmp_path, "disk")
+    store, key = state_hwm.backend(), state_hwm.record_key(PURPOSE, CTX)
+    old_record = store.get(key)
     _write(path, b'{"n":2}')
     _restore(backup, disk)
+    _restart()
+    assert _reason(path) == "hwm_rollback"
+    assert store.cas(key, store.get(key), old_record)  # Redis rolled back to the matching record too
     _restart()
     loaded = _read(path)
     assert (loaded.payload, loaded.seq) == (b'{"n":1}', 1)

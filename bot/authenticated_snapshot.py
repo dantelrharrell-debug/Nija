@@ -20,9 +20,11 @@ O_APPEND. Protected mode REQUIRES the anchor directory; provision it so the bot 
 truncate or delete (append-only attribute / separate owner): that OS control, not this code, is what
 stops someone who can rewrite both the snapshot and the anchor directory.
 
-With NIJA_STATE_HWM_BACKEND=redis an independent, MAC-sealed high-water mark in Redis
-(``bot/state_hwm.py``) is also required to match on every read and is advanced after every write,
-so restoring an older copy of the whole disk is refused unless Redis is rolled back with it.
+Protected mode also REQUIRES the independent, MAC-sealed high-water mark in Redis
+(``bot/state_hwm.py``, NIJA_STATE_HWM_BACKEND=redis): it must match on every read and is advanced
+after every write, so restoring an older copy of the whole disk is refused unless Redis is rolled
+back with it. Unset, ``off`` or unknown values refuse protected reads and writes. A lost mark is never
+re-created implicitly; :func:`recover_hwm` needs an offline-signed authorization (``state_hwm``).
 
 Mode (NIJA_STATE_INTEGRITY_MODE): protected is the default. ``standard`` (migration only) must be
 selected explicitly and is ignored on any production signal; an unset, empty or unrecognised value is
@@ -485,9 +487,9 @@ def _anchor_append(anchor_dir: str, purpose: str, context: str, cur: tuple[str, 
 
 
 # ----------------------------------------------------------------------------- independent high-water mark
-def _hwm_store() -> Optional["state_hwm.Backend"]:
+def _hwm_store(protected: bool) -> Optional["state_hwm.Backend"]:
     try:
-        return state_hwm.backend() if state_hwm.enabled() else None
+        return state_hwm.required_backend(protected)
     except state_hwm.HwmError as exc:
         raise SnapshotError(exc.reason, exc.detail) from None
 
@@ -507,16 +509,31 @@ def _hwm_advance(store, purpose: str, context: str, previous, seq: int, sha: str
         raise SnapshotError(exc.reason, exc.detail) from None
 
 
-def _hwm_verify_read(purpose: str, context: str, seq: int, sha: str, cur: tuple[str, bytes],
-                     accepted: dict[str, bytes], allow_bootstrap: bool) -> None:
-    store = _hwm_store()
+def _hwm_recover(store, purpose: str, context: str, seq: int, sha: str, cur: tuple[str, bytes],
+                 authorization: str) -> None:
+    try:
+        state_hwm.verify_recovery(authorization, purpose, context, seq, sha)
+        state_hwm.recover(store, purpose, context, seq, sha, cur[0], cur[1])
+    except state_hwm.HwmError as exc:
+        raise SnapshotError(exc.reason, exc.detail) from None
+    logger.warning("%s independent mark re-created at seq %d under an offline-signed recovery authorization",
+                   purpose, seq)
+
+
+def _hwm_verify_read(store, purpose: str, context: str, seq: int, sha: str, cur: tuple[str, bytes],
+                     accepted: dict[str, bytes], recovery: Optional[str]) -> None:
     if store is None:
+        if recovery is not None:
+            raise SnapshotError("hwm_required", "recovery needs the independent high-water backend")
         return
     mark = _hwm_load(store, purpose, context, accepted)
-    if mark is None:
-        if not allow_bootstrap:
-            raise SnapshotError("hwm_missing", "no independent high-water mark; operator must initialise it")
-        _hwm_advance(store, purpose, context, None, seq, sha, cur)
+    if recovery is not None:
+        if mark is not None:
+            raise SnapshotError("hwm_recovery_refused", "a mark exists; recovery only re-creates a missing mark")
+        _hwm_recover(store, purpose, context, seq, sha, cur, recovery)
+    elif mark is None:
+        raise SnapshotError("hwm_missing", "no independent high-water mark; it is only re-created by an "
+                            "offline-signed recovery authorization")
     elif seq < mark.seq:
         raise SnapshotError("hwm_rollback", f"seq {seq} is older than the independent mark {mark.seq}")
     elif seq == mark.seq:
@@ -566,7 +583,27 @@ def _parse_envelope(raw: bytes, purpose: str, schema: int, context: str, accepte
 
 def read_state(path: str, purpose: str, schema: int, context: str, max_bytes: int,
                *, allow_anchor_bootstrap: bool = False) -> Loaded:
-    """Return authenticated payload bytes (or legacy unsigned bytes in standard mode only)."""
+    """Return authenticated payload bytes (or legacy unsigned bytes in standard mode only).
+
+    ``allow_anchor_bootstrap`` only initialises a missing local anchor; it never re-creates a missing
+    independent high-water mark.
+    """
+    return _read(path, purpose, schema, context, max_bytes, allow_anchor_bootstrap, None)
+
+
+def recover_hwm(path: str, purpose: str, schema: int, context: str, max_bytes: int, authorization: str) -> Loaded:
+    """Re-create a lost independent mark for the authenticated state on disk.
+
+    Requires a missing mark, a valid envelope and local anchor, and an authorization signed with the
+    offline recovery key for exactly this ``(purpose, context, seq, sha256)`` (``state_hwm``).
+    """
+    if not isinstance(authorization, str) or not authorization:
+        raise SnapshotError("hwm_recovery_refused", "authorization required")
+    return _read(path, purpose, schema, context, max_bytes, False, authorization)
+
+
+def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
+          allow_anchor_bootstrap: bool, recovery: Optional[str]) -> Loaded:
     purpose = _check_purpose(purpose)
     context = _check_context(context)
     protected = is_protected()
@@ -576,6 +613,7 @@ def read_state(path: str, purpose: str, schema: int, context: str, max_bytes: in
         raise SnapshotError("key_required", f"protected mode requires {KEY_ENV} or {KEY_FILE_ENV}")
     if protected and anchor_dir is None:
         raise SnapshotError("anchor_required", f"protected mode requires {ANCHOR_ENV} for durable replay protection")
+    hwm_store = _hwm_store(protected) if cur is not None else None
     ident = (purpose, context)
 
     with _exclusive(anchor_dir):
@@ -616,7 +654,7 @@ def read_state(path: str, purpose: str, schema: int, context: str, max_bytes: in
                 _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)  # finish an interrupted commit
             else:
                 raise SnapshotError("anchor_mismatch", "sequence is ahead of anything this host committed")
-        _hwm_verify_read(purpose, context, seq, sha, cur, accepted, allow_anchor_bootstrap)
+        _hwm_verify_read(hwm_store, purpose, context, seq, sha, cur, accepted, recovery)
         _HIGH_WATER[ident] = max(_HIGH_WATER.get(ident, 0), seq)
         _SEALED_SEEN.add(ident)
         return Loaded(payload, seq, True, header["kid"] != cur[0])
@@ -635,6 +673,7 @@ def write_state(path: str, purpose: str, schema: int, context: str, payload: byt
         raise SnapshotError("key_required", f"protected mode requires {KEY_ENV} or {KEY_FILE_ENV}")
     if protected and anchor_dir is None:
         raise SnapshotError("anchor_required", f"protected mode requires {ANCHOR_ENV}")
+    hwm_store = _hwm_store(protected) if cur is not None else None
     ident = (purpose, context)
     payload = bytes(payload)
 
@@ -646,13 +685,18 @@ def write_state(path: str, purpose: str, schema: int, context: str, payload: byt
             return 0
         anchor = _anchor_load(anchor_dir, purpose, context, accepted, cur[0]) if anchor_dir else None
         seq = max(_HIGH_WATER.get(ident, 0), anchor.seq if anchor else 0, anchor.pseq if anchor else 0)
+        sealed_on_disk = False
         with contextlib.suppress(FileNotFoundError, SnapshotError):  # an existing file only raises the floor
             existing = _read_bounded(path, max_bytes + _MAX_HEADER + len(MAGIC) + 1)
             if existing.startswith(MAGIC):
+                sealed_on_disk = True
                 _, old = _parse_envelope(existing, purpose, schema, context, accepted, max_bytes)
                 seq = max(seq, old["seq"])
-        hwm_store = _hwm_store()
         mark = _hwm_load(hwm_store, purpose, context, accepted) if hwm_store is not None else None
+        if hwm_store is not None and mark is None and (
+                seq > 0 or sealed_on_disk or anchor is not None or ident in _SEALED_SEEN):
+            raise SnapshotError("hwm_missing", "established state has no independent mark; refusing to re-create "
+                                "it without an offline-signed recovery authorization")
         if mark is not None and mark.seq > seq:
             raise SnapshotError("hwm_rollback", f"local state {seq} is older than the independent mark {mark.seq}")
         seq += 1

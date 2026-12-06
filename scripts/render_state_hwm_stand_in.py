@@ -3,7 +3,7 @@
 State and anchors share the single /data disk, as on Render. Each step runs in a fresh interpreter started by
 multiprocessing's spawn method, which re-applies the parent's -S flag; no command line or code string is executed.
 """
-import glob, multiprocessing, os, shutil, sys, tarfile, time
+import glob, json, multiprocessing, os, shutil, sys, time
 
 SITE = glob.glob("/usr/local/lib/python3.11/site-packages")[0]
 sys.path.insert(0, SITE); sys.path.insert(0, "/src")
@@ -21,6 +21,11 @@ def _child(conn, op, arg):
             out = "ok"
         elif op == "write":
             out = str(s.write_state(P, PUR, SCH, CTX, arg, MAX))
+        elif op == "recover":
+            out = str(s.recover_hwm(P, PUR, SCH, CTX, MAX, arg).seq)
+        elif op == "sign":
+            from bot import state_hwm
+            out = state_hwm.sign_recovery(arg[0], PUR, CTX, arg[1], arg[2], ttl=300)
         elif op == "loop":
             while True:
                 s.write_state(P, PUR, SCH, CTX, arg, MAX)
@@ -59,14 +64,28 @@ def check(name, ok, detail=""):
 
 
 def snapshot(tag):
-    with tarfile.open(f"/tmp/{tag}.tar", "w") as t:
-        t.add(DATA + "/nija", arcname="nija")
+    shutil.rmtree(f"/tmp/{tag}", ignore_errors=True)
+    shutil.copytree(DATA + "/nija", f"/tmp/{tag}", symlinks=True)
 
 
 def restore(tag):
     shutil.rmtree(DATA + "/nija")
-    with tarfile.open(f"/tmp/{tag}.tar") as t:
-        t.extractall(DATA, filter="tar")
+    shutil.copytree(f"/tmp/{tag}", DATA + "/nija", symlinks=True)
+
+
+def disk_header():
+    with open(P, "rb") as fh:
+        header = json.loads(fh.read().split(b"\n", 2)[1])
+    return header["seq"], header["sha256"]
+
+
+def keypair():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+    import base64
+    k = Ed25519PrivateKey.generate()
+    pub = base64.urlsafe_b64encode(k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)).rstrip(b"=").decode()
+    return k.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()), pub
 
 
 def main():
@@ -76,6 +95,8 @@ def main():
             "NIJA_STATE_HMAC_KEY": os.urandom(32).hex(), "NIJA_STATE_HWM_BACKEND": "redis",
             "NIJA_STATE_HWM_REDIS_URL": url, "ALLOW_NEW_ORDERS": "false"}
     CTX_MP = multiprocessing.get_context("spawn")
+    recovery_private, BASE["NIJA_STATE_HWM_RECOVERY_PUBKEY"] = keypair()
+    other_private, _ = keypair()
     r = redis.Redis.from_url(url); r.flushdb()
     st = os.stat(DATA)
     check("uid is non-root", os.getuid() != 0, f"uid={os.getuid()} gid={os.getgid()}")
@@ -119,9 +140,42 @@ def main():
 
     r.delete(key[0])
     c, o, _ = run("read")
-    check("Redis flush: read refused until operator bootstrap", c != 0 and o.startswith("hwm_missing"), o)
+    check("Redis key deleted: read refused", c != 0 and o.startswith("hwm_missing"), o)
+    c, o, _ = run("write", b'{"v":11}')
+    check("Redis key deleted: write refused (no silent re-creation)", c != 0 and o.startswith("hwm_missing"), o)
     c, o, _ = run("read", True)
-    check("explicit operator bootstrap re-initialises the mark", c == 0 and o.endswith(" 1"), o)
+    check("anchor bootstrap flag cannot re-create the mark", c != 0 and o.startswith("hwm_missing") and not r.keys("nija:state-hwm:v1:*"), o)
+    seq, sha = disk_header()
+    c, bad, _ = run("sign", (other_private, seq, sha))
+    c, o, _ = run("recover", bad)
+    check("recovery signed by an unknown key refused", c != 0 and o.startswith("hwm_recovery_refused"), o)
+    c, stale, _ = run("sign", (recovery_private, seq + 1, sha))
+    c, o, _ = run("recover", stale)
+    check("recovery for other state refused", c != 0 and o.startswith("hwm_recovery_refused"), o)
+    c, token, _ = run("sign", (recovery_private, seq, sha))
+    c, o, _ = run("recover", token)
+    check("offline-signed recovery re-creates the exact mark", c == 0 and o == str(seq), o)
+    c, o, _ = run("recover", token)
+    check("recovery token cannot overwrite an existing mark", c != 0 and o.startswith("hwm_recovery_refused"), o)
+    c, o, _ = run("read")
+    check("read after recovery", c == 0 and o.endswith(" %d" % seq), o)
+
+    snapshot("pre-flush")
+    c, o, _ = run("write", b'{"v":13}')
+    restore("pre-flush"); r.flushdb()
+    c, o, _ = run("read")
+    check("combined /data rollback + Redis flush: read refused", c != 0 and o.startswith("hwm_missing"), o)
+    c, o, _ = run("write", b'{"v":14}')
+    check("combined /data rollback + Redis flush: write refused", c != 0 and o.startswith("hwm_missing"), o)
+    c, token, _ = run("sign", (recovery_private, seq + 1, "0" * 64))
+    c, o, _ = run("recover", token)
+    check("recovery for the real (newer) state does not match the rolled-back disk", c != 0 and o.startswith("hwm_recovery_refused"), o)
+    seq, sha = disk_header()
+    c, token, _ = run("sign", (recovery_private, seq, sha))
+    run("recover", token)
+    for value in ("", "off"):
+        c, o, _ = run("read", NIJA_STATE_HWM_BACKEND=value)
+        check(f"protected mode with NIJA_STATE_HWM_BACKEND={value!r} refused", c != 0 and o.startswith("hwm_required"), o)
 
     before = open(P, "rb").read()
     c, o, dt = run("write", b'{"v":12}', NIJA_STATE_HWM_REDIS_URL="redis://127.0.0.1:1/0")
