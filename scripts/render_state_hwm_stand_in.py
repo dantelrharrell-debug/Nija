@@ -12,7 +12,8 @@ sys.path.insert(0, SITE); sys.path.insert(0, "/src")
 import redis  # noqa: E402
 
 DATA = "/data"; STATE = DATA + "/nija/state"; ANCH = DATA + "/nija/anchors"
-P = STATE + "/live_rl_feedback.json"; PUR, SCH, MAX, CTX = "live_rl", 2, 1 << 20, "account=render-sim"
+BASE_CONTEXT = "account=render-sim"
+P = STATE + "/live_rl.json"; PUR, SCH, MAX, CTX = "live_rl", 2, 32 << 20, BASE_CONTEXT + "|strategies=4"
 res = []
 
 
@@ -25,7 +26,7 @@ def _child(conn, op, arg):
             out = str(s.write_state(P, PUR, SCH, CTX, arg, MAX))
         elif op == "recover":
             from bot import checkpoint_gate
-            checkpoint_gate.INDEX = Path(os.environ["STANDIN_CUSTODY_INDEX"])
+            checkpoint_gate.PROTECTED_ROOT = Path(os.environ["STANDIN_POLICY_ROOT"])
             token, checkpoint = arg
             out = str(s.recover_hwm(P, PUR, SCH, CTX, MAX, token, checkpoint=checkpoint).seq)
         elif op == "sign":
@@ -109,28 +110,35 @@ def publish_standin_index(checkpoint, signer):
     from bot import authenticated_snapshot as snap, checkpoint_gate, state_checkpoint
 
     rows = {}
-    for purpose, (schema, limit) in checkpoint_gate.LIMITS.items():
-        path = P if purpose == PUR else os.path.join(STATE, purpose + ".json")
+    for purpose, (filename, schema, limit) in checkpoint_gate.SLOTS.items():
+        path = os.path.join(STATE, filename)
+        context = CTX if purpose == PUR else BASE_CONTEXT
         record = checkpoint.record
         if purpose != PUR:
-            snap.write_state(path, purpose, schema, CTX, b"{}", limit)
-            identity = snap.verify_readonly(path, purpose, schema, CTX, limit, export_checkpoint=True)["checkpoint"]
+            snap.write_state(path, purpose, schema, context, b"{}", limit)
+            identity = snap.verify_readonly(path, purpose, schema, context, limit, export_checkpoint=True)["checkpoint"]
             record = state_checkpoint.sign(identity, signer)
-        rows[purpose] = {"context": CTX, "path": path, "record": record.decode(),
-                         "digest": hashlib.sha256(record).hexdigest()}
-    raw = json.dumps({"expires_at": int(time.time()) + 3600, "states": rows}).encode()
-    path = Path(BACKUPS, "custody.json")
+        rows[purpose] = {"context": context, "record": record.decode(),
+                         "record_sha256": hashlib.sha256(record).hexdigest()}
+    now = int(time.time())
+    policy = {"version": 1, "service": checkpoint_gate.SERVICE, "release": BASE["RENDER_GIT_COMMIT"],
+              "issued_at": now, "expires_at": now + 3600, "public_key": checkpoint.public_key.hex(),
+              "slots": rows}
+    raw = json.dumps(policy).encode()
+    path = Path(BACKUPS, checkpoint_gate.POLICY_NAME)
     path.write_bytes(raw)
-    BASE.update(STANDIN_CUSTODY_INDEX=str(path), NIJA_CHECKPOINT_PUBLIC_KEY_HEX=checkpoint.public_key.hex(),
-                NIJA_CHECKPOINT_INDEX_SHA256=hashlib.sha256(raw).hexdigest())
+    BASE.update(STANDIN_POLICY_ROOT=BACKUPS, NIJA_CHECKPOINT_PUBLIC_KEY_HEX=checkpoint.public_key.hex(),
+                NIJA_PROTECTED_CHECKPOINT_POLICY_SHA256=hashlib.sha256(raw).hexdigest())
 
 
 def main():
     global BASE, CTX_MP
     url = os.environ["NIJA_STATE_HWM_REDIS_URL"]
-    BASE = {"NIJA_STATE_INTEGRITY_MODE": "protected", "NIJA_STATE_ANCHOR_DIR": ANCH, "NIJA_STATE_CONTEXT": CTX,
+    BASE = {"NIJA_STATE_INTEGRITY_MODE": "protected", "NIJA_STATE_ANCHOR_DIR": ANCH, "NIJA_STATE_CONTEXT": BASE_CONTEXT,
             "NIJA_STATE_HMAC_KEY": os.urandom(32).hex(), "NIJA_STATE_HWM_BACKEND": "redis",
             "NIJA_STATE_HWM_REDIS_URL": url, "ALLOW_NEW_ORDERS": "false"}
+    from bot import checkpoint_gate
+    BASE.update(RENDER_SERVICE_ID=checkpoint_gate.SERVICE, RENDER_GIT_COMMIT="a" * 40)
     CTX_MP = multiprocessing.get_context("spawn")
     recovery_private, BASE["NIJA_STATE_HWM_RECOVERY_PUBKEY"] = keypair()
     other_private, _ = keypair()

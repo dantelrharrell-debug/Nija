@@ -607,6 +607,8 @@ jobs:
           container=$(docker create --entrypoint /bin/true "$image")
           trap 'docker rm "$container" >/dev/null; rm -rf -- "$signer_directory"' EXIT
           docker cp "$container:/opt/nija-sqlite-backport" "$evidence/"
+          docker cp "$container:/usr/lib/libsqlite3.so.3.54.1" "$evidence/installed-libsqlite3.so.3.54.1"
+          docker cp "$container:/lib/apk/db/installed" "$evidence/installed-apk-db.txt"
           test "$(docker inspect --format '{{len .Mounts}}' "$container")" = 0
           docker export "$container" | python3 -I -S scripts/image_file_inventory.py > "$evidence/file-inventory.jsonl"
           printf 'id=%s\n' "$image" >> "$GITHUB_OUTPUT"

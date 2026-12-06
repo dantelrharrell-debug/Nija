@@ -197,8 +197,7 @@ def _recover(path, token, checkpoint=None):
     snap.reset_process_state_for_tests()
     from unittest.mock import patch
     checkpoint = checkpoint or _checkpoint(path)
-    inventory = [(path, PURPOSE, SCHEMA, CTX, LIMIT, checkpoint.verify(), checkpoint)]
-    with patch("bot.checkpoint_gate.expected_states", return_value=inventory):
+    with patch("bot.checkpoint_gate.pin_recovery", return_value=int(time.time()) + 60):
         return snap.recover_hwm(path, PURPOSE, SCHEMA, CTX, LIMIT, token, checkpoint=checkpoint)
 
 
@@ -509,86 +508,205 @@ def test_missing_redis_client_fails_closed(store, tmp_path, monkeypatch):
     assert not os.path.exists(p)
 
 
-def test_startup_requires_current_independent_custody(store, tmp_path, monkeypatch):
+@pytest.fixture
+def startup_checkpoint_policy(store, tmp_path, monkeypatch):
     import json
     from bot import checkpoint_gate as gate
-    from scripts import checkpoint_startup
 
-    p = _path(tmp_path)
-    monkeypatch.setattr(gate, "LIMITS", {PURPOSE: (SCHEMA, LIMIT)})
-    index = tmp_path / "independent-index.json"
-    monkeypatch.setattr(gate, "INDEX", index)
-    recovery = _recovery_key(monkeypatch)
-    assert checkpoint_startup.main() == 78
-    _write(p, b"one")
-    old_disk, old_mark = _backup(tmp_path, "first"), _raw(store)
-    _write(p, b"two")
-    evidence = _checkpoint(p)
-    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", evidence.public_key.hex())
-    row = {"path": p, "context": CTX, "record": evidence.record.decode(), "digest": evidence.expected_sha256}
-    def publish(expires):
-        raw = json.dumps({"expires_at": expires, "states": {PURPOSE: row}}).encode()
-        index.write_bytes(raw)
-        monkeypatch.setenv("NIJA_CHECKPOINT_INDEX_SHA256", hashlib.sha256(raw).hexdigest())
+    _recovery = _recovery_key(monkeypatch)
+    monkeypatch.setenv("RENDER_SERVICE_ID", gate.SERVICE)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "a" * 40)
+    protected = tmp_path / "protected"
+    protected.mkdir()
+    monkeypatch.setattr(gate, "PROTECTED_ROOT", protected)
+    disk = tmp_path / "data" / "state"
+    monkeypatch.setattr(gate, "STATE_ROOT", disk)
+    signer = Ed25519PrivateKey.generate()
+    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", signer.public_key().public_bytes_raw().hex())
+    now = int(time.time())
+    policy = {
+        "version": 1, "service": gate.SERVICE, "release": "a" * 40,
+        "issued_at": now - 10, "expires_at": now + 900,
+        "public_key": signer.public_key().public_bytes_raw().hex(), "slots": {},
+    }
+    config = {
+        purpose: (disk / filename, schema, CTX + "|strategies=4" if purpose == "live_rl" else CTX, cap)
+        for purpose, (filename, schema, cap) in gate.SLOTS.items()
+    }
 
-    publish(1)
-    assert checkpoint_startup.main() == 78
-    publish(int(time.time()) + 300)
-    assert checkpoint_startup.main() == 0
-    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex())
-    assert checkpoint_startup.main() == 78
-    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", evidence.public_key.hex())
-    token = state_hwm.sign_recovery(recovery, PURPOSE, CTX, *_disk_header(p))
-    assert _reason(snap.recover_hwm, p, PURPOSE, SCHEMA, CTX, LIMIT, token,
-                   checkpoint=_checkpoint(p)) == "checkpoint_invalid"
+    def update(payload):
+        for purpose, (path, schema, context, cap) in config.items():
+            snap.write_state(str(path), purpose, schema, context, payload, cap)
+            seal = snap.verify_readonly(str(path), purpose, schema, context, cap, export_checkpoint=True)["checkpoint"]
+            record = state_checkpoint.sign(seal, signer.private_bytes_raw())
+            policy["slots"][purpose] = {
+                "context": context, "record": record.decode("ascii"),
+                "record_sha256": hashlib.sha256(record).hexdigest(),
+            }
+
+    def persist():
+        raw = json.dumps(policy, sort_keys=True).encode()
+        (protected / gate.POLICY_NAME).write_bytes(raw)
+        monkeypatch.setenv(gate.POLICY_SHA_ENV, hashlib.sha256(raw).hexdigest())
+
+    update(b"before")
+    persist()
+    return gate, policy, config, update, persist, _recovery
+
+
+def test_startup_checkpoint_rejects_coordinated_disk_and_backend_rollback(
+    store, tmp_path, startup_checkpoint_policy,
+):
+    gate, _policy, config, update, persist, _ = startup_checkpoint_policy
+    gate.require_current()
+    old_disk = _backup(tmp_path, "all-old")
+    previous = {state_hwm.record_key(p, row[2]): store.get(state_hwm.record_key(p, row[2]))
+                for p, row in config.items()}
+    update(b"current")
+    persist()
+    gate.require_current()
     _restore(tmp_path, old_disk)
-    assert store.cas(state_hwm.record_key(PURPOSE, CTX), _raw(store), old_mark)
-    assert checkpoint_startup.main() == 78
     _flush(store)
-    token = state_hwm.sign_recovery(recovery, PURPOSE, CTX, *_disk_header(p))
-    assert _reason(snap.recover_hwm, p, PURPOSE, SCHEMA, CTX, LIMIT, token,
-                   checkpoint=_checkpoint(p)) == "checkpoint_invalid"
-    assert _raw(store) is None
-    shutil.rmtree(tmp_path / "data")
-    assert checkpoint_startup.main() == 78
-    index.unlink()
-    assert checkpoint_startup.main() == 78
+    for key, raw in previous.items():
+        assert store.cas(key, None, raw)
+    snap.reset_process_state_for_tests()
+    with pytest.raises(gate.GateDenied, match="checkpoint_state_mismatch"):
+        gate.require_current()
+    assert all(store.get(key) == raw for key, raw in previous.items())
 
 
-def test_complete_custody_catalog_in_final_interpreter(store, tmp_path, monkeypatch):
-    """Exercise all three real schemas and the runtime dependency path under -I -S."""
-    import json
+@pytest.mark.parametrize("problem,reason", [
+    ("missing", "checkpoint_policy_unavailable_or_invalid"),
+    ("wrong_hash", "checkpoint_policy_digest_mismatch"),
+    ("stale", "checkpoint_policy_stale"),
+    ("partial_inventory", "checkpoint_inventory_incomplete"),
+    ("forged", "checkpoint_policy_unavailable_or_invalid"),
+    ("same_signer", "checkpoint_policy_key_denied"),
+    ("state_loss", "checkpoint_state_unavailable_or_inconsistent"),
+    ("backend_outage", "checkpoint_state_unavailable_or_inconsistent"),
+])
+def test_startup_checkpoint_inputs_fail_closed(store, startup_checkpoint_policy, monkeypatch, problem, reason):
+    gate, policy, config, _update, persist, _ = startup_checkpoint_policy
+    if problem == "missing":
+        (gate.PROTECTED_ROOT / gate.POLICY_NAME).unlink()
+    elif problem == "wrong_hash":
+        monkeypatch.setenv(gate.POLICY_SHA_ENV, "0" * 64)
+    elif problem == "stale":
+        policy["expires_at"] = int(time.time()) - 1
+        persist()
+    elif problem == "partial_inventory":
+        policy["slots"].pop("meta_optimizer")
+        persist()
+    elif problem == "forged":
+        slot = policy["slots"]["meta_optimizer"]
+        import json
+        v = json.loads(slot["record"])
+        v["signature"] = "0" * 128
+        slot["record"] = json.dumps(v, separators=(",", ":"), sort_keys=True)
+        slot["record_sha256"] = hashlib.sha256(slot["record"].encode()).hexdigest()
+        persist()
+    elif problem == "same_signer":
+        monkeypatch.setenv(state_hwm.RECOVERY_PUBKEY_ENV, state_hwm._b64e(bytes.fromhex(policy["public_key"])))
+    elif problem == "state_loss":
+        for path, *_ in config.values():
+            path.unlink()
+        _flush(store)
+    else:
+        failure = MemoryBackend()
+        failure.down = True
+        state_hwm.set_backend_for_tests(failure)
+    with pytest.raises(gate.GateDenied, match=reason):
+        gate.require_current()
+
+
+def test_protected_recovery_requires_provisioned_signer_and_current_slot(store, startup_checkpoint_policy):
+    gate, _policy, config, _update, _persist, recovery_key = startup_checkpoint_policy
+    purpose = "meta_optimizer"
+    path, schema, context, limit = config[purpose]
+    slot = gate.load_policy().slots[purpose]
+    seq, sha = _disk_header(path)
+    _flush(store)
+    token = state_hwm.sign_recovery(recovery_key, purpose, context, seq, sha, ttl=300)
+    other = Ed25519PrivateKey.generate()
+    record = state_checkpoint.sign(slot.checkpoint, other.private_bytes_raw())
+    supplied = state_checkpoint.CheckpointEvidence(
+        record, other.public_key().public_bytes_raw(), hashlib.sha256(record).hexdigest()
+    )
+    assert _reason(snap.recover_hwm, str(path), purpose, schema, context, limit, token,
+                   checkpoint=supplied) == "checkpoint_recovery_not_pinned"
+    assert store.get(state_hwm.record_key(purpose, context)) is None
+    restored = snap.recover_hwm(str(path), purpose, schema, context, limit, token, checkpoint=slot.evidence)
+    assert restored.payload == b"before"
+    assert store.get(state_hwm.record_key(purpose, context)) is not None
+
+
+def test_canonical_launch_gate_precedes_writer_and_rechecks_before_core():
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "bot" / "bot_main.py").read_text())
+    main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
+    calls = {}
+    for node in ast.walk(main):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            calls.setdefault(node.func.id, []).append(node.lineno)
+    first, second = sorted(calls["require_current"])
+    assert first < calls["_acquire_writer_authority_before_nonce"][0]
+    assert second < calls["install_from_canonical_startup"][0]
+    assert second < next(node.lineno for node in ast.walk(main) if isinstance(node, ast.Constant)
+                         and node.value == "\n[STEP 3] Starting Trading Loop")
+
+
+def test_canonical_main_never_enters_writer_when_policy_is_absent(monkeypatch):
+    from bot import bot_main, checkpoint_gate as gate
+
+    monkeypatch.setenv("RENDER_SERVICE_ID", gate.SERVICE)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "a" * 40)
+    monkeypatch.delenv(gate.POLICY_SHA_ENV, raising=False)
+    # Do not change test runner signal handlers or attempt any live startup actions.
+    monkeypatch.setattr(bot_main.signal, "signal", lambda *_: None)
+    def unreachable():
+        pytest.fail("writer authority must not be acquired when checkpoint preflight fails")
+    monkeypatch.setattr(bot_main, "_acquire_writer_authority_before_nonce", unreachable)
+    assert bot_main.main() == 1
+    assert bot_main._main_active is False
+
+
+def test_pre_restart_command_never_passes_unscoped_shell(monkeypatch, capsys):
+    from bot import checkpoint_gate as gate
+
+    for key in (gate.POLICY_SHA_ENV, "RENDER_SERVICE_ID", "RENDER_GIT_COMMIT"):
+        monkeypatch.delenv(key, raising=False)
+    assert gate.main() == 2
+    out = capsys.readouterr().out
+    assert '"status": "denied"' in out
+    assert '"authorizes_orders": false' in out
+
+
+def test_pre_restart_command_checks_all_three_exact_states(startup_checkpoint_policy, capsys):
+    gate, _policy, config, _update, _persist, _ = startup_checkpoint_policy
+    assert gate.main() == 0
+    assert '"status": "verified_read_only"' in capsys.readouterr().out
+    config["trade_quality_model"][0].unlink()
+    assert gate.main() == 2
+    assert '"status": "denied"' in capsys.readouterr().out
+
+
+def test_policy_in_isolated_final_interpreter(store, startup_checkpoint_policy):
     import subprocess
     import sys
     from pathlib import Path
-    from bot import checkpoint_gate as gate
-
     if isinstance(store, MemoryBackend):
-        pytest.skip("fresh interpreter requires its own connection to the disposable server")
-    monkeypatch.setenv(state_hwm.REDIS_URL_ENV, os.environ["NIJA_TEST_REDIS_URL"])
-    _recovery_key(monkeypatch)
-    signer = Ed25519PrivateKey.generate()
-    monkeypatch.setenv("NIJA_CHECKPOINT_PUBLIC_KEY_HEX", signer.public_key().public_bytes_raw().hex())
-    rows = {}
-    for purpose, (schema, limit) in gate.LIMITS.items():
-        path = str(tmp_path / "data" / "state" / (purpose + ".json"))
-        snap.write_state(path, purpose, schema, CTX, b"{}", limit)
-        state = snap.verify_readonly(path, purpose, schema, CTX, limit, export_checkpoint=True)["checkpoint"]
-        record = state_checkpoint.sign(state, signer.private_bytes_raw())
-        rows[purpose] = {"path": path, "context": CTX, "digest": hashlib.sha256(record).hexdigest(),
-                         "record": record.decode()}
-    index = tmp_path / "catalog.json"
-    raw = json.dumps({"states": rows, "expires_at": int(time.time()) + 600}).encode()
-    index.write_bytes(raw)
-    monkeypatch.setenv("NIJA_CHECKPOINT_INDEX_SHA256", hashlib.sha256(raw).hexdigest())
-    # Use the shipped bootstrap with only the provider's test file location substituted.
+        pytest.skip("fresh interpreter uses the disposable Redis/Valkey server")
+    gate, _, _, _, _, _ = startup_checkpoint_policy
+    entry = Path(__file__).resolve().parents[1] / "scripts/checkpoint_startup.py"
     source = ("import runpy, sys; from pathlib import Path; "
-              "entry = runpy.run_path(sys.argv[1]); entry['isolated_import_paths'](); "
+              "entry=runpy.run_path(sys.argv[1]); entry['isolated_import_paths'](); "
               "from scripts.check_state_storage import _snapshot_module; _snapshot_module(); "
-              "from bot import checkpoint_gate; checkpoint_gate.INDEX = Path(sys.argv[2]); "
-              "raise SystemExit(entry['main']())")
-    script = Path(__file__).resolve().parents[1] / "scripts/checkpoint_startup.py"
-    argv = [sys.executable, "-I", "-S", "-c", source, str(script), str(index)]
-    assert subprocess.run(argv, check=False, timeout=20).returncode == 0
-    index.unlink()
-    assert subprocess.run(argv, check=False, timeout=20).returncode == 78
+              "from bot import checkpoint_gate as gate; gate.PROTECTED_ROOT=Path(sys.argv[2]); "
+              "gate.STATE_ROOT=Path(sys.argv[3]); raise SystemExit(entry['main']())")
+    env = dict(os.environ, NIJA_STATE_HWM_REDIS_URL=os.environ["NIJA_TEST_REDIS_URL"])
+    argv = [sys.executable, "-I", "-S", "-c", source, str(entry), str(gate.PROTECTED_ROOT), str(gate.STATE_ROOT)]
+    assert subprocess.run(argv, env=env, timeout=20, check=False).returncode == 0
+    (gate.PROTECTED_ROOT / gate.POLICY_NAME).unlink()
+    assert subprocess.run(argv, env=env, timeout=20, check=False).returncode == 78

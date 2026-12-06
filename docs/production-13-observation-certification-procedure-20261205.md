@@ -3,6 +3,15 @@
 Status: procedure only. Not deployed, not run. `allow_new_orders=false` and READ_ONLY_RECOVERY stay in force throughout.
 Running any step in production requires separate owner authorization for the exact release commit and image digest.
 
+## Release architecture
+
+The running production baseline at 37ec0548 is Debian (pinned Trixie Python 3.11).
+Preserve it unchanged. The proposed replacement under this certification is the
+**isolated Alpine candidate** (main, API, dashboard, gateway); no Alpine image
+has been approved for production and none of the four existing Grype failures
+is cleared. Do not inherit a disposition across image digests or fall back to
+an uncertified Debian rebuild to pass the gate.
+
 ## Preconditions (all required, verified by the owner before step 1)
 
 1. Exact release commit and image digest passed all mandatory checks. Record engineering review separately from the independent, role-bound signed release evidence. An AI review or owner approval alone is not a signed recovery receipt.
@@ -14,6 +23,15 @@ Running any step in production requires separate owner authorization for the exa
 6. Watchdog (`NIJA_KRAKEN_BALANCE_WATCHDOG_ENABLED`) and Balance priority (`NIJA_KRAKEN_BALANCE_PRIORITY_ENABLED`) unset.
 7. Verify the [protected startup rollout and trading separation](kraken-production-connection-verification-20261112.md#required-rollout-and-trading-separation): exact approved resolver bytes, canonical broker and state bindings, valid trust roots, and genuine role-bound `independent_review`, `backup_restore`, and `broker_ledger_exits` release receipts as required by the approved startup contract. Verify source, deployment, account scope, and expiry bindings. An owner-only diagnostic receipt is not release evidence.
 8. Record the previously approved image and privately retain the existing protected-file state and current durable recovery evidence under the [no-replay rollback procedure](production_commissioning_checklist.md#rollback-without-replay).
+9. Before any controlled restart, require an independently custodian-attested
+   first checkpoint for every protected state identity, or the independently
+   retained latest successor for each identity. The owner and distinct
+   custodian confirm the signed records, independently held digest, approved
+   service/release policy and readback via the independent custody log. Distinct
+   checkpoint and recovery signing keys stay offline. Use the [checkpoint
+   policy](security/protected-startup-checkpoint-policy.md) and Work's custody
+   runbook. Generate no production keys, trust records, or marks under this procedure.
+
 
 ### Learning and model state continuity
 
@@ -23,7 +41,37 @@ Running any step in production requires separate owner authorization for the exa
 - In the authorized isolated rehearsal, demonstrate successful authenticated readback of the expected learner, optimizer, and supported model state after a fresh process restart. Verify identity/context, expected state continuity, and the absence of fallback. Retain value-free evidence. Isolated test results do not certify the production state.
 - Distinguish a code rollback from whole-disk restoration. A separate anchor directory on the same persistent `/data` disk may survive a service restart but can roll back together with state when the entire disk is restored. Do not claim independent replay protection against whole-disk restoration from same-disk directory separation or separate temporary mounts in the harness. Do not roll back the live disk or modify key custody under this procedure.
 
-- Independent high-water mark (mandatory in protected mode): the snapshot layer requires `NIJA_STATE_HWM_BACKEND=redis` and a signed sequence mark in the existing Redis (`docs/security/state-hwm-redis-render-20261205.md`). It refuses a `/data` rollback while Redis is current, refuses when the setting is removed, and fails closed on Redis outage and missing or forged marks. A lost mark is restored only by an offline-signed recovery for the exact on-disk state. It cannot detect a matching rollback of both `/data` and Redis. Before deployment run `python -S scripts/check_state_storage.py --redis-readonly --verify-mark <snapshot>` (GET/INFO/SCAN only) to confirm the mark exists, verifies and matches disk, and to confirm `/data` ownership for uid 1000 and that `redis`/`cryptography` import under the bootstrap's `sys.path`, and confirm Redis persistence with `noeviction`. Never unset the backend as a rollback step.
+- A Redis mark detects rollback while Redis is current but cannot alone detect
+  a matching restore of disk and Redis. The independently pinned checkpoint
+  policy now requires all three stores to agree at protected startup before
+  writer acquisition and again before collector/core. Production mark recovery
+  must use the same pinned evidence plus the separately signed short-lived token.
+  Do not disable the backend or clear marks as a rollback step.
+
+### Mandatory controlled-restart proof (orders remain disabled)
+
+1. Before any restart, confirm custody attestation, independently retained
+   first/latest digest, exact image/release, and complete authenticated state,
+   local anchor and Redis evidence for each of the three slots. A missing mark
+   or file blocks restart; it cannot be created by this preflight. Any
+   commissioning recovery needs a separate exact-state authorization.
+2. In the separately authorized read-only runtime or approved exact restoration
+   context, with the candidate checkout and verified final interpreter package
+   path, run:
+
+   ```sh
+   NIJA_DEFER_RUNTIME_SITE_HOOKS=1 python -B -m bot.checkpoint_gate
+   ```
+
+   Require exit 0 and `status=verified_read_only`, `authorizes_orders=false`.
+   The explicit command refuses a missing service/policy pin even if normal
+   startup dispatch would be out of scope. Verify the archived result against
+   the approved custody record and all three identities. The old deployed
+   Debian baseline does not contain this candidate command.
+3. If the check is unavailable, stale, out of scope or denied, stop without a
+   restart. After any later approved restart the mandatory runtime check still
+   runs independently. Do not use a hand-run check to bypass it.
+
 
 ## Installation (orders disabled)
 

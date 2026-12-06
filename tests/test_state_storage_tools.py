@@ -75,9 +75,8 @@ def test_recovery_cli_round_trip_never_prints_key_material(env, monkeypatch, cap
     token = capsys.readouterr().out.strip()
     (env / "token").write_text(token)
     argv = ["apply", *identity, "--token-file", str(env / "token"), *evidence]
-    pinned = state_checkpoint.read_evidence(checkpoint, public, digest)
-    monkeypatch.setattr("bot.checkpoint_gate.expected_states",
-                        lambda: [(path, PURPOSE, SCHEMA, CTX, LIMIT, pinned.verify(), pinned)])
+    import time
+    monkeypatch.setattr("bot.checkpoint_gate.pin_recovery", lambda *_: int(time.time()) + 60)
     assert state_hwm_recovery.main(argv) == 0
     assert _last_json(capsys) == {"result": "recovered", "purpose": PURPOSE, "seq": 1}
     assert state_hwm_recovery.main(argv) == 1

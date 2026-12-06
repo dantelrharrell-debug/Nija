@@ -19,6 +19,7 @@ on:
       - 'bot/state_hwm.py'
       - 'bot/state_checkpoint.py'
       - 'bot/checkpoint_gate.py'
+      - 'bot/bot_main.py'
       - 'scripts/checkpoint_startup.py'
       - 'bot/kraken_startup_evidence_binding.py'
       - 'bot/pretrade_independent_attestation.py'

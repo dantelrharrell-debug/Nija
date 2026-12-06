@@ -54,6 +54,7 @@ except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
 
 import logging
+import time
 
 from bot import state_checkpoint, state_hwm
 
@@ -615,9 +616,13 @@ def recover_hwm(path: str, purpose: str, schema: int, context: str, max_bytes: i
         expected = checkpoint.verify()
     except (state_checkpoint.CheckpointError, ImportError):
         raise SnapshotError("checkpoint_invalid", "independent checkpoint verification failed") from None
-    from bot.checkpoint_gate import require_recovery_state
-    require_recovery_state(path, purpose, schema, context, checkpoint)
-    return _read(path, purpose, schema, context, max_bytes, False, authorization, expected)
+    from bot import checkpoint_gate
+
+    try:
+        expiry = checkpoint_gate.pin_recovery(path, purpose, schema, context, max_bytes, checkpoint)
+    except checkpoint_gate.GateDenied:
+        raise SnapshotError("checkpoint_recovery_not_pinned", "protected recovery policy refused") from None
+    return _read(path, purpose, schema, context, max_bytes, False, authorization, expected, expiry)
 
 
 def verify_readonly(path: str, purpose: str, schema: int, context: str, max_bytes: int,
@@ -661,7 +666,8 @@ def verify_readonly(path: str, purpose: str, schema: int, context: str, max_byte
 
 def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
           allow_anchor_bootstrap: bool, recovery: Optional[str],
-          expected_checkpoint: state_checkpoint.Checkpoint | None = None) -> Loaded:
+          expected_checkpoint: state_checkpoint.Checkpoint | None = None,
+          checkpoint_expiry: int | None = None) -> Loaded:
     purpose = _check_purpose(purpose)
     context = _check_context(context)
     protected = is_protected()
@@ -675,6 +681,8 @@ def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
     ident = (purpose, context)
 
     with _exclusive(anchor_dir):
+        if recovery is not None and checkpoint_expiry is not None and time.time() >= checkpoint_expiry:
+            raise SnapshotError("checkpoint_policy_stale")
         anchor = _anchor_load(anchor_dir, purpose, context, accepted, cur[0] if cur else None) if anchor_dir else None
         try:
             raw = _read_bounded(path, max_bytes + _MAX_HEADER + len(MAGIC) + 1)
@@ -718,6 +726,8 @@ def _read(path: str, purpose: str, schema: int, context: str, max_bytes: int,
                 _anchor_append(anchor_dir, purpose, context, cur, anchor, "commit", seq, sha)  # finish an interrupted commit
             else:
                 raise SnapshotError("anchor_mismatch", "sequence is ahead of anything this host committed")
+        if recovery is not None and checkpoint_expiry is not None and time.time() >= checkpoint_expiry:
+            raise SnapshotError("checkpoint_policy_stale")
         _hwm_verify_read(hwm_store, purpose, context, seq, sha, cur, accepted, recovery)
         _HIGH_WATER[ident] = max(_HIGH_WATER.get(ident, 0), seq)
         _SEALED_SEEN.add(ident)
