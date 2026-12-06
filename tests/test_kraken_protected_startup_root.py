@@ -560,3 +560,39 @@ def test_owner_recovery_diagnostics_report_without_registering_for_admission(
         assert caplog.text.count("status=validated") == 13
     assert "authorizes_orders=true" not in caplog.text
     w.private_call.assert_not_called()
+
+
+def test_offline_candidate_preflight_paths_and_pins_never_execute_private_source(protected):
+    from scripts.protected_startup_candidate_preflight import inspect_candidate
+
+    source = SOURCE + b'\nraise RuntimeError("private source must never execute during preflight")\n'
+    protected.write(source=source)
+    trust = protected.wiring.signed.trust
+    binding_path = protected.directory / root.MANIFEST_NAME
+    binding_sha = hashlib.sha256(binding_path.read_bytes()).hexdigest()
+    source_sha = hashlib.sha256(source).hexdigest()
+    args = (protected.directory, binding_sha, source_sha, trust.release_id, trust.image_sha256)
+    assert inspect_candidate(*args) == "artifact_bytes_receipts_and_static_interfaces_verified"
+    assert startup.startup_binding_registration_state() == "missing"
+    assert attestation._COLLECTOR is None
+    protected.bridge.build.assert_not_called()
+    assert inspect_candidate(args[0], "0" * 64, *args[2:]) == "binding_differs_from_independent_pin"
+    assert inspect_candidate(*args[:-1], "0" * 64) == "target_pin_mismatch"
+    source_path = protected.directory / root.SOURCE_NAME
+    source_path.chmod(0o600)
+    source_path.write_bytes(SOURCE)
+    assert inspect_candidate(*args) == "source_differs_from_independent_pin"
+
+
+def test_offline_candidate_preflight_empty_binding_cannot_pass_with_empty_digest(protected):
+    from scripts.protected_startup_candidate_preflight import inspect_candidate
+
+    path = protected.directory / root.MANIFEST_NAME
+    path.chmod(0o600)
+    path.write_bytes(b"")
+    trust = protected.wiring.signed.trust
+    result = inspect_candidate(protected.directory, hashlib.sha256(b"").hexdigest(),
+                               hashlib.sha256(SOURCE).hexdigest(), trust.release_id,
+                               trust.image_sha256)
+    assert result == "unsafe_file_metadata"
+    assert startup.startup_binding_registration_state() == "missing"

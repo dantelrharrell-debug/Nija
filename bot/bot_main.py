@@ -1346,6 +1346,15 @@ def main() -> int:
     _main_active = True
 
     _startup_stage_ts["process_main_start"] = time.time()
+    try:
+        from bot.checkpoint_gate import require_current
+
+        require_current()
+    except Exception:
+        _main_active = False
+        logger.critical("STATE_CHECKPOINT_STARTUP_DENIED trading_remains_fail_closed=true")
+        return 1
+
     logger.info("\n[STEP 0] Redis Writer Authority")
     try:
         writer_acquired = _acquire_writer_authority_before_nonce()
@@ -1449,6 +1458,12 @@ def main() -> int:
             "step=2.5_strategy_published elapsed_s=%.2f",
             _startup_stage_ts["step2.5_done"] - _startup_stage_ts.get("step2.5_start", _startup_stage_ts["step2.5_done"]),
         )
+
+        try:
+            require_current()
+        except Exception:
+            logger.critical("STATE_CHECKPOINT_PRE_CORE_DENIED trading_remains_fail_closed=true")
+            return 1
 
         # The protected composition root supplies reviewed runtime bindings and
         # authenticated release receipts explicitly. Missing bindings do not

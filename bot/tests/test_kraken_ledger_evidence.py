@@ -48,6 +48,87 @@ KEY_HASH = hashlib.sha256(KEY.encode()).hexdigest()
 ACCOUNT_HASH = hashlib.sha256(("kraken\0" + IBAN).encode()).hexdigest()
 SCOPE = "user:alice:kraken"
 
+# Identifiers are literal fixture contracts; bind all synthetic row data separately.
+_FIXTURE_INSERT = {
+    "trade_ledger": (
+        "INSERT INTO trade_ledger (account_scope, account_sha256, action, api_key_sha256, broker, "
+        "exchange_order_id, exchange_trade_id, fee, order_id, position_id, quantity, side, size_usd, "
+        "symbol, user_id) VALUES (:account_scope, :account_sha256, :action, :api_key_sha256, :broker, "
+        ":exchange_order_id, :exchange_trade_id, :fee, :order_id, :position_id, :quantity, :side, "
+        ":size_usd, :symbol, :user_id) "
+    ),
+    "open_positions": (
+        "INSERT INTO open_positions (account_scope, account_sha256, api_key_sha256, broker, position_id, "
+        "quantity, side, status, stop_order_id, symbol, take_profit_order_id, user_id) VALUES "
+        "(:account_scope, :account_sha256, :api_key_sha256, :broker, :position_id, :quantity, :side, "
+        ":status, :stop_order_id, :symbol, :take_profit_order_id, :user_id) "
+    ),
+    "ledger_open_orders": (
+        "INSERT INTO ledger_open_orders (account_scope, account_sha256, api_key_sha256, broker, "
+        "exchange_order_id, executed, ordertype, pair, price, side, volume) VALUES (:account_scope, "
+        ":account_sha256, :api_key_sha256, :broker, :exchange_order_id, :executed, :ordertype, :pair, "
+        ":price, :side, :volume) "
+    ),
+    "pending_kraken_closes": (
+        "INSERT INTO pending_kraken_closes (account_scope, account_sha256, api_key_sha256, broker, "
+        "exchange_order_id, executed, fee, order_id, position_id, quantity, side, state, symbol, user_id) "
+        "VALUES (:account_scope, :account_sha256, :api_key_sha256, :broker, :exchange_order_id, "
+        ":executed, :fee, :order_id, :position_id, :quantity, :side, :state, :symbol, :user_id) "
+    ),
+    "ledger_evidence_state": (
+        "INSERT INTO ledger_evidence_state (account_scope, account_sha256, api_key_sha256, broker, "
+        "history_from_genesis, observed_at_epoch, revision, schema_version, unresolved_submission_count) "
+        "VALUES (:account_scope, :account_sha256, :api_key_sha256, :broker, :history_from_genesis, "
+        ":observed_at_epoch, :revision, :schema_version, :unresolved_submission_count) "
+    ),
+}
+_FIXTURE_UPDATE = {
+    ("trade_ledger", "account_scope"): "UPDATE trade_ledger SET account_scope=?",
+    ("trade_ledger", "account_sha256"): "UPDATE trade_ledger SET account_sha256=?",
+    ("trade_ledger", "api_key_sha256"): "UPDATE trade_ledger SET api_key_sha256=?",
+    ("trade_ledger", "broker"): "UPDATE trade_ledger SET broker=?",
+    ("trade_ledger", "exchange_order_id"): "UPDATE trade_ledger SET exchange_order_id=?",
+    ("trade_ledger", "exchange_trade_id"): "UPDATE trade_ledger SET exchange_trade_id=?",
+    ("trade_ledger", "fee"): "UPDATE trade_ledger SET fee=?",
+    ("trade_ledger", "position_id"): "UPDATE trade_ledger SET position_id=?",
+    ("trade_ledger", "quantity"): "UPDATE trade_ledger SET quantity=?",
+    ("trade_ledger", "side"): "UPDATE trade_ledger SET side=?",
+    ("trade_ledger", "size_usd"): "UPDATE trade_ledger SET size_usd=?",
+    ("trade_ledger", "symbol"): "UPDATE trade_ledger SET symbol=?",
+    ("trade_ledger", "user_id"): "UPDATE trade_ledger SET user_id=?",
+    ("open_positions", "account_scope"): "UPDATE open_positions SET account_scope=?",
+    ("open_positions", "quantity"): "UPDATE open_positions SET quantity=?",
+    ("open_positions", "stop_order_id"): "UPDATE open_positions SET stop_order_id=?",
+    ("open_positions", "take_profit_order_id"): "UPDATE open_positions SET take_profit_order_id=?",
+    ("open_positions", "user_id"): "UPDATE open_positions SET user_id=?",
+    ("ledger_open_orders", "account_scope"): "UPDATE ledger_open_orders SET account_scope=?",
+    ("ledger_open_orders", "price"): "UPDATE ledger_open_orders SET price=?",
+    ("pending_kraken_closes", "account_scope"): "UPDATE pending_kraken_closes SET account_scope=?",
+    ("pending_kraken_closes", "fee"): "UPDATE pending_kraken_closes SET fee=?",
+    ("pending_kraken_closes", "position_id"): "UPDATE pending_kraken_closes SET position_id=?",
+    ("pending_kraken_closes", "state"): "UPDATE pending_kraken_closes SET state=?",
+    ("pending_kraken_closes", "user_id"): "UPDATE pending_kraken_closes SET user_id=?",
+    ("ledger_evidence_state", "account_scope"): "UPDATE ledger_evidence_state SET account_scope=?",
+    ("ledger_evidence_state", "history_from_genesis"): "UPDATE ledger_evidence_state SET history_from_genesis=?",
+    ("ledger_evidence_state", "observed_at_epoch"): "UPDATE ledger_evidence_state SET observed_at_epoch=?",
+    ("ledger_evidence_state", "revision"): "UPDATE ledger_evidence_state SET revision=?",
+    ("ledger_evidence_state", "schema_version"): "UPDATE ledger_evidence_state SET schema_version=?",
+    ("ledger_evidence_state", "unresolved_submission_count"): "UPDATE ledger_evidence_state SET unresolved_submission_count=?",
+}
+_FIXTURE_COUNT = {
+    "trade_ledger": "SELECT COUNT(*) FROM trade_ledger",
+    "open_positions": "SELECT COUNT(*) FROM open_positions",
+    "ledger_open_orders": "SELECT COUNT(*) FROM ledger_open_orders",
+    "pending_kraken_closes": "SELECT COUNT(*) FROM pending_kraken_closes",
+    "ledger_evidence_state": "SELECT COUNT(*) FROM ledger_evidence_state",
+}
+_FIXTURE_DELETE = {
+    "trade_ledger": "DELETE FROM trade_ledger",
+    "open_positions": "DELETE FROM open_positions",
+    "ledger_open_orders": "DELETE FROM ledger_open_orders",
+    "pending_kraken_closes": "DELETE FROM pending_kraken_closes",
+}
+
 
 def order(kind="limit", *, side="sell", volume="2", executed="0", trades=None):
     """Make unmodified-shaped Kraken order evidence."""
@@ -177,14 +258,20 @@ class KrakenLedgerEvidenceTests(unittest.TestCase):
         shutil.rmtree(self.root)
 
     def insert(self, table, row):
-        row = {**self.scope, **row}
+        fields = _COLUMNS[table] | _SCOPE_COLUMNS
+        if table in {"trade_ledger", "pending_kraken_closes"}:
+            fields = fields | {"order_id"}
+        if not row.keys() <= fields:
+            raise ValueError("unknown ledger fixture column")
+        values = dict.fromkeys(fields)
+        values.update(self.scope)
+        values.update(row)
         with sqlite3.connect(self.path) as db:
-            db.execute(f'INSERT INTO "{table}" ({",".join(row)}) VALUES ({",".join("?" for _ in row)})',
-                       list(row.values()))
+            db.execute(_FIXTURE_INSERT[table], values)
 
     def update(self, table, field, value):
         with sqlite3.connect(self.path) as db:
-            db.execute(f'UPDATE "{table}" SET "{field}"=?', (value,))
+            db.execute(_FIXTURE_UPDATE[table, field], (value,))
 
     def provider(self, **kwargs):
         return make_kraken_ledger_evidence_provider(
@@ -408,7 +495,7 @@ class KrakenLedgerEvidenceTests(unittest.TestCase):
             for table, columns in _COLUMNS.items():
                 actual = {row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
                 self.assertTrue(columns | _SCOPE_COLUMNS <= actual)
-                self.assertEqual(db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0], 0)
+                self.assertEqual(db.execute(_FIXTURE_COUNT[table]).fetchone()[0], 0)
         self.binding = replace(self.binding, ledger_path=separate_path)
         self.denied("ledger_snapshot_state_missing_or_duplicate")
         self.assertFalse(self.broker.calls)
@@ -417,10 +504,7 @@ class KrakenLedgerEvidenceTests(unittest.TestCase):
                 **self.scope, "schema_version": 1, "revision": "not-genesis-verified",
                 "observed_at_epoch": NOW, "history_from_genesis": 0, "unresolved_submission_count": 0,
             }
-            db.execute(
-                f'INSERT INTO ledger_evidence_state ({",".join(row)}) VALUES ({",".join("?" for _ in row)})',
-                list(row.values()),
-            )
+            db.execute(_FIXTURE_INSERT["ledger_evidence_state"], row)
         self.denied("ledger_snapshot_state_unverified")
         self.assertFalse(self.broker.calls)
         self.assertEqual(self.path.read_bytes(), original)
@@ -477,9 +561,9 @@ class KrakenLedgerEvidenceTests(unittest.TestCase):
     def test_platform_scope_requires_platform_assignment(self):
         with sqlite3.connect(self.path) as db:
             for table in _COLUMNS:
-                db.execute(f'UPDATE "{table}" SET account_scope=?', ("platform:kraken",))
+                db.execute(_FIXTURE_UPDATE[table, "account_scope"], ("platform:kraken",))
                 if "user_id" in _COLUMNS[table]:
-                    db.execute(f'UPDATE "{table}" SET user_id=?', ("platform",))
+                    db.execute(_FIXTURE_UPDATE[table, "user_id"], ("platform",))
         self.broker.account_type, self.broker.user_id = "platform", None
         self.binding = replace(self.binding, account="platform:kraken")
         self.assertEqual(self.provider()()["account"], "platform:kraken")
@@ -869,7 +953,7 @@ class KrakenLedgerEvidenceTests(unittest.TestCase):
         with sqlite3.connect(self.path) as db:
             for table in _COLUMNS:
                 if table != "ledger_evidence_state":
-                    db.execute(f'DELETE FROM "{table}"')
+                    db.execute(_FIXTURE_DELETE[table])
         self.broker.data = {endpoint: {} for endpoint in self.broker.data}
         self.broker.balance = {}
         self.assertEqual(self.provider()()["positions"], {})

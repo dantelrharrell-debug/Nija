@@ -27,6 +27,38 @@ import io
 logger = logging.getLogger("nija.trade_ledger")
 
 
+# Keep SQLite reporting identifiers literal. A selected account stays a bound
+# data value and never becomes part of the SQL grammar.
+_CSV_EXPORT_QUERIES = {
+    "trade_ledger": (
+        "SELECT * FROM trade_ledger ORDER BY created_at DESC",
+        "SELECT * FROM trade_ledger WHERE user_id = ? ORDER BY created_at DESC",
+    ),
+    "open_positions": (
+        "SELECT * FROM open_positions ORDER BY created_at DESC",
+        "SELECT * FROM open_positions WHERE user_id = ? ORDER BY created_at DESC",
+    ),
+    "completed_trades": (
+        "SELECT * FROM completed_trades ORDER BY created_at DESC",
+        "SELECT * FROM completed_trades WHERE user_id = ? ORDER BY created_at DESC",
+    ),
+}
+_COMPLETED_STATS_SQL = """
+    SELECT COUNT(*) as total_trades,
+           SUM(net_profit) as total_pnl,
+           AVG(net_profit) as avg_pnl,
+           SUM(CASE WHEN net_profit > 0 THEN 1 ELSE 0 END) as winners,
+           SUM(CASE WHEN net_profit < 0 THEN 1 ELSE 0 END) as losers,
+           MAX(net_profit) as best_trade,
+           MIN(net_profit) as worst_trade,
+           SUM(total_fees) as total_fees
+    FROM completed_trades
+"""
+_COMPLETED_STATS_USER_SQL = _COMPLETED_STATS_SQL + " WHERE user_id = ?"
+_OPEN_POSITION_COUNT_SQL = "SELECT COUNT(*) as open_positions FROM open_positions"
+_OPEN_POSITION_USER_COUNT_SQL = _OPEN_POSITION_COUNT_SQL + " WHERE user_id = ?"
+
+
 class TradeLedgerDB:
     """
     SQLite database manager for trade ledger
@@ -856,32 +888,13 @@ class TradeLedgerDB:
         Returns:
             CSV string
         """
-        # Validate table name against whitelist to prevent SQL injection
-        valid_tables = {
-            'trade_ledger': 'trade_ledger',
-            'open_positions': 'open_positions',
-            'completed_trades': 'completed_trades'
-        }
-
-        if table not in valid_tables:
-            raise ValueError(f"Invalid table name. Must be one of: {', '.join(valid_tables.keys())}")
-
-        # Use validated table name
-        safe_table = valid_tables[table]
+        if table not in _CSV_EXPORT_QUERIES:
+            raise ValueError(f"Invalid table name. Must be one of: {', '.join(_CSV_EXPORT_QUERIES)}")
+        all_rows, user_rows = _CSV_EXPORT_QUERIES[table]
+        query, params = (user_rows, (user_id,)) if user_id else (all_rows, ())
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
-
-            # Build query with parameterized user filter
-            query = f"SELECT * FROM {safe_table} WHERE 1=1"
-            params = []
-
-            if user_id:
-                query += " AND user_id = ?"
-                params.append(user_id)
-
-            query += " ORDER BY created_at DESC"
-
             cursor.execute(query, params)
 
             # Get column names
@@ -907,36 +920,17 @@ class TradeLedgerDB:
         with self._get_connection() as conn:
             cursor = conn.cursor()
 
-            # Build user filter
-            user_filter = ""
-            params = []
             if user_id:
-                user_filter = "WHERE user_id = ?"
-                params.append(user_id)
-
-            # Get completed trades stats
-            cursor.execute(f"""
-                SELECT
-                    COUNT(*) as total_trades,
-                    SUM(net_profit) as total_pnl,
-                    AVG(net_profit) as avg_pnl,
-                    SUM(CASE WHEN net_profit > 0 THEN 1 ELSE 0 END) as winners,
-                    SUM(CASE WHEN net_profit < 0 THEN 1 ELSE 0 END) as losers,
-                    MAX(net_profit) as best_trade,
-                    MIN(net_profit) as worst_trade,
-                    SUM(total_fees) as total_fees
-                FROM completed_trades
-                {user_filter}
-            """, params)
-
+                stats_query = _COMPLETED_STATS_USER_SQL
+                open_query = _OPEN_POSITION_USER_COUNT_SQL
+                params = (user_id,)
+            else:
+                stats_query = _COMPLETED_STATS_SQL
+                open_query = _OPEN_POSITION_COUNT_SQL
+                params = ()
+            cursor.execute(stats_query, params)
             stats = dict(cursor.fetchone())
-
-            # Get open positions count
-            cursor.execute(f"""
-                SELECT COUNT(*) as open_positions
-                FROM open_positions
-                {user_filter}
-            """, params)
+            cursor.execute(open_query, params)
 
             stats['open_positions'] = cursor.fetchone()['open_positions']
 
