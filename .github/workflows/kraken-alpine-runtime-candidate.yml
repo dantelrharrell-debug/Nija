@@ -240,6 +240,54 @@ jobs:
             .applies_or_waives_anything == false and (.binding_valid | type == "boolean")' \
             "$RUNNER_TEMP/nija-alpine/vex-image-binding.json" >/dev/null
           echo "vex_binding_exit=$status"
+      - name: Bind a draft CVE-2026-119586 VEX record to this exact scanned image
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          # Evidence only, for owner approval and attestation: only the product
+          # digest of the reviewed template is replaced with the image Grype
+          # scans. The draft is never passed to a scanner and waives nothing.
+          evidence="$RUNNER_TEMP/nija-alpine"
+          python3 -I -S scripts/bind_vex_to_image.py \
+            --template docs/security/vex/CVE-2026-119586.openvex.json \
+            --image-id "$SCAN_IMAGE_ID" \
+            --product-name nija-isolated-alpine-runtime-candidate \
+            --source "Isolated Alpine runtime candidate run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT at $GITHUB_SHA" \
+            --output "$evidence/vex-build-bound-draft.openvex.json"
+          container=$(docker create --entrypoint /bin/true "$SCAN_IMAGE_ID")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          status=0
+          docker export "$container" | python3 -I -S scripts/validate_vex_image_binding.py \
+            --vex "$evidence/vex-build-bound-draft.openvex.json" \
+            --image-id "$SCAN_IMAGE_ID" \
+            --package-verification "$evidence/nija-sqlite-backport/package-verification.json" \
+            --output "$evidence/vex-build-bound-binding.json" || status=$?
+          jq -e --arg image "$SCAN_IMAGE_ID" '.image_id == $image and
+            .applies_or_waives_anything == false and (.binding_valid | type == "boolean")' \
+            "$evidence/vex-build-bound-binding.json" >/dev/null
+          echo "vex_build_bound_exit=$status"
+      - name: Retain the exact scanned image for independent re-scan
+        id: retain-image
+        if: ${{ !cancelled() && steps.scan-target.outcome == 'success' }}
+        env:
+          SCAN_IMAGE_ID: ${{ steps.scan-target.outputs.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nija-alpine-image"
+          image_tar="$RUNNER_TEMP/nija-alpine-image/candidate-image.tar.gz"
+          docker save "$SCAN_IMAGE_ID" | gzip -n > "$image_tar"
+          # The archive must carry the scanned image ID as its config digest
+          # (classic store) or as its manifest digest (containerd store).
+          config=$(tar -xzOf "$image_tar" manifest.json | jq -r '.[0].Config' | sed -E 's#^(blobs/sha256/|)#sha256:#; s#\.json$##')
+          manifest=$(tar -xzOf "$image_tar" index.json | jq -r '.manifests[0].digest // empty')
+          [[ "$config" == "$SCAN_IMAGE_ID" || "$manifest" == "$SCAN_IMAGE_ID" ]]
+          jq -n --arg image "$SCAN_IMAGE_ID" --arg config "$config" --arg manifest "$manifest" \
+            --arg sha "$(sha256sum "$image_tar" | cut -d' ' -f1)" \
+            '{image_id: $image, archive_config_digest: $config, archive_manifest_digest: $manifest,
+              archive: "candidate-image.tar.gz", archive_sha256: $sha}' \
+            > "$RUNNER_TEMP/nija-alpine/retained-image.json"
       - name: Exercise native libraries without broker access
         id: native-runtime
         env:
@@ -445,3 +493,12 @@ jobs:
           path: |
             ${{ runner.temp }}/nija-alpine/*
             !${{ runner.temp }}/nija-alpine/startup-probe.py
+      - name: Retain the exact scanned image archive
+        if: ${{ always() && steps.retain-image.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-alpine-image-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+          path: ${{ runner.temp }}/nija-alpine-image/candidate-image.tar.gz

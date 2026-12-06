@@ -95,14 +95,22 @@ class PrecommitReportTests(unittest.TestCase):
 
     def test_git_reads_names_only_and_ignores_unusual_or_sensitive_paths(self):
         output = b"docs/sample.md\0tests/unit.py\0.env.json\0private.pem\0strange\nname.py\0"
-        with patch("scripts.run_precommit_validation.subprocess.run") as execute:
+        with patch("scripts.run_precommit_validation.shutil.which", return_value="/usr/bin/git"), \
+                patch("scripts.run_precommit_validation.subprocess.run") as execute:
             execute.return_value = subprocess.CompletedProcess([], 0, output, b"PRIVATE_DETAIL")
             self.assertEqual(formatting_paths(), ["docs/sample.md", "tests/unit.py"])
             self.assertEqual(execute.call_args.args[0],
-                             ["git", "diff", "--name-only", "--no-renames", "-z", "--"])
+                             ["/usr/bin/git", "diff", "--name-only", "--no-renames", "-z", "--"])
             self.assertFalse(execute.call_args.kwargs["shell"])
             execute.return_value = subprocess.CompletedProcess([], 1, output, b"PRIVATE_DETAIL")
             self.assertEqual(formatting_paths(), [])
+
+    def test_git_lookups_fail_closed_without_a_resolved_git_executable(self):
+        with patch("scripts.run_precommit_validation.shutil.which", return_value=None), \
+                patch("scripts.run_precommit_validation.subprocess.run") as execute:
+            self.assertEqual(formatting_paths(), [])
+            self.assertEqual(tracked_finding_candidates(), set())
+            execute.assert_not_called()
 
     def test_large_hook_patch_still_reports_a_bounded_sample(self):
         paths = b"".join(f"docs/file-{i:04}.md".encode() + b"\0" for i in range(300))
@@ -150,10 +158,11 @@ class PrecommitReportTests(unittest.TestCase):
 
     def test_tracked_finding_candidates_rejects_sensitive_and_unusual_names(self):
         sample = b"bot/sample.py\0private.pem\0.env.json\0strange\nname.py\0"
-        with patch("scripts.run_precommit_validation.subprocess.run") as execute:
+        with patch("scripts.run_precommit_validation.shutil.which", return_value="/usr/bin/git"), \
+                patch("scripts.run_precommit_validation.subprocess.run") as execute:
             execute.return_value = subprocess.CompletedProcess([], 0, sample, b"PRIVATE_DETAIL")
             self.assertEqual(tracked_finding_candidates(), {"bot/sample.py"})
-            self.assertEqual(execute.call_args.args[0], ["git", "ls-files", "-z", "--"])
+            self.assertEqual(execute.call_args.args[0], ["/usr/bin/git", "ls-files", "-z", "--"])
             self.assertFalse(execute.call_args.kwargs["shell"])
             execute.return_value = subprocess.CompletedProcess([], 1, sample, b"PRIVATE_DETAIL")
             self.assertEqual(tracked_finding_candidates(), set())

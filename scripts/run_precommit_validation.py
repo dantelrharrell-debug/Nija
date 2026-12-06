@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -84,19 +85,28 @@ def summarize(output: str, error_output: str = "") -> dict:
     return {"failed_hooks": sorted(failed), "categories": sorted(categories)}
 
 
-def formatting_paths() -> list[str]:
-    """Locate tracked hook edits without copying hook output or file contents."""
+def git_paths(*args: str) -> list[str] | None:
+    """Return NUL-separated paths from one fixed read-only git query, or None if git is unavailable or fails."""
+    git = shutil.which("git")
+    if git is None:
+        return None
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-only", "--no-renames", "-z", "--"],
-            capture_output=True, timeout=15, check=False, shell=False,
-            stdin=subprocess.DEVNULL,
+            [git, *args, "-z", "--"], capture_output=True, timeout=15,
+            check=False, shell=False, stdin=subprocess.DEVNULL,
         )
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
     if result.returncode:
+        return None
+    return result.stdout.decode("utf-8", errors="replace").split("\0")
+
+
+def formatting_paths() -> list[str]:
+    """Locate tracked hook edits without copying hook output or file contents."""
+    paths = git_paths("diff", "--name-only", "--no-renames")
+    if paths is None:
         return []
-    paths = result.stdout.decode("utf-8", errors="replace").split("\0")
     # Keep unusual names, terminal escape sequences, and private-key files out
     # of this report. Never consume or forward a filename supplied by a hook.
     return sorted({
@@ -118,17 +128,11 @@ PATH_LABELS = {
 
 def tracked_finding_candidates() -> set[str]:
     """Get tracked ordinary source paths, without reading their contents."""
-    try:
-        result = subprocess.run(
-            ["git", "ls-files", "-z", "--"], capture_output=True, timeout=15,
-            check=False, shell=False, stdin=subprocess.DEVNULL,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return set()
-    if result.returncode:
+    paths = git_paths("ls-files")
+    if paths is None:
         return set()
     return {
-        path for path in result.stdout.decode("utf-8", errors="replace").split("\0")
+        path for path in paths
         if re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.(?:py|sh|yml|yaml|md|mjs|js|ts|tsx|json|toml|txt|html|css)", path)
         and not any(part.startswith(".") for part in path.split("/"))
     }
