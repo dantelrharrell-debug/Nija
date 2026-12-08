@@ -51,7 +51,10 @@ class BrandStandardTests(unittest.TestCase):
         scan = guard.get_compliance_guard().scan_text
         self.assertTrue(scan("We offer guaranteed " + "returns."))
         self.assertTrue(scan("Profits are guaranteed."))
+        self.assertTrue(scan("Why not guarantee profit? That is exactly what NIJA does."))
+        self.assertTrue(scan("A casino guaranteed " + "profits."))
         for disclaimer in ("NIJA does not guarantee profits.", "We cannot guarantee returns.",
+                           "NIJA doesn’t guarantee profits.", "We will not guarantee returns.",
                            "There are no guaranteed " + "returns.", "It doesn't guarantee profits."):
             self.assertEqual(scan(disclaimer), [], disclaimer)
 

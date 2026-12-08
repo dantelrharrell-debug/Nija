@@ -39,6 +39,13 @@ from pathlib import Path
 logger = logging.getLogger("nija.compliance_language_guard")
 
 
+# Explicit disclaimer forms only ("does not guarantee profits"); a bare "not" is not
+# enough because rhetorical questions such as "why not guarantee profit?" are promises.
+_DISCLAIMER_NEGATIONS = ("does not", "do not", "did not", "will not", "cannot", "can not", "doesn't",
+                         "don't", "can't", "won't", "doesn’t", "don’t", "can’t", "won’t", "never", "no")
+_DISCLAIMER_LOOKBEHIND = "".join(rf"(?<!\b{re.escape(n)}\s)" for n in _DISCLAIMER_NEGATIONS)
+
+
 @dataclass
 class ViolationInstance:
     """Represents a language compliance violation"""
@@ -60,7 +67,7 @@ class ComplianceLanguageGuard:
     FORBIDDEN_TERMS = [
         # Return promises
         # Lookbehinds keep disclaimers such as "does not guarantee profits" compliant.
-        r"(?<!not\s)(?<!n't\s)(?<!never\s)(?<!no\s)\bguaranteed?\s+(profits?|returns?|income|gains?|money|roi)\b",
+        _DISCLAIMER_LOOKBEHIND + r"\bguaranteed?\s+(profits?|returns?|income|gains?|money|roi)\b",
         r"\b(profits?|returns?|income|gains?|money)\s+(is\s+|are\s+)?guaranteed?\b",
         r"\bguaranteed?\s+to\s+(make|earn|generate)\b",
         r"\b100%\s+(win|profit|success|roi)\b",
