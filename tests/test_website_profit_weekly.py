@@ -2,7 +2,7 @@
 import unittest
 from datetime import date, timedelta
 
-from website_profit_weekly import compare_weeks, summarize_week
+from website_profit_weekly import compare_weeks, summarize_week, weekly_marketing_review
 
 
 def fixtures(end, count=14):
@@ -161,6 +161,60 @@ class WeeklyEvidenceTests(unittest.TestCase):
         result = summarize_week(rows, self.end, weekly_counts(self.end))
         self.assertEqual(result["verification_status"], "UNVERIFIED")
         self.assertIsNone(result["net_profit_usd"])
+
+
+class WeeklyMarketingReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.end = date(2026, 11, 12)
+
+    def rows(self, starts=4, completions=3):
+        rows = fixtures(self.end, 7)
+        for row in rows:
+            row.update(assessment_starts=starts, assessment_completions=completions)
+        return rows
+
+    def test_verified_week_reports_rates_and_target(self):
+        review = weekly_marketing_review(self.rows(), self.end, weekly_counts(self.end))
+        self.assertEqual(review["week"]["verification_status"], "VERIFIED")
+        self.assertEqual(review["target_net_profit_per_visitor_usd"], "1.00")
+        self.assertEqual(review["target_status"], "MET")
+        self.assertEqual(review["assessment_completion_rate"], "0.7500")
+        self.assertEqual(review["paid_conversion_rate"], "0.5000")
+
+    def test_target_not_met_is_reported_as_not_met(self):
+        rows = self.rows()
+        for row in rows:
+            row["attributable_costs_usd"] = "15.00"
+        self.assertEqual(weekly_marketing_review(rows, self.end, weekly_counts(self.end))["target_status"], "NOT_MET")
+
+    def test_missing_evidence_is_unverified_not_zero(self):
+        review = weekly_marketing_review(self.rows()[:6], self.end)
+        self.assertEqual(review["target_status"], "UNVERIFIED")
+        self.assertIsNone(review["assessment_completion_rate"])
+        self.assertIsNone(review["paid_conversion_rate"])
+
+    def test_inconsistent_funnel_counts_give_no_rate(self):
+        self.assertIsNone(weekly_marketing_review(self.rows(3, 4), self.end, weekly_counts(self.end))
+                          ["assessment_completion_rate"])
+        rows = self.rows()
+        rows[0]["assessment_starts"] = None
+        self.assertIsNone(weekly_marketing_review(rows, self.end, weekly_counts(self.end))
+                          ["assessment_completion_rate"])
+
+    def test_brand_content_reviews_counted_within_week_only(self):
+        reviews = [
+            {"reviewed_on": "2026-11-12", "status": "READY_FOR_APPROVAL", "approval_valid": True, "published": True},
+            {"reviewed_on": "2026-11-10", "status": "BLOCKED", "approval_valid": False, "published": False},
+            {"reviewed_on": "2026-11-09", "status": "NEEDS_REVISION", "published": True},
+            {"reviewed_on": "2026-11-08", "status": "UNKNOWN"},
+            {"reviewed_on": "2026-11-01", "status": "BLOCKED"},
+        ]
+        brand = weekly_marketing_review(self.rows(), self.end, weekly_counts(self.end), reviews)["brand_content"]
+        self.assertEqual(brand["reviewed"], 4)
+        self.assertEqual(brand["by_status"], {"BLOCKED": 1, "NEEDS_REVISION": 1, "READY_FOR_APPROVAL": 1})
+        self.assertEqual(brand["invalid_records"], 1)
+        self.assertEqual(brand["approved"], 1)
+        self.assertEqual(brand["published_without_valid_approval"], 1)
 
 
 if __name__ == "__main__":
