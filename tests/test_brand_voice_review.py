@@ -127,6 +127,7 @@ class BrandStandardTests(unittest.TestCase):
     def test_investment_advice_disclaimer_is_not_a_violation(self):
         from education_pilot.provider import MockProvider
         disclaimer = MockProvider().explain("risk", "What is risk?")["disclaimer"]
+        scan = guard.get_compliance_guard().scan_text
         self.assertFalse(scan(disclaimer))
         self.assertFalse(scan("This is not investment advice."))
         self.assertTrue(scan("Get our investment advice today."))
