@@ -114,7 +114,7 @@ class ComplianceLanguageGuard:
         # Investment advice
         r"\bwe\s+recommend\s+buying\b",
         r"\byou\s+should\s+buy\b",
-        r"\binvestment\s+(advice|recommendation)\b",
+        r"(?<!\bnot\s)(?<!\bnot\spersonalized\s)\binvestment\s+(advice|recommendation)\b",
 
         # Specific prohibited phrases
         r"\btoo\s+good\s+to\s+be\s+true\b",

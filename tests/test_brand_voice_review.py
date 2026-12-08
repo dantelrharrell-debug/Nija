@@ -124,6 +124,13 @@ class BrandStandardTests(unittest.TestCase):
         swapped = guard.review_brand_copy(EMAIL_OK, "email", ["Start the course"], approval_for(EMAIL_OK))
         self.assertFalse(swapped["publishable"])
 
+    def test_investment_advice_disclaimer_is_not_a_violation(self):
+        from education_pilot.provider import MockProvider
+        disclaimer = MockProvider().explain("risk", "What is risk?")["disclaimer"]
+        self.assertFalse(scan(disclaimer))
+        self.assertFalse(scan("This is not investment advice."))
+        self.assertTrue(scan("Get our investment advice today."))
+
     def test_unknown_channel_and_empty_text_rejected(self):
         with self.assertRaises(ValueError):
             guard.review_brand_copy("Hello.", "billboard")
