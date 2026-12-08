@@ -181,7 +181,8 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
             price = line.get("price") if isinstance(line.get("price"), Mapping) else {}
             product = _ident(price.get("product"))
             # Proration and credit lines are negative and reduce the product's revenue.
-            revenue_by_product[names.get(product, "unmapped_product")] += _signed_amount(line, "amount")
+            discounts = sum(_amount(d, "amount") for d in line.get("discount_amounts") or [])
+            revenue_by_product[names.get(product, "unmapped_product")] += _signed_amount(line, "amount") - discounts
     invoice_charges = {_ident(i.get("charge")) for i in invoices}
     one_time = sum((_amount(c, "amount_captured") or _amount(c, "amount")) - _amount(c, "amount_refunded")
                    for c in collected if c["id"] not in invoice_charges)

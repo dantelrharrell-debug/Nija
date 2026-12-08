@@ -124,6 +124,14 @@ def test_lost_dispute_on_one_time_charge_reduces_one_time_collections():
     assert report["non_invoice_collected_minor_units"] == 0
 
 
+def test_invoice_line_discounts_reduce_product_revenue():
+    data = fixture()
+    data["invoices"][0]["lines"]["data"][0]["discount_amounts"] = [{"amount": 1000, "discount": "di_x"}]
+    report = recon.reconcile(recon.collect(pages(data), expected_account_id=ACCOUNT, livemode=True),
+                             salt=SALT, product_names={"prod_F100": "founding_100"})
+    assert report["invoice_revenue_by_product_minor_units"] == {"founding_100": 4000}
+
+
 def test_report_contains_no_raw_identifiers_or_emails():
     snapshot = recon.collect(pages(fixture()), expected_account_id=ACCOUNT, livemode=True)
     text = json.dumps(recon.reconcile(snapshot, salt=SALT))
