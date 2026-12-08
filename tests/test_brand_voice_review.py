@@ -25,9 +25,10 @@ EMAIL_OK = (
 )
 
 
-def approval_for(text, **overrides):
+def approval_for(text, ctas=("Preview Lesson 02",), **overrides):
+    reviewed = "\n".join([text] + list(ctas))
     record = {"approved": True, "approver": "owner", "approved_at": "2026-12-08",
-              "content_sha256": hashlib.sha256(text.encode()).hexdigest(), "standard_version": "1.0"}
+              "content_sha256": hashlib.sha256(reviewed.encode()).hexdigest(), "standard_version": "1.0"}
     record.update(overrides)
     return record
 
@@ -105,9 +106,16 @@ class BrandStandardTests(unittest.TestCase):
 
     def test_blocked_copy_never_publishable_even_if_approved(self):
         text = "Guaranteed " + "profits with NIJA. Trading involves risk."
-        result = guard.review_brand_copy(text, "website", ["Join"], approval_for(text))
+        result = guard.review_brand_copy(text, "website", ["Join"], approval_for(text, ["Join"]))
         self.assertEqual(result["status"], "BLOCKED")
         self.assertFalse(result["publishable"])
+
+    def test_cta_labels_are_reviewed_and_bound_to_approval(self):
+        result = guard.review_brand_copy(EMAIL_OK, "email", ["Last chance to join"])
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertTrue(result["findings"]["pressure_language"])
+        swapped = guard.review_brand_copy(EMAIL_OK, "email", ["Start the course"], approval_for(EMAIL_OK))
+        self.assertFalse(swapped["publishable"])
 
     def test_unknown_channel_and_empty_text_rejected(self):
         with self.assertRaises(ValueError):

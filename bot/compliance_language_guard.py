@@ -489,11 +489,14 @@ def review_brand_copy(
     sentences = [part for part in re.split(r"(?<=[.!?])\s+|\n+", text) if re.search(r"[A-Za-z]", part)]
     sentence_lengths = [len(re.findall(r"[A-Za-z0-9$%'’.-]+", part)) for part in sentences]
 
+    cta_labels = [c for c in (ctas or []) if isinstance(c, str) and c.strip()]
+    # CTA labels are part of the published copy, so they are scanned and approved with it.
+    reviewed = "\n".join([text] + cta_labels)
     findings: Dict[str, List[str]] = {
-        "forbidden_language": [v.term for v in get_compliance_guard().scan_text(text, f"brand:{channel}")],
-        "unsupported_claims": _brand_matches("unsupported_claims", text),
-        "pressure_language": _brand_matches("pressure_language", text),
-        "disrespectful_language": _brand_matches("disrespectful_language", text),
+        "forbidden_language": [v.term for v in get_compliance_guard().scan_text(reviewed, f"brand:{channel}")],
+        "unsupported_claims": _brand_matches("unsupported_claims", reviewed),
+        "pressure_language": _brand_matches("pressure_language", reviewed),
+        "disrespectful_language": _brand_matches("disrespectful_language", reviewed),
     }
     issues = [name for name, values in findings.items() if values]
     blocked = bool(issues)
@@ -504,14 +507,14 @@ def review_brand_copy(
     long_sentences = [length for length in sentence_lengths if length > BRAND_MAX_SENTENCE_WORDS]
     if long_sentences:
         issues.append("long_sentence")
-    if rules["ctas"] is not None and (ctas is None or len([c for c in ctas if c and c.strip()]) != rules["ctas"]):
+    if rules["ctas"] is not None and (ctas is None or len(cta_labels) != rules["ctas"]):
         issues.append("cta_count")
     if rules["words"] and not rules["words"][0] <= len(words) <= rules["words"][1]:
         issues.append("word_count_out_of_range")
     if rules["sentences"] and not rules["sentences"][0] <= len(sentences) <= rules["sentences"][1]:
         issues.append("sentence_count_out_of_range")
 
-    digest = brand_content_sha256(text)
+    digest = brand_content_sha256(reviewed)
     approval_valid = bool(
         isinstance(approval, Mapping)
         and approval.get("approved") is True

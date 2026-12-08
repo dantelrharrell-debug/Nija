@@ -49,7 +49,7 @@
           "pressure_language": [],
           "disrespectful_language": []
         },
-        "content_sha256": "sha256:2f64fa2df952fc87bbab461e3c6af10307f858550b46205010449eb5a220f58e",
+        "content_sha256": "sha256:9b94e8bc9da81fad8576188bec9716c35044a1e4b46f49f601ea583bfd8ad9c0",
         "word_count": 73,
         "max_sentence_words": 16
       },
@@ -96,7 +96,7 @@
           "pressure_language": [],
           "disrespectful_language": []
         },
-        "content_sha256": "sha256:09292b942189f05f0b25e394e2052119ebe11d78d5ba7fdde6f27b422aaec933",
+        "content_sha256": "sha256:03d04031f13faf364de5dd5c564bba0d411263d707cb8a065362e166bf63cc1a",
         "word_count": 62,
         "max_sentence_words": 15
       },
@@ -148,7 +148,7 @@
           "pressure_language": [],
           "disrespectful_language": []
         },
-        "content_sha256": "sha256:8e03c7088872df6a18783c1347ac77c216379dda83fbd9fbb53a32385300c324",
+        "content_sha256": "sha256:771ef4600ab3a80a15323dcd7a5e1f7f922316b0a145fb740c919d4dcc9556f2",
         "word_count": 154,
         "max_sentence_words": 26
       },
@@ -238,7 +238,7 @@
           "pressure_language": [],
           "disrespectful_language": []
         },
-        "content_sha256": "sha256:824d056a03159c12f3151195c9c644c5514a4ac32cad0d8d11eaebfffb269756",
+        "content_sha256": "sha256:ab5a23a4b359c9de504a678b230c99bc45735ebb5b551c86eced5dbe5468b05e",
         "word_count": 138,
         "max_sentence_words": 17
       },
