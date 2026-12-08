@@ -1,0 +1,251 @@
+{
+  "standard": {
+    "title": "NIJA AI Trading — Master Brand Voice and Marketing Standard",
+    "version": "1.0",
+    "date": "2026-12-07",
+    "path": "docs/brand/NIJA_AI_Trading_Master_Brand_Voice_and_Marketing_Standard_v1.0.txt",
+    "sha256": "sha256:84f5948195b8bff587ad14b15c30ccc8304f99fca2adb08cb8239c3986a0c0f2",
+    "source_attachment_sha256": "sha256:5b6faba7f1a039b18b062bd9bac6390425b3b28f30a632be64ce353ce9542c4d",
+    "repo_copy_note": "Repository copy normalized to UTF-8 without BOM, LF line endings and a final newline."
+  },
+  "retrieved_at": "2026-12-08T06:39:06Z",
+  "retrieved_by": "Devin (read-only HTTP GET of public pages and static assets)",
+  "examples": [
+    {
+      "id": "homepage",
+      "name": "Homepage hero and education-first statement",
+      "channel": "website",
+      "source_url": "https://nijaaitrading.com/",
+      "version": {
+        "host": "nijaaitrading.com (IONOS Webserver)",
+        "entry_bundle": "assets/index-Cq8Jarho.js",
+        "entry_bundle_sha256": "sha256:46e045e4f4a5e07c95c963fd7aa6ef5b597f3959f4f7f1b9500d898807dad2f9",
+        "entry_bundle_etag": "etag:3d7e944e3452f589fd2ee5b29098fb5f7c2b41a0",
+        "index_html_sha256": "sha256:bee3ab275ffefe9e713fdb4ecb38d3c9c5a75ccef9853efecaa2a1836383924a",
+        "chunk": "assets/Home-D5pEffKV.js",
+        "chunk_sha256": "sha256:7c87d3d65aee52e6d940c291fe0ea381de7a2bc1a2752b8891fbb2e6a904c477"
+      },
+      "audience": "First-time visitors, including beginners considering trading",
+      "excerpt": "REAL EDUCATION. SMARTER TRADING.\nBuild trading knowledge through structured education, practical exercises, financial literacy, and disciplined risk management.\nNIJA exists to help people understand trading and risk before they put real money to work.",
+      "ctas": [
+        "Get My Free Trading Score"
+      ],
+      "disclosure": "The free score takes about five minutes. Trading involves substantial risk and NIJA does not guarantee profits. You can lose some or all of your money. NIJA does not guarantee profits and does not hold customer funds. See the",
+      "brand_alignment": [
+        "Education-first framing in plain language",
+        "Names risk management in the hero",
+        "Explicit no-guarantee statement next to the CTA",
+        "One primary next step (free score)"
+      ],
+      "accuracy_findings": [
+        "Homepage says the free score takes about five minutes; /free says about three minutes (12 questions)."
+      ],
+      "review": {
+        "status": "READY_FOR_APPROVAL",
+        "issues": [],
+        "findings": {
+          "forbidden_language": [],
+          "unsupported_claims": [],
+          "pressure_language": [],
+          "disrespectful_language": []
+        },
+        "content_sha256": "sha256:9b94e8bc9da81fad8576188bec9716c35044a1e4b46f49f601ea583bfd8ad9c0",
+        "word_count": 73,
+        "max_sentence_words": 16
+      },
+      "approval_status": "UNVERIFIED — no owner approval record found",
+      "approval_record": null,
+      "results": "UNAVAILABLE — no verified GA4, Resend or Stripe performance data was accessible",
+      "training_use": "CANDIDATE — pending owner approval"
+    },
+    {
+      "id": "free_assessment",
+      "name": "Free Trader Readiness Assessment invitation",
+      "channel": "website",
+      "source_url": "https://nijaaitrading.com/free",
+      "version": {
+        "host": "nijaaitrading.com (IONOS Webserver)",
+        "entry_bundle": "assets/index-Cq8Jarho.js",
+        "entry_bundle_sha256": "sha256:46e045e4f4a5e07c95c963fd7aa6ef5b597f3959f4f7f1b9500d898807dad2f9",
+        "entry_bundle_etag": "etag:3d7e944e3452f589fd2ee5b29098fb5f7c2b41a0",
+        "index_html_sha256": "sha256:bee3ab275ffefe9e713fdb4ecb38d3c9c5a75ccef9853efecaa2a1836383924a",
+        "chunk": "assets/FreeAssessment-CnM3ergn.js",
+        "chunk_sha256": "sha256:567099be518c565e03196830cc9207a5ed6b26b2ede8a43e38823d8cbe388be9"
+      },
+      "audience": "Visitors deciding whether to take the free assessment; adults new to trading",
+      "excerpt": "Before You Risk a Dollar, Know Where You Stand.\nAnswer 12 questions in about three minutes. Get your personalized readiness score, next-step roadmap, and the NIJA Starter Kit. Free, with no credit card required.",
+      "ctas": [
+        "Get My Free Trading Score"
+      ],
+      "disclosure": "Trading cryptocurrency, securities, and other financial instruments involves substantial risk, including possible loss of principal. Nothing on this website constitutes a guarantee of profit or protection from loss.",
+      "brand_alignment": [
+        "Leads with 'learn before you trade'",
+        "States cost, time and what you receive",
+        "Single non-coercive CTA"
+      ],
+      "accuracy_findings": [
+        "Assessment time (three minutes) differs from homepage (five minutes).",
+        "Starter Kit contents differ across /free (8 items), the delivery email (6 items) and the Trading Foundations preview (8 different digital assets)."
+      ],
+      "review": {
+        "status": "READY_FOR_APPROVAL",
+        "issues": [],
+        "findings": {
+          "forbidden_language": [],
+          "unsupported_claims": [],
+          "pressure_language": [],
+          "disrespectful_language": []
+        },
+        "content_sha256": "sha256:03d04031f13faf364de5dd5c564bba0d411263d707cb8a065362e166bf63cc1a",
+        "word_count": 62,
+        "max_sentence_words": 15
+      },
+      "approval_status": "UNVERIFIED — no owner approval record found",
+      "approval_record": null,
+      "results": "UNAVAILABLE — no verified GA4, Resend or Stripe performance data was accessible",
+      "training_use": "CANDIDATE — pending owner approval"
+    },
+    {
+      "id": "starter_kit_email",
+      "name": "Starter Kit delivery email (Email 1, transactional)",
+      "channel": "email",
+      "source_url": "https://nijaaitrading.com (EmailSequencePreview page, Email 1 / day 0)",
+      "version": {
+        "host": "nijaaitrading.com (IONOS Webserver)",
+        "entry_bundle": "assets/index-Cq8Jarho.js",
+        "entry_bundle_sha256": "sha256:46e045e4f4a5e07c95c963fd7aa6ef5b597f3959f4f7f1b9500d898807dad2f9",
+        "entry_bundle_etag": "etag:3d7e944e3452f589fd2ee5b29098fb5f7c2b41a0",
+        "index_html_sha256": "sha256:bee3ab275ffefe9e713fdb4ecb38d3c9c5a75ccef9853efecaa2a1836383924a",
+        "chunk": "assets/EmailSequencePreview-CWYnTJrY.js",
+        "chunk_sha256": "sha256:289a4e0c4de8da9ff332f4221fa124ac9933f6f35bc8f3fc10153649e1b6b377"
+      },
+      "audience": "Everyone who submits the free assessment (transactional; no marketing consent required per the page's own note)",
+      "excerpt": "Subject: Your NIJA Trader Readiness Score & Free Starter Kit\n\nHi {{first_name}},\n\nYour NIJA Trader Readiness Score is ready — and so is everything in your free Starter Kit.\n\nHead back to nijaaitrading.com/free to view your full results, including:\n\n• Your score (0–100) and readiness category\n• Your 2–3 key strengths\n• Your biggest opportunities to improve\n• Your personalized 3-step next-step plan\n\nYOUR FREE STARTER KIT:\n→ Pre-Trade Checklist\n→ Risk Management Cheat Sheet\n→ Trading Journal Template\n→ Position-Sizing Calculator\n→ Break/Retest Quick Guide\n→ 7-Day Paper Trading Challenge\n\nStarting tomorrow, you'll receive one focused message each day for 7 days — each one built around a core discipline that separates consistent traders from impulsive ones.\n\nNo hype. No \"get rich\" promises. Just the structure that serious traders actually use.\n\nSee you tomorrow.\n\n— The NIJA Team",
+      "ctas": [
+        "nijaaitrading.com/free"
+      ],
+      "disclosure": "NIJA AI Trading LLC | nijaaitrading.com\nEducational and informational purposes only. Trading involves risk, including loss of principal. Past performance does not guarantee future results.",
+      "brand_alignment": [
+        "Practical, structured, checklist-style education",
+        "Plain language and short sentences",
+        "Rejects hype explicitly"
+      ],
+      "accuracy_findings": [
+        "Mentions a prohibited phrase in a negated form (\"No 'get rich' promises\"); the guard flags it. Suggested rewrite: 'No hype and no promises of quick wealth.'",
+        "Lists 6 Starter Kit items; /free lists 8.",
+        "The repository's Resend receipt (private_lead_service.py _send_receipt, commit 9a21eab4855663653bc86f98d71033dbf23e7100) sends different text: a receipt plus the Starter Kit PDF link. Which template is live was not verified."
+      ],
+      "review": {
+        "status": "BLOCKED",
+        "issues": [
+          "forbidden_language"
+        ],
+        "findings": {
+          "forbidden_language": [
+            "get rich"
+          ],
+          "unsupported_claims": [],
+          "pressure_language": [],
+          "disrespectful_language": []
+        },
+        "content_sha256": "sha256:771ef4600ab3a80a15323dcd7a5e1f7f922316b0a145fb740c919d4dcc9556f2",
+        "word_count": 154,
+        "max_sentence_words": 26
+      },
+      "approval_status": "UNVERIFIED — no owner approval record found",
+      "approval_record": null,
+      "results": "UNAVAILABLE — no verified GA4, Resend or Stripe performance data was accessible",
+      "training_use": "EXCLUDED until revised and approved"
+    },
+    {
+      "id": "trading_foundations_lesson",
+      "name": "Trading Foundations Lesson 02 — Understanding Risk Before You Trade ('Risk Is Not Optional')",
+      "channel": "education",
+      "source_url": "https://nijaaitrading.com/preview-trading-foundations",
+      "version": {
+        "host": "nijaaitrading.com (IONOS Webserver)",
+        "entry_bundle": "assets/index-Cq8Jarho.js",
+        "entry_bundle_sha256": "sha256:46e045e4f4a5e07c95c963fd7aa6ef5b597f3959f4f7f1b9500d898807dad2f9",
+        "entry_bundle_etag": "etag:3d7e944e3452f589fd2ee5b29098fb5f7c2b41a0",
+        "index_html_sha256": "sha256:bee3ab275ffefe9e713fdb4ecb38d3c9c5a75ccef9853efecaa2a1836383924a",
+        "chunk": "assets/TradingFoundationsPreview-Ceb7bPjj.js",
+        "chunk_sha256": "sha256:06e79b74394d5318bb56fddf9341a78711471468fbd07a562d0b9b968e95a18d"
+      },
+      "audience": "Adults 18+ previewing the $99 Trading Foundations course (free preview, no account)",
+      "excerpt": "Every trade involves risk. There is no way to participate in financial markets without accepting that your capital can decrease in value. This is not a warning buried in fine print — it is the foundational reality of trading.\n\nWhat distinguishes responsible traders from reckless ones is not that they avoid risk. It's that they define it, quantify it, and control it before entering any position. Risk management is not a strategy you apply after things go wrong — it is the plan you build before you place a single trade.",
+      "ctas": [],
+      "disclosure": null,
+      "brand_alignment": [
+        "Disciplined-educator voice; defines risk before trading",
+        "Explains why, not hype",
+        "Matches 'Understand and manage risk'"
+      ],
+      "accuracy_findings": [
+        "Later in the same lesson: 'Research consistently shows that behavioral errors cause more damage...' has no cited source; add a citation or soften before training use."
+      ],
+      "review": {
+        "status": "READY_FOR_APPROVAL",
+        "issues": [],
+        "findings": {
+          "forbidden_language": [],
+          "unsupported_claims": [],
+          "pressure_language": [],
+          "disrespectful_language": []
+        },
+        "content_sha256": "sha256:687901c27336c4a03d98b1620efd49ff2f7d47b9b2c165be07784f6992441ed6",
+        "word_count": 89,
+        "max_sentence_words": 24
+      },
+      "approval_status": "UNVERIFIED — no owner approval record found",
+      "approval_record": null,
+      "results": "UNAVAILABLE — no verified GA4, Resend or Stripe performance data was accessible",
+      "training_use": "CANDIDATE — pending owner approval"
+    },
+    {
+      "id": "founding_100",
+      "name": "Founding 100 membership explanation (waitlist page)",
+      "channel": "website",
+      "source_url": "https://nijaaitrading.com/founding-waitlist",
+      "version": {
+        "host": "nijaaitrading.com (IONOS Webserver)",
+        "entry_bundle": "assets/index-Cq8Jarho.js",
+        "entry_bundle_sha256": "sha256:46e045e4f4a5e07c95c963fd7aa6ef5b597f3959f4f7f1b9500d898807dad2f9",
+        "entry_bundle_etag": "etag:3d7e944e3452f589fd2ee5b29098fb5f7c2b41a0",
+        "index_html_sha256": "sha256:bee3ab275ffefe9e713fdb4ecb38d3c9c5a75ccef9853efecaa2a1836383924a",
+        "chunk": "assets/FoundingWaitlist-2kAM-IhB.js",
+        "chunk_sha256": "sha256:3f7cb37332217660149ec8d885967cf1e4398d2cbd29828ffadb795fcc53f773"
+      },
+      "audience": "Prospective founding members joining the waitlist",
+      "excerpt": "Founding 100 — Enrollment Coming Soon\nJoin the waitlist for NIJA AI Trading’s planned Founding 100 membership.\n14-day free trial, intended to begin after your first verified qualifying live trade\n$50 per month after the trial for eligible founding members\nPlanned $99 per month pricing for new members after the first 100 qualifying memberships are filled\nImportant: Paid enrollment and the first-trade trial trigger are not yet certified for launch. Joining the waitlist does not begin a subscription or authorize a charge, and no card is requested.\nBrokerage connectivity, automated trading, and related platform features remain in development. Availability and eligibility are subject to verification and launch approval.",
+      "ctas": [
+        "Join the Waitlist"
+      ],
+      "disclosure": "Trading involves risk, including possible loss of capital. NIJA does not guarantee investment results. Membership does not guarantee trading profits. Features and broker connectivity depend on availability, eligibility, and applicable terms.",
+      "brand_alignment": [
+        "Precise and transparent terms",
+        "States what is not available yet",
+        "No pressure; waitlist is free"
+      ],
+      "accuracy_findings": [
+        "Matches PRICING.md section 2-3 (commit 92879603f18b8e016180b913057e3e51a1d8b849): planned 14-day first-verified-trade trial, $50/month founding, $99/month after the first 100, paid enrollment not open."
+      ],
+      "review": {
+        "status": "READY_FOR_APPROVAL",
+        "issues": [],
+        "findings": {
+          "forbidden_language": [],
+          "unsupported_claims": [],
+          "pressure_language": [],
+          "disrespectful_language": []
+        },
+        "content_sha256": "sha256:ab5a23a4b359c9de504a678b230c99bc45735ebb5b551c86eced5dbe5468b05e",
+        "word_count": 138,
+        "max_sentence_words": 17
+      },
+      "approval_status": "UNVERIFIED — no owner approval record found",
+      "approval_record": null,
+      "results": "UNAVAILABLE — no verified GA4, Resend or Stripe performance data was accessible",
+      "training_use": "CANDIDATE — pending owner approval"
+    }
+  ]
+}
