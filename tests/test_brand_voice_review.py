@@ -52,6 +52,10 @@ class BrandStandardTests(unittest.TestCase):
         self.assertTrue(scan("We offer guaranteed " + "returns."))
         self.assertTrue(scan("Profits are guaranteed."))
         self.assertTrue(scan("Why not guarantee profit? That is exactly what NIJA does."))
+        for promise in ("With NIJA, you can't lose.", "With NIJA, you can’t lose.", "You cant lose."):
+            self.assertTrue(scan(promise), promise)
+            self.assertEqual(guard.review_brand_copy(promise + " Trading involves risk.", "product")["status"],
+                             "BLOCKED")
         self.assertTrue(scan("A casino guaranteed " + "profits."))
         for disclaimer in ("NIJA does not guarantee profits.", "We cannot guarantee returns.",
                            "NIJA doesn’t guarantee profits.", "We will not guarantee returns.",

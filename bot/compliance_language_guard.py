@@ -71,7 +71,7 @@ class ComplianceLanguageGuard:
         r"\b(profits?|returns?|income|gains?|money)\s+(is\s+|are\s+)?guaranteed?\b",
         r"\bguaranteed?\s+to\s+(make|earn|generate)\b",
         r"\b100%\s+(win|profit|success|roi)\b",
-        r"\bcannot?\s+lose\b",
+        r"\b(cannot?|can'?t|can’t)\s+lose\b",
         r"\brisk-?free\b",
         r"\bno\s+risk\b",
         r"\bzero\s+risk\b",
