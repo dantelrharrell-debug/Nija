@@ -24,6 +24,8 @@ RESOURCES = {
     "disputes": ("/v1/disputes", "dp_"),
 }
 EXTRA_QUERY = {"subscriptions": {"status": "all"}}
+# Stripe Refund objects carry no livemode field; their mode is bound through the listed charge.
+MODE_FIELD_ABSENT = {"refunds"}
 LOST_DISPUTE = {"lost"}
 OPEN_DISPUTE = {"warning_needs_response", "warning_under_review", "needs_response", "under_review"}
 
@@ -60,7 +62,7 @@ def collect(get: Callable[[str, dict], dict], *, expected_account_id: str, livem
                 identity = item.get("id") if isinstance(item, dict) else None
                 if not isinstance(identity, str) or not identity.startswith(prefix) or identity in seen:
                     raise ValueError(f"invalid_or_repeated_{name}_object")
-                if item.get("livemode") is not livemode:
+                if (name not in MODE_FIELD_ABSENT or "livemode" in item) and item.get("livemode") is not livemode:
                     raise ValueError(f"{name}_mode_mismatch")
                 seen.add(identity)
                 rows.append(item)

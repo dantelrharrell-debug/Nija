@@ -49,7 +49,7 @@ def fixture(live=True):
             obj("ch_fail", status="failed", paid=False, captured=False, amount=5000, amount_captured=0,
                 amount_refunded=0, currency="usd", customer="cus_B", payment_intent="pi_fail"),
         ],
-        "refunds": [obj("re_course", charge="ch_course", amount=9900)],
+        "refunds": [{"id": "re_course", "charge": "ch_course", "amount": 9900}],
         "disputes": [obj("dp_open", status="needs_response", amount=100, charge="ch_tiq")],
     }
 
@@ -106,6 +106,7 @@ def test_report_contains_no_raw_identifiers_or_emails():
     (lambda s: s["charges"][0].update(livemode=False), "charges_mode_mismatch"),
     (lambda s: s["charges"].append(dict(s["charges"][0])), "invalid_or_repeated_charges_object"),
     (lambda s: s["customers"][0].update(id="sub_wrong"), "invalid_or_repeated_customers_object"),
+    (lambda s: s["refunds"][0].update(livemode=False), "refunds_mode_mismatch"),
 ])
 def test_mixed_mode_duplicate_or_foreign_objects_fail_closed(mutate, error):
     data = fixture()
