@@ -154,12 +154,13 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
                 finding("paid_invoice_charge_not_listed", invoice["id"])
     paid_invoice_subs = {_ident(i.get("subscription")) for i in invoices
                          if i.get("status") == "paid" and _amount(i, "amount_paid") > 0}
-    contracted_mrr, mrr_unpriced, by_status = 0, 0, Counter()
+    contracted_mrr, mrr_unpriced, by_status, truncated = 0, 0, Counter(), False
     for sub in subscriptions:
         status = sub.get("status")
         by_status[status] += 1
         if status in {"active", "past_due"}:
             items = (sub.get("items") or {}).get("data") or []
+            truncated |= (sub.get("items") or {}).get("has_more") is True
             amounts = [_monthly_amount(item) for item in items]
             if not items or any(a is None for a in amounts):
                 mrr_unpriced += 1
@@ -175,6 +176,7 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
     for invoice in invoices:
         if invoice.get("status") != "paid" or _amount(invoice, "amount_paid") <= 0:
             continue
+        truncated |= (invoice.get("lines") or {}).get("has_more") is True
         for line in (invoice.get("lines") or {}).get("data") or []:
             price = line.get("price") if isinstance(line.get("price"), Mapping) else {}
             product = _ident(price.get("product"))
@@ -185,16 +187,19 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
                    for c in collected if c["id"] not in invoice_charges)
 
     single_currency = len(currencies) <= 1
+    # Embedded item/line lists are a first page only; partial pages cannot give complete totals.
+    complete = single_currency and not truncated
     return {
         "account_id": snapshot["account_id"],
         "livemode": snapshot["livemode"],
         "currency": next(iter(currencies), None) if single_currency else None,
-        "status": "reconciled" if single_currency else "unverified_multiple_currencies",
+        "status": ("unverified_multiple_currencies" if not single_currency
+                   else "unverified_truncated_embedded_lists" if truncated else "reconciled"),
         "customers": {"total": len(customers), "duplicate_email_groups": duplicate_email_groups,
                       "distinct_paying_customers": len(paying), "guest_paying_charges": guest_charges,
                       "distinct_paying_customers_complete": guest_charges == 0},
         "subscriptions_by_status": dict(sorted((str(k), v) for k, v in by_status.items())),
-        "contracted_mrr_minor_units": contracted_mrr if single_currency else None,
+        "contracted_mrr_minor_units": contracted_mrr if complete else None,
         "contracted_mrr_note": "Contracted recurring amount on active/past_due subscriptions; not collected revenue.",
         "subscriptions_with_unpriced_items": mrr_unpriced,
         "invoices_by_status": dict(sorted(Counter(str(i.get("status")) for i in invoices).items())),
@@ -211,7 +216,7 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
         },
         "disputes": {"total": len(disputes), "open": sum(d.get("status") in OPEN_DISPUTE for d in disputes)},
         "invoice_revenue_by_product_minor_units": (
-            dict(sorted(revenue_by_product.items())) if single_currency else None),
+            dict(sorted(revenue_by_product.items())) if complete else None),
         "non_invoice_collected_minor_units": one_time if single_currency else None,
         "findings": sorted(findings, key=lambda f: (f["code"], f["ref"])),
         "finding_counts": dict(sorted(Counter(f["code"] for f in findings).items())),

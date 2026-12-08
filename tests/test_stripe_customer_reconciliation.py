@@ -106,6 +106,16 @@ def test_guest_checkout_payments_mark_customer_count_incomplete():
     assert report["collected"]["successful_charges"] == 3
 
 
+@pytest.mark.parametrize("resource,field", [("subscriptions", "items"), ("invoices", "lines")])
+def test_truncated_embedded_lists_withhold_partial_totals(resource, field):
+    data = fixture()
+    data[resource][0][field]["has_more"] = True
+    report = recon.reconcile(recon.collect(pages(data), expected_account_id=ACCOUNT, livemode=True), salt=SALT)
+    assert report["status"] == "unverified_truncated_embedded_lists"
+    assert report["contracted_mrr_minor_units"] is None
+    assert report["invoice_revenue_by_product_minor_units"] is None
+
+
 def test_report_contains_no_raw_identifiers_or_emails():
     snapshot = recon.collect(pages(fixture()), expected_account_id=ACCOUNT, livemode=True)
     text = json.dumps(recon.reconcile(snapshot, salt=SALT))
