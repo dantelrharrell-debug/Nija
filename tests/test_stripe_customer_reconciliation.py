@@ -116,6 +116,14 @@ def test_truncated_embedded_lists_withhold_partial_totals(resource, field):
     assert report["invoice_revenue_by_product_minor_units"] is None
 
 
+def test_lost_dispute_on_one_time_charge_reduces_one_time_collections():
+    data = fixture()
+    data["disputes"][0]["status"] = "lost"
+    report = recon.reconcile(recon.collect(pages(data), expected_account_id=ACCOUNT, livemode=True), salt=SALT)
+    assert report["collected"]["net_collected_minor_units"] == 5000
+    assert report["non_invoice_collected_minor_units"] == 0
+
+
 def test_report_contains_no_raw_identifiers_or_emails():
     snapshot = recon.collect(pages(fixture()), expected_account_id=ACCOUNT, livemode=True)
     text = json.dumps(recon.reconcile(snapshot, salt=SALT))

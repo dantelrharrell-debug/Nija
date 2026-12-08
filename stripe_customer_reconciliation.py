@@ -185,6 +185,8 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
     invoice_charges = {_ident(i.get("charge")) for i in invoices}
     one_time = sum((_amount(c, "amount_captured") or _amount(c, "amount")) - _amount(c, "amount_refunded")
                    for c in collected if c["id"] not in invoice_charges)
+    one_time -= sum(_amount(d, "amount") for d in lost
+                    if _ident(d.get("charge")) and _ident(d.get("charge")) not in invoice_charges)
 
     single_currency = len(currencies) <= 1
     # Embedded item/line lists are a first page only; partial pages cannot give complete totals.
