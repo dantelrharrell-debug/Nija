@@ -32,8 +32,8 @@
 
 ## 3. Changes
 
-1. **Guard gap fixed.** The existing pattern missed plural promises, so "guaranteed" + "profits" passed. Plurals now match. Negated disclaimers such as "NIJA does not guarantee profits" stay compliant through fixed-width lookbehinds. All five prohibited phrases in the standard are now blocked (four were already covered; the plural one was not).
-2. **`review_brand_copy(text, channel, ctas, approval)`** returns `BLOCKED` for forbidden financial language, unsupported claims (live-trading availability, regulator or "certified" claims, product-market-fit claims, dollar or win-rate testimonials), pressure language and disrespectful language. It returns `NEEDS_REVISION` for missing risk context, sentences over 30 words, the wrong CTA count, or channel length limits (email 100–180 words, social 3–5 sentences). Otherwise `READY_FOR_APPROVAL`. `publishable` is true only with an approval record bound to the exact text's SHA-256 and standard version, and never for blocked text. Channels: website, email, social, product, education, support, review_response, influencer.
+1. **Guard gap fixed.** The existing pattern missed plural promises, so "guaranteed" + "profits" passed. Plurals now match. Negated disclaimers such as "NIJA does not guarantee profits" stay compliant through fixed-width lookbehinds limited to explicit negations ("does not", "cannot", "is not", "won't", "never", "no", ...); a bare "not" does not count, so "Why not guarantee profit?" is blocked. Contracted no-loss promises ("you can't lose") are now blocked, and "not (personalized) investment advice" disclaimers are no longer flagged. Known limit: a later sentence can still invert a disclaimer (sarcasm such as "…? Think again."); exact-text human approval stays mandatory. All five prohibited phrases in the standard are now blocked (four were already covered; the plural one was not).
+2. **`review_brand_copy(text, channel, ctas, approval)`** returns `BLOCKED` for forbidden financial language, unsupported claims (live-trading availability, regulator or "certified" claims, product-market-fit claims, dollar or win-rate testimonials), pressure language and disrespectful language. It returns `NEEDS_REVISION` for missing risk context, sentences over 30 words, the wrong CTA count, or channel length limits (email 100–180 words, social 3–5 sentences). Otherwise `READY_FOR_APPROVAL`. `publishable` is true only with an approval record bound to the SHA-256 of the exact text plus its CTA labels and the standard version, and never for blocked text. CTA labels are scanned with the same checks as the body, each field separately. Channels: website, email, social, product, education, support, review_response, influencer.
 3. **Phrase scan** now also bans the two remaining prohibited phrases from the standard (see `BANNED`). Five legacy rule documents that list prohibited phrases verbatim, plus the standard itself, are excluded by exact path, matching the existing rule-definition exclusions.
 4. **Weekly review.** `weekly_marketing_review()` reuses `summarize_week()` and adds the $1 target (`MET`, `NOT_MET` or `UNVERIFIED`; never met without verified evidence), assessment completion rate, paid conversion rate (`course_purchases / qualified_leads`) and weekly brand-review counts, including `published_without_valid_approval`. Missing evidence stays `None`, not zero. Collected revenue, refunds and retention remain in the PMF reconciliation work and are not duplicated here.
 
@@ -67,7 +67,7 @@ Legal and risk disclosures are stored separately in each example's `disclosure` 
 
 ```
 python -m pytest -q tests/test_brand_voice_review.py tests/test_website_profit_weekly.py
-38 passed
+40 passed
 python scripts/compliance_scan.py
 Compliance phrase scan passed.
 python -m py_compile (5 changed .py files)       clean
@@ -76,7 +76,7 @@ pre-commit run --files <changed files> (SKIP=trufflehog)
   24 existing findings; none are in the changed files.
 ```
 
-`tests/test_brand_voice_review.py` covers the five prohibited phrases, the plural fix and negated disclaimers, approved phrases, unsupported claims, pressure and disrespectful language, style rules, approval binding to exact text and version, the existing Founding 100 Resend template, and re-runs each recorded example review to confirm the JSON matches the code.
+`tests/test_brand_voice_review.py` covers the five prohibited phrases, the plural fix and negated disclaimers, approved phrases, unsupported claims, pressure and disrespectful language, style rules, CTA-label scanning, approval binding to exact text, CTAs and version, the existing Founding 100 Resend template, and re-runs each recorded example review to confirm the JSON matches the code.
 
 ## 6. Channel draft samples (drafts only, not approved)
 
