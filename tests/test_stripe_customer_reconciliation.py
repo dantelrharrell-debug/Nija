@@ -135,6 +135,19 @@ def test_multiple_currencies_withhold_totals():
     report = recon.reconcile(snapshot, salt=SALT)
     assert report["status"] == "unverified_multiple_currencies"
     assert report["collected"]["net_collected_minor_units"] is None
+    assert report["contracted_mrr_minor_units"] is None
+    assert report["invoice_revenue_by_product_minor_units"] is None
+
+
+@pytest.mark.parametrize("resource", ["subscriptions", "disputes"])
+def test_foreign_currency_subscriptions_or_disputes_withhold_totals(resource):
+    data = fixture()
+    data[resource][0]["currency"] = "eur"
+    snapshot = recon.collect(pages(data), expected_account_id=ACCOUNT, livemode=True)
+    report = recon.reconcile(snapshot, salt=SALT)
+    assert report["status"] == "unverified_multiple_currencies"
+    assert report["contracted_mrr_minor_units"] is None
+    assert report["collected"]["lost_dispute_minor_units"] is None
 
 
 def test_cli_requires_restricted_key_for_mode_and_reads_only_allowlisted_paths(monkeypatch, capsys):

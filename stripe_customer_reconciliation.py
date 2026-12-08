@@ -115,7 +115,8 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
     customers, subscriptions = snapshot["customers"], snapshot["subscriptions"]
     invoices, intents, charges = snapshot["invoices"], snapshot["payment_intents"], snapshot["charges"]
     refunds, disputes = snapshot["refunds"], snapshot["disputes"]
-    currencies = {c.get("currency") for c in charges} | {i.get("currency") for i in invoices}
+    currencies = ({c.get("currency") for c in charges} | {i.get("currency") for i in invoices}
+                  | {s.get("currency") for s in subscriptions} | {d.get("currency") for d in disputes})
     currencies.discard(None)
     findings: list[dict] = []
 
@@ -189,7 +190,7 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
         "customers": {"total": len(customers), "duplicate_email_groups": duplicate_email_groups,
                       "distinct_paying_customers": len(paying)},
         "subscriptions_by_status": dict(sorted((str(k), v) for k, v in by_status.items())),
-        "contracted_mrr_minor_units": contracted_mrr,
+        "contracted_mrr_minor_units": contracted_mrr if single_currency else None,
         "contracted_mrr_note": "Contracted recurring amount on active/past_due subscriptions; not collected revenue.",
         "subscriptions_with_unpriced_items": mrr_unpriced,
         "invoices_by_status": dict(sorted(Counter(str(i.get("status")) for i in invoices).items())),
@@ -205,7 +206,8 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
             "processor_fees": "unavailable_use_balance_transactions",
         },
         "disputes": {"total": len(disputes), "open": sum(d.get("status") in OPEN_DISPUTE for d in disputes)},
-        "invoice_revenue_by_product_minor_units": dict(sorted(revenue_by_product.items())),
+        "invoice_revenue_by_product_minor_units": (
+            dict(sorted(revenue_by_product.items())) if single_currency else None),
         "non_invoice_collected_minor_units": one_time if single_currency else None,
         "findings": sorted(findings, key=lambda f: (f["code"], f["ref"])),
         "finding_counts": dict(sorted(Counter(f["code"] for f in findings).items())),
