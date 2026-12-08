@@ -48,10 +48,18 @@ def request(app, payload, token=None, path="/api/leads/intake", method="POST"):
     return result["status"], json.loads(response[0])
 
 
+TABLE_QUERIES = {
+    "private_lead_dispatch": "SELECT * FROM private_lead_dispatch",
+    "website_lead_attribution": "SELECT * FROM website_lead_attribution",
+    "website_lead_crm_sync": "SELECT * FROM website_lead_crm_sync",
+    "website_leads": "SELECT * FROM website_leads",
+}
+
+
 def rows(path, table):
     with closing(sqlite3.connect(path)) as conn:
         conn.row_factory = sqlite3.Row
-        return [dict(row) for row in conn.execute("SELECT * FROM " + table)]
+        return [dict(row) for row in conn.execute(TABLE_QUERIES[table])]
 
 
 def mocked_response(data):
@@ -356,3 +364,45 @@ def test_transactional_receipt_only_fulfills_the_requested_assessment_kit(
     url = "https://nijaaitrading.com/static/NIJA_Starter_Kit.pdf"
     assert (url in deliveries[0]["text"]) is includes_kit
     assert rows(path, "private_lead_dispatch")[0]["mail_state"] == "accepted"
+
+
+ATTRIBUTION = {"utm_source": "tiktok", "utm_medium": "social", "utm_campaign": "learn-before-you-trade",
+               "referral_code": "creator_01", "page_source": "/free",
+               "acquisition_segment": "learn_before_you_trade"}
+
+
+def test_campaign_attribution_is_persisted_with_the_durable_lead(private_service):
+    app, config, path = private_service
+    event = lead(attribution=ATTRIBUTION)
+    assert request(app, event, config["token"])[0] == 201
+    assert request(app, event, config["token"])[0] == 200
+    stored = rows(path, "website_lead_attribution")
+    assert len(stored) == 1
+    assert {k: stored[0][k] for k in ATTRIBUTION} == ATTRIBUTION
+    assert stored[0]["event_key"] == rows(path, "website_leads")[0]["event_key"]
+    assert request(app, {**event, "attribution": {**ATTRIBUTION, "utm_source": "google"}},
+                   config["token"])[0] == 422
+    assert request(app, lead(), config["token"])[0] == 201
+    assert len(rows(path, "website_lead_attribution")) == 1
+
+
+@pytest.mark.parametrize("attribution", [
+    {}, [], {"utm_source": "a" * 101}, {"utm_source": "has space"}, {"email": "qa@example.com"},
+    {"acquisition_segment": "unknown_segment"}, {"page_source": "https://example.com/x"}, {"utm_term": 5},
+])
+def test_invalid_attribution_rejects_without_persisting(private_service, attribution):
+    app, config, path = private_service
+    assert request(app, lead(attribution=attribution), config["token"])[0] == 422
+    assert rows(path, "website_leads") == []
+    assert rows(path, "website_lead_attribution") == []
+
+
+def test_retry_after_upgrade_may_add_attribution_but_not_change_contact_data(private_service):
+    app, config, path = private_service
+    event = lead()
+    assert request(app, event, config["token"])[0] == 201
+    assert request(app, {**event, "attribution": ATTRIBUTION}, config["token"])[0] == 200
+    assert rows(path, "website_lead_attribution") == []
+    changed = {**event, "attribution": ATTRIBUTION, "consent_marketing_email": True}
+    assert request(app, changed, config["token"])[0] == 422
+    assert len(rows(path, "website_leads")) == 1
