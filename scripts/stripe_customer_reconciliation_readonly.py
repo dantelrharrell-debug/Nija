@@ -19,6 +19,8 @@ from scripts.collect_website_profit_sources import _request
 from stripe_customer_reconciliation import RESOURCES, collect, reconcile
 
 ALLOWED_PATHS = {"/v1/account", *(path for path, _ in RESOURCES.values())}
+# Basil (2025-03-31) moved invoice subscription, charge and line price fields; pin the shape parsed here.
+STRIPE_API_VERSION = "2024-06-20"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,7 +41,8 @@ def main(argv: list[str] | None = None) -> int:
         if path not in ALLOWED_PATHS:
             raise ValueError("Unsupported read path")
         suffix = "?" + urllib.parse.urlencode(query) if query else ""
-        return _request("https://api.stripe.com" + path + suffix, key)
+        return _request("https://api.stripe.com" + path + suffix, key,
+                        provider_headers={"Stripe-Version": STRIPE_API_VERSION})
 
     try:
         names = json.loads(args.product_names) if args.product_names else {}

@@ -158,7 +158,8 @@ def test_cli_requires_restricted_key_for_mode_and_reads_only_allowlisted_paths(m
     assert cli.main(["--account-id", ACCOUNT]) == 2
     calls = []
 
-    def fake_request(url, token, body=None):
+    def fake_request(url, token, body=None, *, provider_headers=None):
+        assert provider_headers == {"Stripe-Version": cli.STRIPE_API_VERSION}
         calls.append((url, body))
         path = url.removeprefix("https://api.stripe.com").split("?")[0]
         return pages(fixture(live=False))(path, dict(__import__("urllib.parse").parse.parse_qsl(
