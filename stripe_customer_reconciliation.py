@@ -83,6 +83,13 @@ def _amount(obj: Mapping, key: str) -> int:
     return value
 
 
+def _signed_amount(obj: Mapping, key: str) -> int:
+    value = obj.get(key, 0)
+    if type(value) is not int:
+        raise ValueError("amounts_must_be_integer_minor_units")
+    return value
+
+
 def _monthly_amount(item: Mapping) -> Optional[int]:
     price = item.get("price") if isinstance(item.get("price"), Mapping) else {}
     recurring = price.get("recurring") if isinstance(price.get("recurring"), Mapping) else {}
@@ -167,7 +174,8 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
         for line in (invoice.get("lines") or {}).get("data") or []:
             price = line.get("price") if isinstance(line.get("price"), Mapping) else {}
             product = _ident(price.get("product"))
-            revenue_by_product[names.get(product, "unmapped_product")] += _amount(line, "amount")
+            # Proration and credit lines are negative and reduce the product's revenue.
+            revenue_by_product[names.get(product, "unmapped_product")] += _signed_amount(line, "amount")
     invoice_charges = {_ident(i.get("charge")) for i in invoices}
     one_time = sum((_amount(c, "amount_captured") or _amount(c, "amount")) - _amount(c, "amount_refunded")
                    for c in collected if c["id"] not in invoice_charges)

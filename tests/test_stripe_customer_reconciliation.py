@@ -32,7 +32,8 @@ def fixture(live=True):
         ],
         "invoices": [
             obj("in_paid", status="paid", amount_paid=5000, currency="usd", subscription="sub_paid",
-                charge="ch_sub", lines={"data": [{"amount": 5000, "price": {"product": "prod_F100"}}]}),
+                charge="ch_sub", lines={"data": [{"amount": 5500, "price": {"product": "prod_F100"}},
+                                                 {"amount": -500, "price": {"product": "prod_F100"}}]}),
             obj("in_open", status="open", amount_paid=0, currency="usd", subscription="sub_unpaid",
                 charge=None, lines={"data": [{"amount": 60000, "price": {"product": "prod_F100"}}]}),
         ],
