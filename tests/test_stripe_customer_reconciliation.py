@@ -96,6 +96,16 @@ def test_subscriptions_trials_and_attempts_are_not_collected_revenue():
     }
 
 
+def test_guest_checkout_payments_mark_customer_count_incomplete():
+    data = fixture()
+    data["charges"][1]["customer"] = None
+    report = recon.reconcile(recon.collect(pages(data), expected_account_id=ACCOUNT, livemode=True), salt=SALT)
+    assert report["customers"]["distinct_paying_customers"] == 1
+    assert report["customers"]["guest_paying_charges"] == 1
+    assert report["customers"]["distinct_paying_customers_complete"] is False
+    assert report["collected"]["successful_charges"] == 3
+
+
 def test_report_contains_no_raw_identifiers_or_emails():
     snapshot = recon.collect(pages(fixture()), expected_account_id=ACCOUNT, livemode=True)
     text = json.dumps(recon.reconcile(snapshot, salt=SALT))

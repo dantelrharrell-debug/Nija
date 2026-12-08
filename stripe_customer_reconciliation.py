@@ -137,6 +137,9 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
               if _ident(c.get("customer")) and _amount(c, "amount_refunded") < (
                   _amount(c, "amount_captured") or _amount(c, "amount"))
               and c.get("disputed") is not True}
+    # Guest Checkout charges have no Customer; they are paid but cannot be counted as distinct customers.
+    guest_charges = sum(1 for c in collected if not _ident(c.get("customer")) and _amount(c, "amount_refunded") < (
+        _amount(c, "amount_captured") or _amount(c, "amount")))
 
     charge_ids = {c["id"] for c in charges}
     succeeded_intents = [p for p in intents if p.get("status") == "succeeded"]
@@ -188,7 +191,8 @@ def reconcile(snapshot: Mapping, *, salt: str, product_names: Optional[Mapping[s
         "currency": next(iter(currencies), None) if single_currency else None,
         "status": "reconciled" if single_currency else "unverified_multiple_currencies",
         "customers": {"total": len(customers), "duplicate_email_groups": duplicate_email_groups,
-                      "distinct_paying_customers": len(paying)},
+                      "distinct_paying_customers": len(paying), "guest_paying_charges": guest_charges,
+                      "distinct_paying_customers_complete": guest_charges == 0},
         "subscriptions_by_status": dict(sorted((str(k), v) for k, v in by_status.items())),
         "contracted_mrr_minor_units": contracted_mrr if single_currency else None,
         "contracted_mrr_note": "Contracted recurring amount on active/past_due subscriptions; not collected revenue.",
