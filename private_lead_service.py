@@ -88,6 +88,17 @@ def _checked_attribution(value):
     return value
 
 
+def _record_attribution(conn, event_key, form_name, attribution):
+    # The first attribution recorded for a lead is kept; later retries cannot rewrite it.
+    conn.execute(
+        """INSERT OR IGNORE INTO website_lead_attribution(event_key, form_name, recorded_at,
+               utm_source, utm_medium, utm_campaign, utm_content, utm_term, referral_code,
+               product_interest, page_source, acquisition_segment)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (event_key, form_name, time.time(), *(attribution.get(c) for c in ATTRIBUTION_COLUMNS)),
+    )
+
+
 def _digest(payload):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -164,6 +175,8 @@ class PrivateLeadService:
                 if not (hmac.compare_digest(prior["payload_sha256"], digest) or legacy):
                     raise ValueError("conflicting_source_id")
                 event_key, mail_state = prior["event_key"], prior["mail_state"]
+                if legacy:
+                    _record_attribution(conn, event_key, payload["form_name"], attribution)
             else:
                 if not self.activation <= created <= time.time() + 60:
                     raise ValueError("source_event_outside_activation")
@@ -173,14 +186,7 @@ class PrivateLeadService:
                 if payload["crm_allowed"]:
                     crm.enqueue_sqlite_lead(conn, canonical, event_key)
                 if attribution:
-                    conn.execute(
-                        """INSERT INTO website_lead_attribution(event_key, form_name, recorded_at,
-                               utm_source, utm_medium, utm_campaign, utm_content, utm_term, referral_code,
-                               product_interest, page_source, acquisition_segment)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (event_key, payload["form_name"], time.time(),
-                         *(attribution.get(c) for c in ATTRIBUTION_COLUMNS)),
-                    )
+                    _record_attribution(conn, event_key, payload["form_name"], attribution)
                 mail_state = "skipped"
                 if payload["receipt_requested"]:
                     mail_state = "suppressed" if payload["email_suppressed"] else "pending"

@@ -402,7 +402,11 @@ def test_retry_after_upgrade_may_add_attribution_but_not_change_contact_data(pri
     event = lead()
     assert request(app, event, config["token"])[0] == 201
     assert request(app, {**event, "attribution": ATTRIBUTION}, config["token"])[0] == 200
-    assert rows(path, "website_lead_attribution") == []
+    stored = rows(path, "website_lead_attribution")
+    assert len(stored) == 1 and stored[0]["utm_source"] == "tiktok"
+    assert request(app, {**event, "attribution": {**ATTRIBUTION, "utm_source": "google"}},
+                   config["token"])[0] == 200
+    assert [r["utm_source"] for r in rows(path, "website_lead_attribution")] == ["tiktok"]
     changed = {**event, "attribution": ATTRIBUTION, "consent_marketing_email": True}
     assert request(app, changed, config["token"])[0] == 422
     assert len(rows(path, "website_leads")) == 1
