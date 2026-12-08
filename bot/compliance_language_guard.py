@@ -499,11 +499,12 @@ def review_brand_copy(
     cta_labels = [c for c in (ctas or []) if isinstance(c, str) and c.strip()]
     # CTA labels are part of the published copy, so they are scanned and approved with it.
     reviewed = "\n".join([text] + cta_labels)
+    fields = [text] + cta_labels  # scanned separately so no match spans the body/CTA boundary
     findings: Dict[str, List[str]] = {
-        "forbidden_language": [v.term for v in get_compliance_guard().scan_text(reviewed, f"brand:{channel}")],
-        "unsupported_claims": _brand_matches("unsupported_claims", reviewed),
-        "pressure_language": _brand_matches("pressure_language", reviewed),
-        "disrespectful_language": _brand_matches("disrespectful_language", reviewed),
+        "forbidden_language": [v.term for f in fields for v in get_compliance_guard().scan_text(f, f"brand:{channel}")],
+        "unsupported_claims": [m for f in fields for m in _brand_matches("unsupported_claims", f)],
+        "pressure_language": [m for f in fields for m in _brand_matches("pressure_language", f)],
+        "disrespectful_language": [m for f in fields for m in _brand_matches("disrespectful_language", f)],
     }
     issues = [name for name, values in findings.items() if values]
     blocked = bool(issues)

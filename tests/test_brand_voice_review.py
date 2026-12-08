@@ -121,6 +121,8 @@ class BrandStandardTests(unittest.TestCase):
         result = guard.review_brand_copy(EMAIL_OK, "email", ["Last chance to join"])
         self.assertEqual(result["status"], "BLOCKED")
         self.assertTrue(result["findings"]["pressure_language"])
+        boundary = guard.review_brand_copy(EMAIL_OK + " Learn about live trading", "email", ["Available courses"])
+        self.assertEqual(boundary["findings"]["unsupported_claims"], [])
         swapped = guard.review_brand_copy(EMAIL_OK, "email", ["Start the course"], approval_for(EMAIL_OK))
         self.assertFalse(swapped["publishable"])
 
