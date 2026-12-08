@@ -41,8 +41,9 @@ logger = logging.getLogger("nija.compliance_language_guard")
 
 # Explicit disclaimer forms only ("does not guarantee profits"); a bare "not" is not
 # enough because rhetorical questions such as "why not guarantee profit?" are promises.
-_DISCLAIMER_NEGATIONS = ("does not", "do not", "did not", "will not", "cannot", "can not", "doesn't",
-                         "don't", "can't", "won't", "doesn’t", "don’t", "can’t", "won’t", "never", "no")
+_DISCLAIMER_NEGATIONS = ("does not", "do not", "did not", "will not", "cannot", "can not", "is not", "are not",
+                         "doesn't", "don't", "can't", "won't", "isn't", "aren't",
+                         "doesn’t", "don’t", "can’t", "won’t", "isn’t", "aren’t", "never", "no")
 _DISCLAIMER_LOOKBEHIND = "".join(rf"(?<!\b{re.escape(n)}\s)" for n in _DISCLAIMER_NEGATIONS)
 
 

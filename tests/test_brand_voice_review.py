@@ -59,6 +59,7 @@ class BrandStandardTests(unittest.TestCase):
         self.assertTrue(scan("A casino guaranteed " + "profits."))
         for disclaimer in ("NIJA does not guarantee profits.", "We cannot guarantee returns.",
                            "NIJA doesn’t guarantee profits.", "We will not guarantee returns.",
+                           "Trading is not guaranteed income.", "Gains aren't guaranteed " + "gains.",
                            "There are no guaranteed " + "returns.", "It doesn't guarantee profits."):
             self.assertEqual(scan(disclaimer), [], disclaimer)
 
