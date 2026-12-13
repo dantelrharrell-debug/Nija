@@ -460,6 +460,9 @@ def _start_kraken_recovery_coordinator() -> bool:
         _KRAKEN_RECOVERY_COORDINATOR_STARTED = True
 
     def coordinate() -> None:
+        # Without this the expiry reset below binds a local and the module
+        # guard stays True forever (coordinator could never be restarted).
+        global _KRAKEN_RECOVERY_COORDINATOR_STARTED
         marker = "20260726-kraken-recovery-coordinator-v31"
         deadline = time.monotonic() + max(
             120.0,
