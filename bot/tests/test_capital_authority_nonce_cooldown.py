@@ -54,7 +54,7 @@ def _build_stub_broker_manager():
     return bm
 
 
-def _make_authority_with_balance(broker_key: str, balance: float) -> CapitalAuthority:
+def _make_authority_with_balance(broker_key: str, balance: float, bound_to=None) -> CapitalAuthority:
     """Return a CapitalAuthority stub pre-seeded with a cached balance.
 
     Bypasses the singleton guard (resets _EXPECTED_ID) and satisfies all
@@ -71,6 +71,12 @@ def _make_authority_with_balance(broker_key: str, balance: float) -> CapitalAuth
     ca.broker_manager = None  # will be set from get_broker_manager() stub
     ca._reserve_pct = 0.0
     ca._broker_balances = {broker_key: balance}
+    # Rev 135: a cached balance is only preservable for the adapter identity it was
+    # observed under.  Seeded state is unbound unless the test names its adapter.
+    ca._broker_bindings = {}
+    if bound_to is not None:
+        from bot import capital_observation_identity as _ident
+        ca._broker_bindings = {broker_key: _ident.binding_for(bound_to, broker_key)}
     ca._broker_roles = {}
     ca._open_exposure_usd = 0.0
     ca._last_updated_total = balance
@@ -103,12 +109,16 @@ def _make_stub_bm_and_patch():
 class _ZeroBroker:
     """Broker stub that always returns 0.0 (no cached balance during cooldown)."""
 
+    authenticated_account_id = "fixture-kraken-account"
+
     def get_account_balance(self):
         return 0.0
 
 
 class _NonceCooldownExceptionBroker:
     """Broker stub that raises a nonce-rebuild cooldown RuntimeError."""
+
+    authenticated_account_id = "fixture-kraken-account"
 
     def __init__(self, cooldown_s: float = 29.0, variant: str = "suppressed"):
         self._cooldown_s = cooldown_s
@@ -138,6 +148,8 @@ class _LiveBroker:
 
 class _FailBroker:
     """Broker stub that raises a generic connectivity error."""
+
+    authenticated_account_id = "fixture-kraken-account"
 
     def get_account_balance(self):
         raise RuntimeError("Generic connectivity error")
@@ -217,9 +229,23 @@ class TestCapitalAuthorityNonceCooldownZeroBalancePath(unittest.TestCase):
             _ca_mod._get_kraken_nonce_rebuild_cooldown_remaining_s = original
 
     def test_preserves_cached_balance_when_cooldown_active_and_broker_returns_zero(self):
+        broker = _ZeroBroker()
+        ca = _make_authority_with_balance("kraken", 500.0, bound_to=broker)
+        self._refresh_with_cooldown(ca, broker, cooldown_s=25.0)
+        self.assertAlmostEqual(ca.get_raw_per_broker("kraken"), 500.0)
+
+    def test_does_not_preserve_cached_balance_for_a_replacement_adapter(self):
+        """Rev 135: cooldown preservation never crosses adapter/account identity."""
+        original = _ZeroBroker()
+        ca = _make_authority_with_balance("kraken", 500.0, bound_to=original)
+        replacement = _ZeroBroker()  # distinct adapter object, same label
+        self._refresh_with_cooldown(ca, replacement, cooldown_s=25.0)
+        self.assertAlmostEqual(ca.get_raw_per_broker("kraken"), 0.0)
+
+    def test_does_not_preserve_unbound_seeded_balance(self):
         ca = _make_authority_with_balance("kraken", 500.0)
         self._refresh_with_cooldown(ca, _ZeroBroker(), cooldown_s=25.0)
-        self.assertAlmostEqual(ca.get_raw_per_broker("kraken"), 500.0)
+        self.assertAlmostEqual(ca.get_raw_per_broker("kraken"), 0.0)
 
     def test_does_not_preserve_when_cooldown_cleared_and_previous_ttl_expired(self):
         ca = _make_authority_with_balance("kraken", 500.0)
@@ -265,13 +291,15 @@ class TestCapitalAuthorityNonceCooldownExceptionPath(unittest.TestCase):
         ca.refresh({"kraken": broker})
 
     def test_preserves_cached_balance_on_retry_suppressed_exception(self):
-        ca = _make_authority_with_balance("kraken", 321.0)
-        self._refresh(ca, _NonceCooldownExceptionBroker(29.0, "suppressed"))
+        broker = _NonceCooldownExceptionBroker(29.0, "suppressed")
+        ca = _make_authority_with_balance("kraken", 321.0, bound_to=broker)
+        self._refresh(ca, broker)
         self.assertAlmostEqual(ca.get_raw_per_broker("kraken"), 321.0)
 
     def test_preserves_cached_balance_on_cooldown_activated_exception(self):
-        ca = _make_authority_with_balance("kraken", 321.0)
-        self._refresh(ca, _NonceCooldownExceptionBroker(30.0, "activated"))
+        broker = _NonceCooldownExceptionBroker(30.0, "activated")
+        ca = _make_authority_with_balance("kraken", 321.0, bound_to=broker)
+        self._refresh(ca, broker)
         self.assertAlmostEqual(ca.get_raw_per_broker("kraken"), 321.0)
 
     def test_no_preserve_when_no_previous_balance_and_cooldown_exception(self):
@@ -281,9 +309,10 @@ class TestCapitalAuthorityNonceCooldownExceptionPath(unittest.TestCase):
         self.assertAlmostEqual(ca.get_real_capital(), 0.0)
 
     def test_unrelated_exception_falls_through_to_can_preserve_previous(self):
-        ca = _make_authority_with_balance("kraken", 400.0)
+        broker = _FailBroker()
+        ca = _make_authority_with_balance("kraken", 400.0, bound_to=broker)
         # previous is 400.0 and last_updated is recent → can_preserve_previous=True.
-        self._refresh(ca, _FailBroker())
+        self._refresh(ca, broker)
         # Not a nonce cooldown → normal TTL-based preserve.
         self.assertAlmostEqual(ca.get_raw_per_broker("kraken"), 400.0)
 
