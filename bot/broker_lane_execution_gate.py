@@ -29,6 +29,9 @@ PUBLIC_KEY_ENV = "NIJA_OWNER_LANE_AUTHORIZATION_PUBLIC_KEY"
 RISK_CONFIGURATION_PATH_ENV = "NIJA_RISK_CONFIGURATION_PATH"
 RELEASE_COMMIT_ENVS = ("NIJA_RELEASE_COMMIT", "RENDER_GIT_COMMIT")
 SCHEMA = "nija.broker_lane_authorization.v1"
+# Matches the execution pipeline's non-exchange markers so a lane denial is
+# never counted as an exchange rejection by the kill-switch protector.
+LANE_DENIAL_MARKER = "execution_authority_blocked: "
 MAX_DOCUMENT_BYTES = 256 * 1024
 _ALIASES = {
     "alpaca_equity": "alpaca",
@@ -223,7 +226,7 @@ def enforce_lane_execution(broker_name: Any, surface: str) -> None:
     decision = lane_execution_decision(broker_name)
     if not decision.allowed:
         raise LaneExecutionBlocked(
-            f"FATAL: Lane execution authorization denied (lane={decision.lane}, "
+            f"FATAL: {LANE_DENIAL_MARKER}Lane execution authorization denied (lane={decision.lane}, "
             f"reason={decision.reason}, surface={surface})"
         )
 

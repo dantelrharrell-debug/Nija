@@ -125,7 +125,7 @@ def _authority_blocked(broker_name: str, symbol: str, side: str, size: float) ->
         )
         return {
             "status": "ERROR",
-            "error": f"Lane execution authorization denied: {lane.reason}",
+            "error": f"execution_authority_blocked: Lane execution authorization denied: {lane.reason}",
             "broker": broker_name,
         }
     decision = can_execute()

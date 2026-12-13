@@ -262,7 +262,7 @@ class CoinbaseBrokerAdapter(BrokerAdapter):
             logger.error("[Coinbase] blocked order submit: lane not authorized (%s)", lane_reason)
             return {
                 "status": "ERROR",
-                "error": f"LANE_EXECUTION_NOT_AUTHORIZED: {lane_reason}",
+                "error": f"execution_authority_blocked: LANE_EXECUTION_NOT_AUTHORIZED: {lane_reason}",
                 "symbol": symbol,
                 "side": side,
             }

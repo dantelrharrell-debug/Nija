@@ -809,7 +809,7 @@ def _reject_if_unauthorized_order_submit(
             broker_name, _lane.lane, _lane.reason, symbol, side, quantity,
         )
         raise ExecutionBlocked(
-            f"FATAL: Lane execution authorization denied (lane={_lane.lane}, reason={_lane.reason})"
+            f"FATAL: execution_authority_blocked: Lane execution authorization denied (lane={_lane.lane}, reason={_lane.reason})"
         )
     decision = can_execute()
     if decision.allowed:
