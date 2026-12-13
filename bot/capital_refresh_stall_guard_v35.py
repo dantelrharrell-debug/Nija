@@ -16,7 +16,12 @@ Safety properties
   authenticated balance latency (especially Coinbase and OKX);
 * the batch cycle deadline is never shorter than its slowest broker deadline;
 * fallback provenance is available to confidence/trace consumers;
-* no balance, authority, or writer gate is synthesized or bypassed.
+* no balance, authority, or writer gate is synthesized or bypassed;
+* (Rev 135) every observation is bound to brokerage, account scope, credential
+  fingerprint and adapter generation (bot.capital_observation_identity); a
+  fallback is only usable when the CURRENT adapter's binding equals the one the
+  observation was recorded under, so a replacement adapter, an account switch or
+  an unverifiable adapter can never inherit a predecessor's balance.
 """
 from __future__ import annotations
 
@@ -32,6 +37,11 @@ import time
 from functools import wraps
 from types import ModuleType
 from typing import Any, Dict, Iterable, NamedTuple, Optional
+
+try:
+    from bot import capital_observation_identity as _identity
+except ImportError:  # pragma: no cover - flat-module launch
+    import capital_observation_identity as _identity  # type: ignore[no-redef]
 
 LOGGER = logging.getLogger("nija.capital_refresh_stall_guard_v35")
 MARKER = "20260807-capital-refresh-provenance-v36"
@@ -52,6 +62,8 @@ class _Observation(NamedTuple):
     observed_monotonic: float
     observed_epoch: float
     sequence: int
+    # Identity the value was observed under; None => never reusable.
+    binding: Optional[Any] = None
 
 
 class _Flight(NamedTuple):
@@ -64,6 +76,7 @@ class _Flight(NamedTuple):
     result_event: Optional[threading.Event] = None
     result_holder: Optional[dict] = None
     broker_identity: Optional[int] = None
+    binding: Optional[Any] = None
 
 
 _IN_FLIGHT: Dict[str, _Flight] = {}
@@ -189,6 +202,7 @@ def _status_from_context() -> Dict[str, Any]:
         and not excluded
         and all(
             bool(record.get("observed"))
+            and bool(record.get("identity_verified"))
             and float(record.get("age_s", float("inf"))) <= ttl_s
             for record in fallbacks.values()
         )
@@ -264,14 +278,20 @@ class _BalanceFetchBatch:
             broker_map.keys()
         )
         self._flights: Dict[str, _Flight] = {}
+        self._bindings: Dict[str, Optional[Any]] = {}
+        self._binding_reasons: Dict[str, str] = {}
 
         for broker_id, broker in broker_map.items():
             bid = str(broker_id).strip().lower()
             timeout_s = _broker_timeout_seconds(bid)
+            pre_binding, pre_reason = _identity.describe(broker, bid)
+            self._bindings[bid] = pre_binding
+            self._binding_reasons[bid] = pre_reason
             with _IN_FLIGHT_LOCK:
                 existing = _IN_FLIGHT.get(bid)
                 if (existing is not None and existing.thread.is_alive()
-                        and existing.broker_identity == id(broker)):
+                        and existing.broker_identity == id(broker)
+                        and existing.binding == pre_binding):
                     self._flights[bid] = existing
                     LOGGER.debug(
                         "CAPITAL_REFRESH_INFLIGHT_REUSED marker=%s broker=%s seq=%d age_s=%.2f timeout_s=%.1f",
@@ -299,6 +319,7 @@ class _BalanceFetchBatch:
                     # not replace where a previous broker publishes its result.
                     shared_result: dict = result_holder,
                     shared_event: threading.Event = result_event,
+                    bound: Optional[Any] = pre_binding,
                 ) -> None:
                     observed_mono = 0.0
                     observed_epoch = 0.0
@@ -307,6 +328,11 @@ class _BalanceFetchBatch:
                         scalar = _coerce_scalar(value)
                         if scalar is None:
                             raise ValueError("invalid_balance_payload")
+                        # Rev 135: the account/adapter that answered must still be
+                        # the one that was asked; otherwise the value is discarded.
+                        post_binding = _identity.binding_for(target, broker_key)
+                        if bound is None or post_binding != bound:
+                            raise ValueError("binding_changed_during_fetch")
                         observed_mono = time.monotonic()
                         observed_epoch = time.time()
                         with _OBSERVATION_LOCK:
@@ -317,6 +343,7 @@ class _BalanceFetchBatch:
                                     observed_monotonic=observed_mono,
                                     observed_epoch=observed_epoch,
                                     sequence=broker_seq,
+                                    binding=bound,
                                 )
                         payload = (True, value, broker_seq, observed_mono, observed_epoch)
                         shared_result["payload"] = payload
@@ -353,6 +380,7 @@ class _BalanceFetchBatch:
                     result_event=result_event,
                     result_holder=result_holder,
                     broker_identity=id(broker),
+                    binding=pre_binding,
                 )
                 _IN_FLIGHT[bid] = flight
                 self._flights[bid] = flight
@@ -413,6 +441,9 @@ class _BalanceFetchBatch:
             "observed_monotonic": float(observed_mono),
             "observed_epoch": float(observed_epoch),
             "sequence": int(result_seq),
+            "identity": (
+                self._bindings[bid].public() if self._bindings.get(bid) is not None else None
+            ),
         }
         _REFRESH_CONTEXT.live_brokers = live
         if _WAS_TIMING_OUT.get(bid):
@@ -423,6 +454,22 @@ class _BalanceFetchBatch:
                 bid,
             )
         return value
+
+    def observation_identity_check(self, broker_id: str, observation: Any) -> tuple:
+        """Return ``(usable, reason)`` for reusing ``observation`` for ``broker_id``.
+
+        Used by this guard and by the v37 sticky layer so both apply the same
+        identity rule.  Never raises; any error is treated as unverifiable.
+        """
+        if observation is None:
+            return False, "no_observation"
+        try:
+            return _identity.verify(
+                getattr(observation, "binding", None),
+                getattr(self, "_bindings", {}).get(str(broker_id).strip().lower()),
+            )
+        except Exception:
+            return False, "identity_check_error"
 
     def _handle_failure(self, broker_id: str, reason: str) -> float:
         _REFRESH_CONTEXT.used_fallback = True
@@ -435,7 +482,10 @@ class _BalanceFetchBatch:
             if observation is not None and observation.observed_monotonic > 0
             else float("inf")
         )
-        fresh = bool(observation is not None and age_s <= ttl_s)
+        identity_ok, identity_reason = self.observation_identity_check(broker_id, observation)
+        if observation is not None and not identity_ok:
+            reason = f"{reason}|identity:{identity_reason}"
+        fresh = bool(observation is not None and age_s <= ttl_s and identity_ok)
         last_logged = _LAST_TIMEOUT_LOGGED.get(broker_id, 0.0)
         suppress = (now - last_logged) < _TIMEOUT_LOG_DEDUP_S
         _WAS_TIMING_OUT[broker_id] = True
@@ -448,6 +498,8 @@ class _BalanceFetchBatch:
                 "value": observation.value,
                 "age_s": age_s,
                 "observed": True,
+                "identity_verified": True,
+                "identity": self._bindings[broker_id].public(),
                 "observed_epoch": observation.observed_epoch,
                 "sequence": observation.sequence,
                 "cached_valid": True,
@@ -470,6 +522,7 @@ class _BalanceFetchBatch:
         excluded[broker_id] = {
             "age_s": age_s,
             "observed": observation is not None,
+            "identity_verified": False,
             "observed_epoch": (
                 observation.observed_epoch if observation is not None else 0.0
             ),

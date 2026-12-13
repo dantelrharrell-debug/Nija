@@ -12,10 +12,11 @@ Authoritative contracts pinned here (sources in parentheses):
   rejects the resulting hollow snapshot fail-closed
   (bot/capital_authority.py "EMPTY SNAPSHOT REJECTED"); v209 restores exact-zero
   live entries only at runtime (bot/runtime_zero_balance_completeness_v209_patch.py).
-* K3 failed fetch: the coordinator falls back to the broker's previous balance
-  verbatim (never inflated) and excludes a broker with no previous balance; the
-  age/expiry of a fallback is policed by the v35 stall guard
-  (bot/capital_refresh_stall_guard_v35.py, test_capital_refresh_stall_guard_v35).
+* K3 failed fetch (revised Rev 135): a failed fetch is never an observation; the
+  coordinator excludes the broker and never republishes the previous authority
+  balance.  The only sanctioned reuse is the identity-bound, TTL-limited,
+  explicitly labelled fallback of the v35 stall guard
+  (bot/capital_observation_identity.py, test_capital_observation_identity_v135).
 * K4 snapshot age: the base coordinator records the age of the PREVIOUS snapshot
   (stage-2 comment); the runtime repair hook
   bot/current_snapshot_freshness_repair.py reports the current snapshot's own age.
@@ -168,12 +169,18 @@ def test_hollow_zero_snapshot_is_rejected_by_real_authority_fail_closed() -> Non
     assert snapshot is None
 
 
-def test_failed_fetch_falls_back_to_previous_balance_verbatim() -> None:
+def test_failed_fetch_never_reuses_previous_authority_balance() -> None:
+    """K3 (revised Rev 135): a failed fetch is not an observation.
+
+    The previous CapitalAuthority balance has no adapter/account provenance, so
+    the base coordinator excludes the broker instead of republishing it.
+    """
     authority = _StubAuthority(previous=250.0)
     snapshot = _refresh(authority, {"kraken": _FailingBroker()}, "test_fail_prev")
     assert snapshot is not None
-    assert snapshot.broker_balances == {"kraken": 250.0}
-    assert snapshot.real_capital == 250.0  # never inflated beyond the prior value
+    assert snapshot.broker_balances == {}
+    assert snapshot.real_capital == 0.0
+    assert all(s.real_capital == 0.0 for s, _w in authority.published)
 
 
 def test_failed_fetch_without_previous_balance_excludes_broker() -> None:

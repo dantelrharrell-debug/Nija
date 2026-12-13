@@ -76,6 +76,11 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 
+try:
+    from bot import capital_observation_identity as _obs_identity
+except ImportError:  # pragma: no cover - flat-module launch
+    import capital_observation_identity as _obs_identity  # type: ignore[no-redef]
+
 logger = logging.getLogger("nija.capital_flow_sm")
 
 try:
@@ -299,6 +304,11 @@ class CapitalSnapshot:
                      #   normal mode:       broker_count ≥ expected_brokers
                      #   opportunistic mode: broker_count ≥ 1
     is_stale: bool   # True  ↔ not is_fresh
+
+    # ── Rev 135: identity provenance ───────────────────────────────────────
+    # {broker_id: ObservationBinding} for every broker whose balance in this
+    # snapshot is backed by an identity-verified observation.
+    broker_bindings: Dict[str, Any] = field(default_factory=dict, compare=False)
 
     # ------------------------------------------------------------------
     # Derived synchronisation metric
@@ -1133,6 +1143,7 @@ class CapitalRefreshCoordinator:
         # =================================================================
         self._nija_v142_pipeline_stage = "broker_balance_fetch"
         raw_balances: Dict[str, float] = {}   # broker_id → fetched scalar
+        raw_bindings: Dict[str, Any] = {}     # broker_id → identity binding (Rev 135)
         balance_fetched_successfully = False
         kraken_present = False
         kraken_fetch_ts: Optional[float] = None
@@ -1213,6 +1224,9 @@ class CapitalRefreshCoordinator:
 
                 scalar = scalar if scalar > 0.0 else 0.0
                 raw_balances[broker_key] = scalar
+                _binding = _obs_identity.binding_for(broker, broker_key)
+                if _binding is not None and scalar > 0.0:
+                    raw_bindings[broker_key] = _binding
                 self._bus.emit(CapitalEvent(
                     event_type=CapitalEventType.BROKER_BALANCE_COLLECTED,
                     trigger=trigger,
@@ -1222,43 +1236,30 @@ class CapitalRefreshCoordinator:
                     },
                 ))
             except Exception as exc:
-                # If a live fetch fails (e.g. timeout), fall back to the last
-                # known balance so the snapshot is not collapsed to zero/empty.
-                # This prevents EMPTY SNAPSHOT REJECTED when all brokers are
-                # independently timing out.
-                if previous > 0.0:
-                    raw_balances[broker_key] = previous
-                    logger.warning(
-                        "[Coordinator] stage1_fetch broker=%s error=%s — "
-                        "using previous balance %.2f as fallback (timeout/cache fallback)",
-                        broker_key, exc, previous,
-                    )
-                    self._bus.emit(CapitalEvent(
-                        event_type=CapitalEventType.BROKER_BALANCE_COLLECTED,
-                        trigger=trigger,
-                        metadata={
-                            "broker": broker_key,
-                            "balance": previous,
-                            "error": str(exc),
-                            "fallback": True,
-                        },
-                    ))
-                else:
-                    logger.warning(
-                        "[Coordinator] stage1_fetch broker=%s error=%s — broker excluded from "
-                        "fresh balances (no previous balance to fall back to)",
-                        broker_key, exc,
-                    )
-                    self._bus.emit(CapitalEvent(
-                        event_type=CapitalEventType.BROKER_BALANCE_COLLECTED,
-                        trigger=trigger,
-                        metadata={
-                            "broker": broker_key,
-                            "balance": None,
-                            "error": str(exc),
-                            "excluded": True,
-                        },
-                    ))
+                # Rev 135: a failed live fetch is NEVER represented as a fresh
+                # observation.  The previous CapitalAuthority balance carries no
+                # account/adapter provenance (it may belong to a replaced adapter
+                # or a switched account), so it is not reused here; the broker is
+                # excluded.  The only sanctioned reuse is the identity-bound,
+                # TTL-limited, explicitly labelled fallback of the v35 stall guard,
+                # which handles failures before they reach this branch.
+                logger.warning(
+                    "[Coordinator] stage1_fetch broker=%s error=%s — broker excluded from "
+                    "fresh balances (failed fetch is not an observation; previous authority "
+                    "balance %.2f has no verifiable provenance and is not reused)",
+                    broker_key, exc, previous,
+                )
+                self._bus.emit(CapitalEvent(
+                    event_type=CapitalEventType.BROKER_BALANCE_COLLECTED,
+                    trigger=trigger,
+                    metadata={
+                        "broker": broker_key,
+                        "balance": None,
+                        "error": str(exc),
+                        "excluded": True,
+                        "reason": "fetch_failed_no_verified_observation",
+                    },
+                ))
 
         # =================================================================
         # STAGE 2: NORMALIZE
@@ -1363,6 +1364,7 @@ class CapitalRefreshCoordinator:
             confidence=confidence,
             is_fresh=True,
             is_stale=False,
+            broker_bindings={k: v for k, v in raw_bindings.items() if k in new_balances},
         )
 
         _log_snapshot_trace_throttled(

@@ -98,6 +98,7 @@ def _publish_same_cycle_provenance(
     batch: Any,
     equity: float,
     proof_ts: float,
+    broker: Any = None,
 ) -> None:
     """Replace only the current Kraken zero observation with the validated eb."""
     now_epoch = time.time()
@@ -130,12 +131,19 @@ def _publish_same_cycle_provenance(
     observation_cls = getattr(guard, "_Observation", None)
     observation_lock = getattr(guard, "_OBSERVATION_LOCK", None)
     if isinstance(observations, dict) and observation_cls is not None:
+        # Rev 135: bind the admitted equity to the exact adapter/account that
+        # produced the v184 proof; an unverifiable adapter records no binding,
+        # which makes the observation unusable as a fallback (fail closed).
+        identity = getattr(guard, "_identity", None)
+        binding = None
+        if identity is not None and broker is not None:
+            try:
+                binding = identity.binding_for(broker, "kraken")
+            except Exception:
+                binding = None
         try:
             observation = observation_cls(
-                value=float(equity),
-                observed_monotonic=observed_mono,
-                observed_epoch=float(proof_ts),
-                sequence=sequence,
+                float(equity), observed_mono, float(proof_ts), sequence, binding
             )
         except TypeError:
             observation = observation_cls(
@@ -200,7 +208,7 @@ def _patch_loaded_guard() -> bool:
             )
             return result
 
-        _publish_same_cycle_provenance(guard, self, equity, proof_ts)
+        _publish_same_cycle_provenance(guard, self, equity, proof_ts, broker)
         LOGGER.critical(
             "KRAKEN_CAPITAL_ADMISSION_V227_APPLIED marker=%s broker=kraken "
             "bounded_result_before=0.0 authenticated_eb=%.8f proof_timestamp=%.6f "

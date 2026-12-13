@@ -63,6 +63,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+try:
+    from bot import capital_observation_identity as _obs_identity
+except ImportError:  # pragma: no cover - flat-module launch
+    import capital_observation_identity as _obs_identity  # type: ignore[no-redef]
+
 logger = logging.getLogger("nija.capital_authority")
 
 # ---------------------------------------------------------------------------
@@ -467,6 +472,8 @@ class CapitalAuthority:
         )
         # Per-broker raw balances: broker_id → USD balance
         self._broker_balances: Dict[str, float] = {}
+        # Rev 135: identity binding each per-broker balance was observed under.
+        self._broker_bindings: Dict[str, Any] = {}
         # Per-broker roles: broker_id → BROKER_ROLE_* constant
         # "primary"  = authoritative (Kraken, etc.) — counts for global minimum
         # "isolated" = NANO/sandbox (Coinbase) — cannot block startup or AI hub
@@ -815,6 +822,8 @@ class CapitalAuthority:
 
         # All checks passed — apply cached state under the lock.
         with self._lock:
+            # Rev 135: balances restored from disk carry no verifiable identity.
+            self._broker_bindings = {}
             self._broker_balances = broker_balances
             self._broker_roles = broker_roles
             if last_updated is not None:
@@ -1099,6 +1108,7 @@ class CapitalAuthority:
                 )
 
         new_balances: Dict[str, float] = {}
+        new_bindings: Dict[str, Any] = {}
 
         for broker_id, broker in effective_broker_map.items():
             if broker is None:
@@ -1115,8 +1125,24 @@ class CapitalAuthority:
                     # cannot prove freshness, so preservation is intentionally
                     # disabled to avoid carrying unknown stale balances.
                     previous_age_s = float("inf")
+            # Rev 135: a previous balance may only be preserved when it was
+            # observed under the SAME adapter/account identity that is being
+            # refreshed now (replacement adapters, account switches and
+            # unverifiable adapters never inherit it).
+            current_binding = _obs_identity.binding_for(broker, broker_key)
+            with self._timed_lock():
+                recorded_binding = getattr(self, "_broker_bindings", {}).get(broker_key)
+            binding_ok, binding_reason = _obs_identity.verify(recorded_binding, current_binding)
+            if previous > 0.0 and not binding_ok:
+                logger.warning(
+                    "[CapitalAuthority] broker=%s previous balance NOT preservable: identity:%s",
+                    broker_id,
+                    binding_reason,
+                )
             can_preserve_previous = (
-                previous > 0.0 and previous_age_s <= self._preserve_nonzero_ttl_s
+                previous > 0.0
+                and binding_ok
+                and previous_age_s <= self._preserve_nonzero_ttl_s
             )
             try:
                 logger.info("[CapitalAuthority] Fetching balance for broker=%s", broker_id)
@@ -1153,6 +1179,8 @@ class CapitalAuthority:
 
                 if balance > 0.0:
                     new_balances[broker_key] = balance
+                    if current_binding is not None:
+                        new_bindings[broker_key] = current_binding
                     logger.debug(
                         "[CapitalAuthority] broker=%s balance=$%.2f",
                         broker_id,
@@ -1163,7 +1191,7 @@ class CapitalAuthority:
                     # return is due to a bounded Kraken nonce rebuild cooldown
                     # rather than a genuine empty-account or connectivity failure.
                     _cooldown_s = _get_kraken_nonce_rebuild_cooldown_remaining_s()
-                    if _cooldown_s > 0.0 and previous > 0.0:
+                    if _cooldown_s > 0.0 and previous > 0.0 and binding_ok:
                         # The nonce manager is in a controlled rebuild cooldown.
                         # Preserve the CA's own cached balance unconditionally —
                         # this is a known-temporary recovery window, not a
@@ -1205,7 +1233,7 @@ class CapitalAuthority:
                 # exceptions (bounded, temporary) from real connectivity failures.
                 _exc_cooldown_s = _get_nonce_rebuild_cooldown_seconds_from_exception(exc)
                 if _exc_cooldown_s > 0.0:
-                    if previous > 0.0:
+                    if previous > 0.0 and binding_ok:
                         # Known recovery window — preserve CA-cached balance
                         # unconditionally without counting as an API failure.
                         new_balances[broker_key] = previous
@@ -1252,6 +1280,14 @@ class CapitalAuthority:
             return
 
         with self._timed_lock():
+            _old_bindings = getattr(self, "_broker_bindings", {})
+            # Fresh reads carry their new binding; preserved balances keep the
+            # (already verified) recorded binding; everything else has none.
+            self._broker_bindings = {
+                key: new_bindings.get(key, _old_bindings.get(key))
+                for key in new_balances
+                if new_bindings.get(key, _old_bindings.get(key)) is not None
+            }
             self._broker_balances = new_balances
             self._open_exposure_usd = max(0.0, float(open_exposure_usd))
             self.last_updated = datetime.now(timezone.utc)
@@ -1496,6 +1532,9 @@ class CapitalAuthority:
                 return
             is_new = key not in self._broker_balances
             self._broker_balances[key] = balance
+            # Rev 135: pushed feeds carry no adapter/account provenance, so any
+            # earlier binding must not legitimise this value for preservation.
+            getattr(self, "_broker_bindings", {}).pop(key, None)
             self._broker_feed_timestamps[key] = ts
             self.last_updated = datetime.now(timezone.utc)
         logger.debug(
@@ -1561,6 +1600,9 @@ class CapitalAuthority:
         ts = _ensure_utc(timestamp) if timestamp is not None else datetime.now(timezone.utc)
         with self._lock:
             self._broker_balances[key] = balance
+            # Rev 135: pushed feeds carry no adapter/account provenance, so any
+            # earlier binding must not legitimise this value for preservation.
+            getattr(self, "_broker_bindings", {}).pop(key, None)
             self._broker_feed_timestamps[key] = ts
             self.last_updated = datetime.now(timezone.utc)
         logger.info(
@@ -1985,6 +2027,11 @@ class CapitalAuthority:
             raw = self._broker_balances.get(str(broker_id), 0.0)
             return raw * (1.0 - self._reserve_pct)
 
+    def get_broker_binding(self, broker_id: str) -> Optional[Any]:
+        """Identity binding the current per-broker balance was observed under."""
+        with self._lock:
+            return getattr(self, "_broker_bindings", {}).get(str(broker_id))
+
     def get_raw_per_broker(self, broker_id: str) -> float:
         """
         Raw (non-reserve-reduced) balance for a single broker as last reported
@@ -2293,6 +2340,12 @@ class CapitalAuthority:
                 )
                 return False
 
+            _snap_bindings = dict(getattr(snapshot, "broker_bindings", {}) or {})
+            self._broker_bindings = {
+                key: _snap_bindings[key]
+                for key in new_balances
+                if new_balances.get(key, 0.0) > 0.0 and _snap_bindings.get(key) is not None
+            }
             self._broker_balances = new_balances
             self._open_exposure_usd = max(0.0, open_exp)
             self.last_updated = computed_at
