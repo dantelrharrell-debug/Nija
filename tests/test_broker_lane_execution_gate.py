@@ -302,11 +302,11 @@ class TransportGateTests(unittest.TestCase):
         import inspect
         from bot import broker_manager
         source = inspect.getsource(broker_manager.KrakenBroker._kraken_private_call)
-        deadline = source.index("assert_mutation_deadline(method)")
         recheck = source.index('"broker_manager.kraken_private_call.pre_submit"')
+        deadline = source.index("assert_mutation_deadline(method)", recheck)
         submit = source.index("query_direct_order(self, method, params")
-        self.assertLess(deadline, recheck)
-        self.assertLess(recheck, submit)
+        self.assertLess(recheck, deadline)
+        self.assertLess(deadline, submit)
 
 
 class LaneDenialTelemetryTests(unittest.TestCase):

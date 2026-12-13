@@ -9629,10 +9629,10 @@ class KrakenBroker(BaseBroker):
                 # Re-check immediately before the exchange mutation. The worker
                 # can spend substantial time waiting on Kraken's serialized
                 # private-call lock/rate interval after the earlier check.
-                if method in _KRAKEN_NONCE_MUTATING_METHODS:
-                    assert_mutation_deadline(method)
                 # Lane approval can expire while waiting on the lock/rate limiter.
                 enforce_kraken_transport(method, params, "broker_manager.kraken_private_call.pre_submit")
+                if method in _KRAKEN_NONCE_MUTATING_METHODS:
+                    assert_mutation_deadline(method)
                 # Suppress pykrakenapi's print() statements that flood the console
                 with suppress_pykrakenapi_prints():
                     if method == "GetApiKeyInfo":
