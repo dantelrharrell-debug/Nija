@@ -59,14 +59,14 @@ def _seed_runtime(monkeypatch: pytest.MonkeyPatch, generation: int = 77) -> None
     monkeypatch.setenv("KRAKEN_NONCE_LEASE_REQUIRED", "0")
 
 
-def test_single_policy_overrides_legacy_90_second_knob(monkeypatch: pytest.MonkeyPatch):
+def test_writer_policy_does_not_overwrite_convergence_knob(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_MAX_AGE_S", "120")
     monkeypatch.setenv("NIJA_RUNTIME_AUTHORITY_CONVERGENCE_HEARTBEAT_MAX_AGE_S", "90")
 
     assert heartbeat_max_age_s() == 120.0
     assert (
         __import__("os").environ["NIJA_RUNTIME_AUTHORITY_CONVERGENCE_HEARTBEAT_MAX_AGE_S"]
-        == "120.0"
+        == "90"
     )
 
 
