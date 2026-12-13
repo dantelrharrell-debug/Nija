@@ -159,7 +159,24 @@ class PositionSyncDispatchAuthorityV96Tests(unittest.TestCase):
         self.assertEqual(events[1], ("publish", manager, "refresh_capital_authority"))
 
     def test_installer_replay_does_not_republish_artificial_fail_closed_state(self) -> None:
+        import builtins
+
         calls = []
+        # These guards live on ``builtins`` and leak between tests in one process;
+        # start from a true first install and restore afterwards.
+        flags = (v96._HOOK_FLAG, v96._INITIAL_FAIL_CLOSED_FLAG)
+        saved = {f: getattr(builtins, f) for f in flags if hasattr(builtins, f)}
+        for f in flags:
+            if hasattr(builtins, f):
+                delattr(builtins, f)
+        def _restore() -> None:
+            for f in flags:
+                if hasattr(builtins, f):
+                    delattr(builtins, f)
+            for k, v in saved.items():
+                setattr(builtins, k, v)
+
+        self.addCleanup(_restore)
 
         with mock.patch.object(
             v96,
@@ -167,9 +184,14 @@ class PositionSyncDispatchAuthorityV96Tests(unittest.TestCase):
             side_effect=lambda manager, source: calls.append((manager, source)) or (False, [], {}),
         ), mock.patch.object(v96, "_patch_loaded", return_value=True):
             self.assertTrue(v96.install_import_hook())
+            after_first = list(calls)
             self.assertTrue(v96.install_import_hook())
 
-        self.assertEqual(calls, [(None, "install_fail_closed")])
+        # First install seeds fail-closed (the v188 seed and v195 guard may each
+        # publish); a replay must publish nothing further.
+        self.assertTrue(after_first)
+        self.assertEqual(calls, after_first)
+        self.assertTrue(all(c == (None, "install_fail_closed") for c in calls))
         self.assertEqual(os.environ["NIJA_POSITION_SYNC_INSTALLER_IDEMPOTENCE_V195_READY"], "1")
 
 
