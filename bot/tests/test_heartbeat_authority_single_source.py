@@ -118,3 +118,27 @@ def test_generation_change_invalidates_old_heartbeat():
     )
     assert authoritative is False
     assert healthy is False
+
+
+def test_refresh_epoch_is_bit_identical_across_surfaces_regression(monkeypatch, tmp_path):
+    """Regression: env (6-dp text), marker and canonical state share one epoch.
+
+    Previously env telemetry was rounded to 6 decimals while marker and
+    canonical state kept full float precision, so equality was intermittent.
+    A fixed clock with sub-microsecond digits makes the failure deterministic.
+    """
+    import bot.heartbeat_authority_single_source_patch as hb
+
+    marker = tmp_path / "heartbeat_verified.flag"
+    monkeypatch.setenv("HEARTBEAT_MARKER_PATH", str(marker))
+    monkeypatch.setenv("NIJA_WRITER_LEASE_GENERATION", "5")
+    monkeypatch.setattr(hb.time, "time", lambda: 1797196865.1790333)
+    state = reset_heartbeat_state_for_testing()
+
+    ts = refresh_heartbeat(source="test", generation=5)
+
+    assert float(os.environ["NIJA_WRITER_HEARTBEAT_ALIVE_TS"]) == ts
+    assert float(os.environ["NIJA_WRITER_HEARTBEAT_LAST_TS"]) == ts
+    assert json.loads(marker.read_text(encoding="utf-8"))["verified_at_epoch"] == ts
+    assert state.snapshot().timestamp == ts
+    assert state.snapshot().marker_timestamp == ts

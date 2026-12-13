@@ -99,7 +99,9 @@ def refresh_heartbeat(*, source: str, generation: int | None = None) -> float:
         return 0.0
 
     with _LOCK:
-        epoch_ts = time.time()
+        # Quantize once to the 6-decimal precision published to env telemetry so
+        # env, marker and canonical state carry a bit-identical epoch.
+        epoch_ts = round(time.time(), 6)
         mono_ts = time.monotonic()
         _write_marker(epoch_ts)
         os.environ["NIJA_WRITER_HEARTBEAT_ACTIVE"] = "1"
