@@ -403,3 +403,30 @@ def _restore_environ_between_tests():
         if dict(_os.environ) != snapshot:
             _os.environ.clear()
             _os.environ.update(snapshot)
+
+
+@pytest.fixture(autouse=True)
+def _reset_canonical_heartbeat_state_between_tests():
+    """Give every test a fresh canonical HeartbeatState.
+
+    The state is a process-wide singleton (shared via ``builtins``). Tests that
+    record heartbeats (or leave a healthy snapshot) otherwise change what later
+    tests observe: e.g. ``_heartbeat_ready`` reads canonical state before its
+    env fallback and reported a stale age taken from an earlier file.
+    Only acts if the module was already imported; never imports it itself.
+    """
+    def _reset() -> None:
+        for name in ("bot.heartbeat_state", "heartbeat_state"):
+            mod = sys.modules.get(name)
+            reset = getattr(mod, "reset_heartbeat_state_for_testing", None)
+            if callable(reset):
+                try:
+                    reset()
+                except Exception:
+                    pass
+
+    _reset()
+    try:
+        yield
+    finally:
+        _reset()

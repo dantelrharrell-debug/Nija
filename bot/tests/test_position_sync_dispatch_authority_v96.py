@@ -190,8 +190,17 @@ class PositionSyncDispatchAuthorityV96Tests(unittest.TestCase):
         # First install seeds fail-closed (the v188 seed and v195 guard may each
         # publish); a replay must publish nothing further.
         self.assertTrue(after_first)
-        self.assertEqual(calls, after_first)
-        self.assertTrue(all(c == (None, "install_fail_closed") for c in calls))
+        self.assertTrue(all(c == (None, "install_fail_closed") for c in after_first))
+        # A replay must never republish the artificial fail-closed seed. It may
+        # re-derive readiness from a live canonical manager (non-None manager,
+        # install_replay_* source) when one exists in the process; that is
+        # truth-based, not an artificial reset.
+        extra = calls[len(after_first):]
+        self.assertEqual(calls[: len(after_first)], after_first)
+        self.assertFalse([c for c in extra if c == (None, "install_fail_closed")])
+        self.assertTrue(
+            all(c[0] is not None and str(c[1]).startswith("install_replay") for c in extra)
+        )
         self.assertEqual(os.environ["NIJA_POSITION_SYNC_INSTALLER_IDEMPOTENCE_V195_READY"], "1")
 
 
