@@ -253,6 +253,20 @@ class CoinbaseBrokerAdapter(BrokerAdapter):
                 "side": side,
             }
         try:
+            from bot.broker_lane_execution_gate import lane_execution_decision
+            lane = lane_execution_decision(self.NAME)
+            lane_allowed, lane_reason = lane.allowed, lane.reason
+        except Exception:
+            lane_allowed, lane_reason = False, "lane_gate_unavailable"
+        if not lane_allowed:
+            logger.error("[Coinbase] blocked order submit: lane not authorized (%s)", lane_reason)
+            return {
+                "status": "ERROR",
+                "error": f"LANE_EXECUTION_NOT_AUTHORIZED: {lane_reason}",
+                "symbol": symbol,
+                "side": side,
+            }
+        try:
             # The Coinbase SDK requires ``client_order_id`` and an explicit
             # ``base_size`` (base-asset quantity) for market orders.  Omitting
             # either raises a local TypeError before the exchange is contacted.

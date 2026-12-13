@@ -172,6 +172,36 @@ except ImportError:
             return None
 
 try:
+    from bot.broker_lane_execution_gate import lane_execution_decision
+except ImportError:
+    try:
+        from broker_lane_execution_gate import lane_execution_decision  # type: ignore[import]
+    except ImportError:
+        def lane_execution_decision(broker_name, **_kwargs):  # type: ignore[no-redef]
+            class _LaneDecision:
+                allowed = False
+                lane = str(broker_name)
+                reason = "lane_gate_unavailable"
+            return _LaneDecision()
+
+try:
+    from bot.broker_lane_execution_gate import enforce_kraken_transport, enforce_lane_execution
+except ImportError:
+    try:
+        from broker_lane_execution_gate import (  # type: ignore[import]
+            enforce_kraken_transport, enforce_lane_execution,
+        )
+    except ImportError:
+        def enforce_lane_execution(broker_name, surface):  # type: ignore[no-redef]
+            raise RuntimeError(f"FATAL: lane gate unavailable (lane={broker_name}, surface={surface})")
+
+        def enforce_kraken_transport(method, params, surface):  # type: ignore[no-redef]
+            if method in {"AddOrder", "AddOrderBatch", "EditOrder", "AmendOrder"} and not (
+                isinstance(params, dict) and params.get("validate") is True
+            ):
+                enforce_lane_execution("kraken", surface)
+
+try:
     from bot.exchange_kill_switch import get_exchange_kill_switch_protector
 except ImportError:
     try:
@@ -771,6 +801,16 @@ def _reject_if_unauthorized_order_submit(
     quantity: float,
 ) -> Optional[Dict[str, Any]]:
     """Fail closed when direct broker order submit bypasses ExecutionPipeline."""
+    _lane = lane_execution_decision(broker_name)
+    if not _lane.allowed:
+        # Lane denials are authority denials, not exchange order rejections.
+        logger.critical(
+            "🔒 Lane execution authorization denied | broker=%s lane=%s reason=%s symbol=%s side=%s qty=%s",
+            broker_name, _lane.lane, _lane.reason, symbol, side, quantity,
+        )
+        raise ExecutionBlocked(
+            f"FATAL: Lane execution authorization denied (lane={_lane.lane}, reason={_lane.reason})"
+        )
     decision = can_execute()
     if decision.allowed:
         emit_pretrade_execution_validator_trace(
@@ -9460,6 +9500,8 @@ class KrakenBroker(BaseBroker):
                 f"Kraken hard-stopped ({self.account_identifier}): {self._hard_stop_reason}"
             )
 
+        enforce_kraken_transport(method, params, "broker_manager.kraken_private_call")
+
         if method == "AddOrder":
             commissioning_validator = getattr(self, "_commissioning_order_request_validator", None)
             if commissioning_validator is not None:
@@ -14102,6 +14144,7 @@ class _OKXRestClient:
         return self._request("GET", "/api/v5/account/balance", private=True)
 
     def place_order(self, **kwargs: Any) -> Dict[str, Any]:
+        enforce_lane_execution("okx", "broker_manager.okx_rest_place_order")
         return self._request("POST", "/api/v5/trade/order", payload=kwargs, private=True)
 
     def get_tickers(self, instType: str = "SPOT") -> Dict[str, Any]:

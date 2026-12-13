@@ -280,6 +280,36 @@ except ImportError:
             return None
 
 try:
+    from bot.broker_lane_execution_gate import lane_execution_decision
+except ImportError:
+    try:
+        from broker_lane_execution_gate import lane_execution_decision  # type: ignore[import]
+    except ImportError:
+        def lane_execution_decision(broker_name, **_kwargs):  # type: ignore[no-redef]
+            class _LaneDecision:
+                allowed = False
+                lane = str(broker_name)
+                reason = "lane_gate_unavailable"
+            return _LaneDecision()
+
+try:
+    from bot.broker_lane_execution_gate import enforce_kraken_transport, enforce_lane_execution
+except ImportError:
+    try:
+        from broker_lane_execution_gate import (  # type: ignore[import]
+            enforce_kraken_transport, enforce_lane_execution,
+        )
+    except ImportError:
+        def enforce_lane_execution(broker_name, surface):  # type: ignore[no-redef]
+            raise RuntimeError(f"FATAL: lane gate unavailable (lane={broker_name}, surface={surface})")
+
+        def enforce_kraken_transport(method, params, surface):  # type: ignore[no-redef]
+            if method in {"AddOrder", "AddOrderBatch", "EditOrder", "AmendOrder"} and not (
+                isinstance(params, dict) and params.get("validate") is True
+            ):
+                enforce_lane_execution("kraken", surface)
+
+try:
     from bot.exchange_kill_switch import get_exchange_kill_switch_protector
 except ImportError:
     try:
@@ -309,6 +339,16 @@ def _reject_if_unauthorized_order_submit(
     side: str,
     size: float,
 ) -> Optional[Dict[str, Any]]:
+    _lane = lane_execution_decision(broker_name)
+    if not _lane.allowed:
+        # Lane denials are authority denials, not exchange order rejections.
+        logger.critical(
+            "🔒 Lane execution authorization denied | broker=%s lane=%s reason=%s symbol=%s side=%s qty=%s",
+            broker_name, _lane.lane, _lane.reason, symbol, side, size,
+        )
+        raise ExecutionBlocked(
+            f"FATAL: Lane execution authorization denied (lane={_lane.lane}, reason={_lane.reason})"
+        )
     decision = can_execute()
     if decision.allowed:
         emit_pretrade_execution_validator_trace(
@@ -1270,6 +1310,7 @@ class KrakenBrokerAdapter(BrokerInterface):
         Returns:
             API response dict
         """
+        enforce_kraken_transport(method, params, "broker_integration.kraken_api_call")
         # ── Guard: circuit breaker health check ──────────────────────
         if self._circuit_breaker is not None and not self._circuit_breaker.is_trading_allowed():
             remaining = self._circuit_breaker.recovery_time_remaining()
