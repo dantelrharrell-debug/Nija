@@ -1,5 +1,6 @@
 """Brand voice standard v1.0: guard coverage, draft-only approval binding and example evidence."""
 import hashlib
+from urllib.parse import urlparse
 import importlib.util
 import json
 import unittest
@@ -161,7 +162,8 @@ class TrainingExampleEvidenceTests(unittest.TestCase):
             for field in ("source_url", "version", "approval_status", "audience", "brand_alignment",
                           "results", "excerpt", "review", "training_use"):
                 self.assertTrue(example.get(field), (example["id"], field))
-            self.assertTrue(example["source_url"].startswith("https://nijaaitrading.com"))
+            source = urlparse(example["source_url"].split()[0])
+            self.assertEqual((source.scheme, source.hostname), ("https", "nijaaitrading.com"))
             self.assertRegex(example["version"]["chunk_sha256"], r"^sha256:[0-9a-f]{64}$")
             self.assertIsNone(example["approval_record"])
             self.assertTrue(example["approval_status"].startswith("UNVERIFIED"))
