@@ -56,8 +56,8 @@ CURRENT_REVIEW_MANIFEST = "docs/security/exact-source-secret-refresh-20261201.js
 # This versioned review binds the exact identities, reasons and complete source
 # pins. Editing a baseline AND its review metadata cannot invent another delta.
 CURRENT_REVIEW_SHA256 = (
-    "c4:30:d0:68:db:74:d5:a9:97:7a:e3:b0:38:41:f8:41:"
-    "10:71:cd:f6:72:1a:da:74:f4:22:b5:a2:20:1e:c9:12"
+    "cd:20:bd:1d:40:0a:d6:a9:a5:7f:56:d0:ed:8c:c9:a1:"
+    "e3:50:7a:f2:aa:33:af:65:37:6d:dc:d9:6c:3e:27:1e"
 )
 FULL_SCAN_REVIEW_FILES = frozenset({
     "bot/kraken_identity_read_timing.py",

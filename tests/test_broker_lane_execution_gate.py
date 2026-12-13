@@ -298,5 +298,51 @@ class TransportGateTests(unittest.TestCase):
         self.assertIn("LANE_EXECUTION_NOT_AUTHORIZED", result["error"])
 
 
+    def test_kraken_private_call_rechecks_lane_immediately_before_submit(self):
+        import inspect
+        from bot import broker_manager
+        source = inspect.getsource(broker_manager.KrakenBroker._kraken_private_call)
+        deadline = source.index("assert_mutation_deadline(method)")
+        recheck = source.index('"broker_manager.kraken_private_call.pre_submit"')
+        submit = source.index("query_direct_order(self, method, params")
+        self.assertLess(deadline, recheck)
+        self.assertLess(recheck, submit)
+
+
+class LaneDenialTelemetryTests(unittest.TestCase):
+    """A lane denial must never feed the exchange kill-switch rejection window."""
+
+    def setUp(self):
+        patcher = patch.dict(os.environ, {gate.AUTHORIZATION_PATH_ENV: ""})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _denial_texts(self):
+        from bot import broker_manager, multi_asset_executor
+        texts = []
+        with self.assertRaises(gate.LaneExecutionBlocked) as transport:
+            gate.enforce_lane_execution("okx", "test")
+        texts.append(str(transport.exception))
+        from bot.execution_authority_context import ExecutionBlocked
+        with self.assertRaises(ExecutionBlocked) as direct:
+            broker_manager._reject_if_unauthorized_order_submit("alpaca", "SPY", "buy", 1.0)
+        texts.append(str(direct.exception))
+        client = SimpleNamespace(market_order_buy=lambda *a, **k: self.fail("submitted"))
+        adapter = multi_asset_executor.CoinbaseBrokerAdapter(client=client)
+        with patch.object(multi_asset_executor, "assert_distributed_writer_authority", return_value=None), \
+             patch.object(multi_asset_executor, "has_execution_authority", return_value=True):
+            texts.append(adapter.place_order("BTC-USD", "BUY", 1.0)["error"])
+        return texts
+
+    def test_routed_lane_denial_text_is_not_recorded_as_exchange_rejection(self):
+        from bot import execution_pipeline
+        pipeline = execution_pipeline.ExecutionPipeline.__new__(execution_pipeline.ExecutionPipeline)
+        protector = SimpleNamespace(record_order_result=lambda **kwargs: self.fail(f"recorded {kwargs}"))
+        with patch.object(execution_pipeline, "get_exchange_kill_switch_protector", return_value=protector):
+            for text in self._denial_texts():
+                self.assertIn(gate.LANE_DENIAL_MARKER, text)
+                pipeline._emit_execution_rejection_telemetry(symbol="BTC-USD", side="buy", reason=text)
+
+
 if __name__ == "__main__":
     unittest.main()
