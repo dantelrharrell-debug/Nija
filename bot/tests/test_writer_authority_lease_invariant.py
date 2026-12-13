@@ -450,6 +450,25 @@ class TestAuthorityHeartbeatSingletonDeference(_Base):
         self.assertIn("renewal unhealthy", err)
         self.assertEqual(assert_called, [])
 
+    def test_fails_closed_when_singleton_has_no_renewal_health_proof(self):
+        """``acquired`` alone is never sufficient: no proof callable => fail closed."""
+        from bot.authority_heartbeat import _check_authority_once
+
+        self._set_healthy_env()
+        # SimpleNamespace (not MagicMock) so the attribute is genuinely absent.
+        singleton = types.SimpleNamespace(acquired=True, lost=False)
+        fake_ewa = types.ModuleType("bot.entrypoint_writer_authority")
+        fake_ewa.get_entrypoint_writer_authority = lambda: singleton
+
+        with patch.dict(
+            sys.modules,
+            {"bot.entrypoint_writer_authority": fake_ewa, "entrypoint_writer_authority": fake_ewa},
+        ):
+            ok, err = _check_authority_once(timeout_s=5.0)
+
+        self.assertFalse(ok)
+        self.assertIn("renewal health proof unavailable", err)
+
     def test_calls_redis_check_when_no_singleton(self):
         """When no singleton is available the Redis check must run."""
         from bot.authority_heartbeat import _check_authority_once

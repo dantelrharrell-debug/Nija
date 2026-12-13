@@ -107,6 +107,41 @@ class AuthorityNonceTruthV231Tests(unittest.TestCase):
         self.assertEqual(detail, "raw_nonce_authority_current")
         self.assertTrue(readiness.table["nonce_ready"])
 
+    def test_raw_nonce_probe_is_fail_closed_and_reports_probe_truth(self) -> None:
+        """_raw_nonce_authority_proof must never convert a not-ready probe to ready."""
+        import types as _types
+
+        def with_probe(probe):
+            mod = _types.SimpleNamespace()
+            if probe is not None:
+                mod._runtime_nonce_authority_status = probe
+            return mod
+
+        real_import = v231.importlib.import_module
+
+        def run(mod):
+            def fake_import(name, *a, **k):
+                if name == "bot.execution_authority_context":
+                    return mod
+                return real_import(name, *a, **k)
+
+            with patch.object(v231.importlib, "import_module", side_effect=fake_import):
+                return v231._raw_nonce_authority_proof()
+
+        self.assertEqual(run(with_probe(lambda: (False, "nonce_pending"))), (False, "nonce_pending"))
+        self.assertEqual(run(with_probe(lambda: (False, ""))), (False, "runtime_nonce_authority_not_ready"))
+        ok, detail = run(with_probe(lambda: (True, "")))
+        self.assertTrue(ok)
+        self.assertEqual(detail, "raw_nonce_authority_current")
+        self.assertEqual(run(with_probe(None)), (False, "runtime_nonce_authority_probe_missing"))
+
+        def boom():
+            raise RuntimeError("x")
+
+        ok, detail = run(with_probe(boom))
+        self.assertFalse(ok)
+        self.assertTrue(detail.startswith("runtime_nonce_authority_probe_failed"))
+
     def test_position_sync_wakeup_dispatches_existing_v161_monitor_only(self) -> None:
         readiness = _FakeReadiness({"position_sync_ready": False})
         iteration = Mock(return_value=(1, True))
