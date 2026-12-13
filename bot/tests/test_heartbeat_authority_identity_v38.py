@@ -8,10 +8,50 @@ import time
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 
 BOT_DIR = Path(__file__).resolve().parents[1]
 PATCH_PATH = BOT_DIR / "heartbeat_authority_identity_v38_patch.py"
 STATE_PATH = BOT_DIR / "heartbeat_state.py"
+
+
+_TOUCHED_MODULES = (
+    "bot.heartbeat_state",
+    "heartbeat_state",
+    "bot.entrypoint_writer_authority",
+    "bot.writer_authority_recursion_guard_patch",
+)
+
+
+@pytest.fixture(autouse=True)
+def _restore_global_state():
+    """Undo direct sys.modules / builtins mutation so later test files are clean.
+
+    These tests load private copies of heartbeat modules and the production
+    patch functions rebind ``sys.modules['bot.heartbeat_state']`` and shared
+    state on ``builtins``. Without restoring them, fake modules leaked into
+    every later file in a single-process run (~70 order-dependent failures).
+    """
+    saved_modules = {k: sys.modules.get(k) for k in _TOUCHED_MODULES}
+    before_names = set(sys.modules)
+    saved_builtins = {k: v for k, v in vars(builtins).items() if k.startswith("_NIJA") or k.startswith("_nija")}
+    try:
+        yield
+    finally:
+        for k, v in saved_modules.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+        for k in set(sys.modules) - before_names:
+            if k.startswith("heartbeat_identity_v38_test") or k.startswith("heartbeat_state_"):
+                sys.modules.pop(k, None)
+        for k in [k for k in vars(builtins) if k.startswith("_NIJA") or k.startswith("_nija")]:
+            if k not in saved_builtins:
+                delattr(builtins, k)
+        for k, v in saved_builtins.items():
+            setattr(builtins, k, v)
 
 
 def _load(name: str, path: Path) -> ModuleType:

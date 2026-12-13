@@ -353,3 +353,53 @@ def _clean_kill_switch_state(request, monkeypatch):
             eks_module._protector = None
     except Exception:
         pass
+
+
+@pytest.fixture(autouse=True)
+def _restore_sys_modules_between_tests():
+    """Undo direct ``sys.modules[...] = fake`` assignments made by a test.
+
+    Many tests install fake ``ModuleType`` objects (for example
+    ``bot.entrypoint_writer_authority`` or ``bot.heartbeat_state``) by assigning
+    into ``sys.modules`` without restoring it. In a single-process run those
+    fakes leaked into later files and caused order-dependent failures (the real
+    classes became "unknown location" imports). Restore replaced entries and
+    drop synthetic modules (no ``__file__``/``__spec__``) that a test added.
+    Test-only; no effect on production code or on genuinely imported modules.
+    """
+    before = dict(sys.modules)
+    try:
+        yield
+    finally:
+        for name, mod in list(sys.modules.items()):
+            if name in before:
+                if before[name] is not mod:
+                    sys.modules[name] = before[name]
+            elif (
+                getattr(mod, "__file__", None) is None
+                and getattr(mod, "__spec__", None) is None
+                and name.split(".")[0] in {"bot", "entrypoint_writer_authority", "heartbeat_state"}
+                | {n.split(".")[0] for n in before if n.startswith("bot")}
+            ):
+                sys.modules.pop(name, None)
+        for name in list(before):
+            if name not in sys.modules:
+                sys.modules[name] = before[name]
+
+
+@pytest.fixture(autouse=True)
+def _restore_environ_between_tests():
+    """Restore ``os.environ`` after each test.
+
+    Several tests assign ``os.environ[...]`` directly (not via monkeypatch), so
+    writer/heartbeat flags leaked into later tests in a single-process run.
+    """
+    import os as _os
+
+    snapshot = dict(_os.environ)
+    try:
+        yield
+    finally:
+        if dict(_os.environ) != snapshot:
+            _os.environ.clear()
+            _os.environ.update(snapshot)

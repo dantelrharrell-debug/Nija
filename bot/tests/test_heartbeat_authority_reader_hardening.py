@@ -31,6 +31,25 @@ def _reset_heartbeat(monkeypatch: pytest.MonkeyPatch):
     reset_heartbeat_state_for_testing()
 
 
+@pytest.fixture(autouse=True)
+def _restore_runtime_convergence_module():
+    """These tests patch the REAL runtime-convergence module in place.
+
+    Restore its attributes afterwards so later test files see the original
+    functions (previously the single-source patch leaked into ~15 other tests).
+    """
+    name = "bot.runtime_authority_convergence_repair_patch"
+    module = importlib.import_module(name)
+    saved = dict(vars(module))
+    try:
+        yield
+    finally:
+        for k in [k for k in vars(module) if k not in saved]:
+            delattr(module, k)
+        for k, v in saved.items():
+            setattr(module, k, v)
+
+
 def _seed_runtime(monkeypatch: pytest.MonkeyPatch, generation: int = 77) -> None:
     monkeypatch.setenv("NIJA_WRITER_LEASE_ACQUIRED", "1")
     monkeypatch.setenv("NIJA_WRITER_FENCING_TOKEN", "token")
