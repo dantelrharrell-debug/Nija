@@ -26,7 +26,8 @@ def live(broker="kraken", **kw):
     return BrokerEvidence(**base)
 
 
-OPEN = GlobalControls(release_commit=RELEASE, allow_new_orders=True, recovery_mode=None)
+OPEN = GlobalControls(release_commit=RELEASE, risk_configuration_sha256="b" * 64, allow_new_orders=True,
+                      recovery_mode=None)
 
 
 class BrokerOperationalStatusTests(unittest.TestCase):
@@ -95,6 +96,15 @@ class BrokerOperationalStatusTests(unittest.TestCase):
                     auth(risk_configuration_sha256="short")):
             self.assertIs(classify(live(authorization=bad), OPEN).state, S.READY_FOR_OWNER_APPROVAL)
         self.assertIs(classify(live(), dataclasses.replace(OPEN, release_commit="")).state,
+                      S.READY_FOR_OWNER_APPROVAL)
+
+    def test_authorization_bound_to_current_risk_configuration(self):
+        for current in ("c" * 64, "", "B" * 64, "z" * 64):
+            status = classify(live(), dataclasses.replace(OPEN, risk_configuration_sha256=current))
+            self.assertIs(status.state, S.READY_FOR_OWNER_APPROVAL)
+        non_hex = "z" * 64
+        controls = dataclasses.replace(OPEN, risk_configuration_sha256=non_hex)
+        self.assertIs(classify(live(authorization=auth(risk_configuration_sha256=non_hex)), controls).state,
                       S.READY_FOR_OWNER_APPROVAL)
 
     def test_live_requires_observed_live_order_path(self):

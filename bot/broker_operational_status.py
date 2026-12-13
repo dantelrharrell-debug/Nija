@@ -75,6 +75,7 @@ class GlobalControls:
     """Account-wide controls read from the canonical runtime, never inferred."""
 
     release_commit: str
+    risk_configuration_sha256: str = ""
     allow_new_orders: bool = False
     recovery_mode: Optional[str] = "READ_ONLY_RECOVERY"
     global_emergency_stop: bool = False
@@ -95,12 +96,17 @@ def _pending(evidence: BrokerEvidence) -> Tuple[str, ...]:
     return tuple(r for r in REQUIREMENTS if evidence.verified.get(r) is not EvidenceClass.AUTHENTIC_PRODUCTION)
 
 
+def _sha256_hex(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
 def _authorization_valid(evidence: BrokerEvidence, controls: GlobalControls) -> bool:
     auth = evidence.authorization
     return (isinstance(auth, OwnerAuthorization) and auth.broker == evidence.broker
             and bool(controls.release_commit) and auth.release_commit == controls.release_commit
             and bool(auth.approved_by.strip()) and bool(auth.approved_at.strip())
-            and len(auth.risk_configuration_sha256) == 64)
+            and _sha256_hex(controls.risk_configuration_sha256)
+            and auth.risk_configuration_sha256 == controls.risk_configuration_sha256)
 
 
 def classify(evidence: BrokerEvidence, controls: GlobalControls) -> BrokerStatus:

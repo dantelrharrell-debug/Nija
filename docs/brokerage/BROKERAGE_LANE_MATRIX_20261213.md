@@ -69,8 +69,8 @@ one of `DISABLED`, `DISCONNECTED`, `READ_ONLY_RECOVERY`, `ISOLATED_TEST`,
 5. Isolated test or paper mode: `ISOLATED_TEST` / `PAPER_TRADING`.
 6. Live mode while account-wide recovery is set: `READ_ONLY_RECOVERY`.
 7. Any requirement without production evidence: `QUALIFICATION_PENDING`.
-8. Missing owner authorization bound to the exact release, lane and risk
-   configuration hash, `allow_new_orders` not exactly `True`, or no observed
+8. Missing owner authorization bound to the exact release, lane and the
+   currently deployed risk-configuration SHA-256, `allow_new_orders` not exactly `True`, or no observed
    live order path: `READY_FOR_OWNER_APPROVAL`.
 9. Otherwise: `LIVE_TRADING_ACTIVE` (observational only).
 
