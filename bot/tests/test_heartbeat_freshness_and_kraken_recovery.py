@@ -241,8 +241,11 @@ class TestKrakenRecoveryRestart:
         monkeypatch.setenv("NIJA_KRAKEN_RECOVERY_INTERVAL_S", "1")
         monkeypatch.setenv("NIJA_KRAKEN_RECOVERY_WINDOW_S", "60")
 
-        lineage_calls = iter([(True, "lineage_ready generation=5")])
-        monkeypatch.setattr(module, "_writer_lineage", lambda: next(lineage_calls))
+        # Production consults lineage in both the recovery loop and
+        # _prepare_canonical_manager, so a single-shot iterator is exhausted.
+        monkeypatch.setattr(
+            module, "_writer_lineage", lambda: (True, "lineage_ready generation=5")
+        )
 
         connect_calls: list[bool] = []
 
