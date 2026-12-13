@@ -81,34 +81,6 @@ _BOT_MAIN_DIRECT_HANDOFF_TESTS = {
 }
 _BOT_MAIN_BASE_HANDOFF = None
 
-# One legacy test still asserts the pre-latch direct restart scheduler. The
-# production callback now delegates terminal writer loss to
-# terminal_writer_loss_latch, which owns exit/restart sequencing. Quarantine the
-# obsolete final assertion with strict xfail while a focused v287 replacement
-# test verifies the canonical latch delegation. Strict mode means reintroducing
-# the legacy direct scheduler unexpectedly turns this into XPASS and fails CI.
-_LEGACY_RESTART_ASSERTION_NODE = (
-    "test_entrypoint_writer_authority.py::BotMainAuthorityOrderingTests::"
-    "test_writer_acquisition_pins_exact_runtime_before_heartbeat_start"
-)
-
-
-def pytest_collection_modifyitems(items):
-    """Mark only the obsolete direct-restart assertion as a strict expected fail."""
-    for item in items:
-        if item.nodeid.endswith(_LEGACY_RESTART_ASSERTION_NODE):
-            item.add_marker(
-                pytest.mark.xfail(
-                    strict=True,
-                    reason=(
-                        "legacy direct restart assertion superseded by "
-                        "terminal_writer_loss_latch; canonical v287 replacement "
-                        "test verifies delegation"
-                    ),
-                )
-            )
-
-
 def _remove_kill_switch_artifacts() -> None:
     """Delete kill-switch state files if they exist."""
     for path in _KILL_SWITCH_ARTIFACTS:

@@ -761,9 +761,10 @@ class BotMainAuthorityOrderingTests(unittest.TestCase):
         self.assertTrue(handled)
         self.assertEqual(self.bot_main._process_exit_code, 75)
         self.assertTrue(self.bot_main._shutdown_event.is_set())
-        schedule_restart.assert_called_once_with(
-            "core_thread_registration_deadline_exceeded"
-        )
+        # Restart/exit sequencing is owned by terminal_writer_loss_latch (see
+        # test_bot_main_terminal_writer_loss_v287); the legacy direct scheduler
+        # must not also fire.
+        schedule_restart.assert_not_called()
 
     def test_process_exit_request_blocks_same_process_reacquire(self):
         import bot.entrypoint_writer_authority as authority
