@@ -18,6 +18,43 @@ import types
 # Helpers
 # ---------------------------------------------------------------------------
 
+
+def _scoped_module(real, **overrides):
+    """Copy of ``real`` with overrides, to patch only the module under test.
+
+    Patching ``module.time.sleep`` / ``module.threading.Thread`` mutates the
+    process-global modules, turning every other daemon worker's sleep into a
+    no-op (hot spin on kill_switch.get_status -> test hangs) and replacing
+    Thread for unrelated code. Binding a scoped copy to the module avoids that.
+    """
+    import types as _types
+
+    ns = _types.SimpleNamespace(**{k: getattr(real, k) for k in dir(real) if not k.startswith("__")})
+    for k, v in overrides.items():
+        setattr(ns, k, v)
+    return ns
+
+
+def _fast_time(sleeps):
+    """Module-scoped virtual clock: ``sleep`` records and advances ``monotonic``.
+
+    A bare no-op sleep makes the recovery loop spin against a real-time deadline
+    (hundreds of thousands of log lines), which looked like a hang.
+    """
+    offset = [0.0]
+
+    def _sleep(seconds):
+        sleeps.append(seconds)
+        offset[0] += float(seconds)
+
+    return _scoped_module(
+        time,
+        sleep=_sleep,
+        monotonic=lambda: time.monotonic() + offset[0],
+        time=lambda: time.time() + offset[0],
+    )
+
+
 def _load_tsm():
     existing = sys.modules.get("bot.trading_state_machine")
     if existing is not None:
@@ -142,7 +179,7 @@ class TestKrakenRecoveryRestart:
 
         monkeypatch.setattr(module, "_writer_lineage", _fake_lineage)
         sleeps: list[float] = []
-        monkeypatch.setattr(module.time, "sleep", lambda s: sleeps.append(s))
+        monkeypatch.setattr(module, "time", _fast_time(sleeps))
 
         class _ImmediateThread:
             def __init__(self, target, **_kwargs):
@@ -151,7 +188,7 @@ class TestKrakenRecoveryRestart:
             def start(self):
                 self.target()
 
-        monkeypatch.setattr(module.threading, "Thread", _ImmediateThread)
+        monkeypatch.setattr(module, "threading", _scoped_module(threading, Thread=_ImmediateThread))
 
         result = module._start_kraken_authenticated_recovery(object())
         assert result is True
@@ -176,7 +213,7 @@ class TestKrakenRecoveryRestart:
         monkeypatch.setenv("NIJA_KRAKEN_RECOVERY_COORDINATOR_WINDOW_S", "1")
 
         sleeps: list[float] = []
-        monkeypatch.setattr(module.time, "sleep", lambda s: sleeps.append(s))
+        monkeypatch.setattr(module, "time", _fast_time(sleeps))
 
         class _ImmediateThread:
             def __init__(self, target, **_kwargs):
@@ -185,7 +222,7 @@ class TestKrakenRecoveryRestart:
             def start(self):
                 self.target()
 
-        monkeypatch.setattr(module.threading, "Thread", _ImmediateThread)
+        monkeypatch.setattr(module, "threading", _scoped_module(threading, Thread=_ImmediateThread))
 
         result = module._start_kraken_recovery_coordinator()
         assert result is True
@@ -289,7 +326,7 @@ class TestKrakenRecoveryRestart:
         monkeypatch.setattr(module.importlib, "import_module", _fake_import)
 
         sleeps: list[float] = []
-        monkeypatch.setattr(module.time, "sleep", lambda s: sleeps.append(s))
+        monkeypatch.setattr(module, "time", _fast_time(sleeps))
 
         class _ImmediateThread:
             def __init__(self, target, **_kwargs):
@@ -298,7 +335,7 @@ class TestKrakenRecoveryRestart:
             def start(self):
                 self.target()
 
-        monkeypatch.setattr(module.threading, "Thread", _ImmediateThread)
+        monkeypatch.setattr(module, "threading", _scoped_module(threading, Thread=_ImmediateThread))
 
         module._start_kraken_authenticated_recovery(manager)
 
@@ -392,7 +429,7 @@ class TestKrakenRecoveryRestart:
             return real_import(name)
 
         monkeypatch.setattr(module.importlib, "import_module", _fake_import)
-        monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+        monkeypatch.setattr(module, "time", _fast_time([]))
 
         class _ImmediateThread:
             def __init__(self, target, **_kwargs):
@@ -401,7 +438,7 @@ class TestKrakenRecoveryRestart:
             def start(self):
                 self.target()
 
-        monkeypatch.setattr(module.threading, "Thread", _ImmediateThread)
+        monkeypatch.setattr(module, "threading", _scoped_module(threading, Thread=_ImmediateThread))
 
         assert module._start_kraken_authenticated_recovery(manager) is True
         assert calls[:2] == ["register_global", "products"], calls
