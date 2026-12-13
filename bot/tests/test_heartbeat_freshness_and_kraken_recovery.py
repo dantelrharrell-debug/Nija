@@ -71,34 +71,34 @@ def _load_v24():
 # ---------------------------------------------------------------------------
 
 class TestHeartbeatFreshness:
-    """_writer_heartbeat_gate uses NIJA_WRITER_HEARTBEAT_MAX_AGE_S default 90 s."""
+    """_writer_heartbeat_gate uses NIJA_WRITER_HEARTBEAT_MAX_AGE_S default 120 s (single canonical policy)."""
 
     def test_default_max_age_is_90(self, monkeypatch):
-        """Default NIJA_WRITER_HEARTBEAT_MAX_AGE_S must be 90 s (3× the 30 s interval)."""
+        """Default NIJA_WRITER_HEARTBEAT_MAX_AGE_S is 120 s (see heartbeat_max_age_s)."""
         monkeypatch.delenv("NIJA_WRITER_HEARTBEAT_MAX_AGE_S", raising=False)
         monkeypatch.setenv("NIJA_ENFORCE_WRITER_HEARTBEAT_GATE", "true")
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ACTIVE", "1")
-        # Set ALIVE_TS to exactly 60 seconds ago — must pass with 90 s max age.
+        # 60 s old must pass under the 120 s default.
         alive_ts = time.time() - 60.0
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ALIVE_TS", str(alive_ts))
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_BOOTSTRAP_PENDING", "0")
 
         tsm = _load_tsm()
         ok, detail = tsm._writer_heartbeat_gate()
-        assert ok, f"60 s old heartbeat should pass 90 s gate, got: {detail}"
+        assert ok, f"60 s old heartbeat should pass 120 s gate, got: {detail}"
 
-    def test_heartbeat_stale_after_90s(self, monkeypatch):
-        """ALIVE_TS older than 90 s must fail even with default max age."""
+    def test_heartbeat_stale_after_default_max_age(self, monkeypatch):
+        """ALIVE_TS older than the 120 s default must fail (150 s old here)."""
         monkeypatch.delenv("NIJA_WRITER_HEARTBEAT_MAX_AGE_S", raising=False)
         monkeypatch.setenv("NIJA_ENFORCE_WRITER_HEARTBEAT_GATE", "true")
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ACTIVE", "1")
-        alive_ts = time.time() - 100.0  # 100 s ago
+        alive_ts = time.time() - 150.0  # 150 s ago
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ALIVE_TS", str(alive_ts))
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_BOOTSTRAP_PENDING", "0")
 
         tsm = _load_tsm()
         ok, detail = tsm._writer_heartbeat_gate()
-        assert not ok, "100 s old heartbeat should fail 90 s gate"
+        assert not ok, "150 s old heartbeat should fail 120 s gate"
         assert "writer_heartbeat_stale" in detail
 
     def test_loop_refreshes_alive_ts_on_failure_iteration(self, monkeypatch):
