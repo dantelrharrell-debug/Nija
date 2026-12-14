@@ -164,6 +164,12 @@ class _FakeSnapshot:
         self.open_exposure_usd = 0.0
         self.real_capital = float(sum(broker_balances.values()))
         self.broker_count = len(broker_balances)
+        # Rev 137: positive balances are published only with an authenticated binding.
+        from bot.capital_observation_identity import ObservationBinding
+        self.broker_bindings = {
+            k: ObservationBinding(k, 'PLATFORM', 'fp-' + k, '', 1, 1)
+            for k in broker_balances
+        }
 
 
 class TestPublishSnapshotResetsLastUpdated(unittest.TestCase):

@@ -1006,6 +1006,58 @@ class CapitalRefreshCoordinator:
     # Public entry point
     # ------------------------------------------------------------------
 
+    def _final_identity_gate(self, snapshot: "CapitalSnapshot", broker_map: Dict[str, Any], authority: Any) -> Optional["CapitalSnapshot"]:
+        """Drop balances whose adapter/account identity changed before publish.
+
+        Uses ``self.live_adapter_lookup(key)`` (optional) for the adapter that
+        is current NOW, falling back to the adapter used for the fetch.  A
+        positive balance with no authenticated binding, or whose binding no
+        longer verifies, is excluded (never carried over or relabelled).
+        """
+        positives = {k: v for k, v in snapshot.broker_balances.items() if v > 0.0}
+        if not positives:
+            return snapshot
+        lookup = getattr(self, "live_adapter_lookup", None)
+        keep: Dict[str, float] = {}
+        bindings: Dict[str, Any] = {}
+        by_key = {str(k): v for k, v in broker_map.items()}
+        for key, value in snapshot.broker_balances.items():
+            if value <= 0.0:
+                keep[key] = value
+                continue
+            recorded = snapshot.broker_bindings.get(key)
+            adapter = by_key.get(key)
+            if callable(lookup):
+                try:
+                    adapter = lookup(key)
+                except Exception:
+                    adapter = None
+            current = _obs_identity.binding_for(adapter, key) if adapter is not None else None
+            ok, reason = _obs_identity.verify(recorded, current)
+            if ok:
+                keep[key] = value
+                bindings[key] = recorded
+            else:
+                logger.warning(
+                    "[Coordinator] final identity gate EXCLUDED broker=%s balance: identity:%s",
+                    key, reason,
+                )
+        if len(keep) == len(snapshot.broker_balances):
+            return snapshot
+        if not any(v > 0.0 for v in keep.values()) and not keep:
+            return None
+        real = sum(keep.values())
+        usable = real * (1.0 - snapshot.reserve_pct)
+        risk = max(0.0, usable - max(0.0, snapshot.open_exposure_usd))
+        return replace(
+            snapshot,
+            real_capital=real, usable_capital=usable, risk_capital=risk,
+            broker_balances=keep, broker_count=len(keep),
+            is_fresh=bool(snapshot.is_fresh and len(keep) >= max(1, snapshot.expected_brokers if not authority.opportunistic else 1)),
+            is_stale=not bool(snapshot.is_fresh and len(keep) >= max(1, snapshot.expected_brokers if not authority.opportunistic else 1)),
+            broker_bindings=bindings,
+        )
+
     def execute_refresh(
         self,
         broker_map: Dict[str, Any],
@@ -1191,6 +1243,7 @@ class CapitalRefreshCoordinator:
             try:
                 if is_kraken:
                     kraken_fetch_ts = time.time()
+                _binding_before = _obs_identity.binding_for(broker, broker_key)
                 raw = broker.get_account_balance()
                 if raw is not None:
                     balance_fetched_successfully = True
@@ -1224,7 +1277,20 @@ class CapitalRefreshCoordinator:
 
                 scalar = scalar if scalar > 0.0 else 0.0
                 raw_balances[broker_key] = scalar
-                _binding = _obs_identity.binding_for(broker, broker_key)
+                # Rev 137: the observation is bound to the identity that held
+                # BEFORE the fetch and must still hold AFTER it; an in-fetch
+                # account switch or credential rotation is never relabelled.
+                _binding = _binding_before
+                _after_ok, _after_why = _obs_identity.verify(
+                    _binding_before, _obs_identity.binding_for(broker, broker_key)
+                )
+                if not _after_ok:
+                    logger.warning(
+                        "[Coordinator] broker=%s identity changed during fetch (%s); observation discarded",
+                        broker_key, _after_why,
+                    )
+                    scalar = 0.0
+                    _binding = None
                 if _binding is not None and scalar > 0.0:
                     raw_bindings[broker_key] = _binding
                 self._bus.emit(CapitalEvent(
@@ -1387,6 +1453,13 @@ class CapitalRefreshCoordinator:
         # does not match the authorised constant.
         # =================================================================
         self._nija_v142_pipeline_stage = "publish"
+        # Rev 137: final identity gate.  Every positive balance must still be
+        # backed by the SAME authenticated adapter/account that produced it at
+        # the moment of publication; anything else is removed, never relabelled.
+        snapshot = self._final_identity_gate(snapshot, broker_map, authority)
+        if snapshot is None:
+            self._bus.request_refresh("final_identity_gate_rejected_all_balances")
+            return None
         try:
             accepted = authority.publish_snapshot(snapshot, writer_id=self.WRITER_ID)
         except RuntimeError as exc:

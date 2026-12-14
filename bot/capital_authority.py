@@ -237,6 +237,13 @@ class CapitalLifecycleState(str, Enum):
     ACTIVE_CAPITAL = "ACTIVE_CAPITAL"
 
 
+def _safe_positive(v: Any) -> bool:
+    try:
+        return float(v) > 0.0
+    except (TypeError, ValueError):
+        return False
+
+
 @dataclass(frozen=True)
 class SnapshotPublicationStatus:
     """Authoritative publication status for the most recent snapshot."""
@@ -845,9 +852,12 @@ class CapitalAuthority:
         real_capital = sum(broker_balances.values())
         broker_threshold = 1 if self._opportunistic else max(1, self._expected_brokers)
         if real_capital > 0.0 and len(broker_balances) >= broker_threshold:
-            CAPITAL_SYSTEM_READY.set()
+            # Rev 137: restored balances carry no verified account binding, so
+            # they hydrate the authority for display but NEVER grant
+            # CAPITAL_SYSTEM_READY.  Readiness requires a live observation whose
+            # identity binding verifies (first accepted publish / refresh).
             logger.info(
-                "⚡ [CapitalAuthority] CSM v3 WARM START — "
+                "⚡ [CapitalAuthority] CSM v3 WARM START (hydrated, NOT ready: no verified account binding) — "
                 "restored real=$%.2f from cache (age=%.1fs, brokers=%s)",
                 real_capital,
                 age_s,
@@ -2265,6 +2275,29 @@ class CapitalAuthority:
             return False
 
         new_balances = dict(_snap_broker_balances)
+        # Rev 137: a positive balance is published only with an authenticated
+        # identity binding.  Unbound / unauthenticated positives are rejected
+        # here and can never re-enter through the snapshot path.
+        _bindings_in = dict(getattr(snapshot, "broker_bindings", {}) or {})
+        _unbound = [
+            k for k, v in new_balances.items()
+            if _safe_positive(v)
+            and (_bindings_in.get(k) is None
+                 or not _obs_identity.verify(_bindings_in.get(k), _bindings_in.get(k))[0])
+        ]
+        if _unbound:
+            logger.warning(
+                "[CapitalAuthority] publish_snapshot dropped unbound balances for %s", sorted(_unbound),
+            )
+            for k in _unbound:
+                new_balances.pop(k, None)
+            if not new_balances:
+                with self._lock:
+                    self._last_snapshot_publication = SnapshotPublicationStatus(
+                        accepted=False, stale=True, reason="unbound_balances_rejected",
+                        timestamp=None, expiry=None,
+                    )
+                return False
         open_exp = float(getattr(snapshot, "open_exposure_usd", 0.0))
         _raw_computed_at = getattr(snapshot, "computed_at", None)
         computed_at: datetime = (

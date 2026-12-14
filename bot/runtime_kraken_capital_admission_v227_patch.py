@@ -134,13 +134,10 @@ def _publish_same_cycle_provenance(
         # Rev 135: bind the admitted equity to the exact adapter/account that
         # produced the v184 proof; an unverifiable adapter records no binding,
         # which makes the observation unusable as a fallback (fail closed).
-        identity = getattr(guard, "_identity", None)
-        binding = None
-        if identity is not None and broker is not None:
-            try:
-                binding = identity.binding_for(broker, "kraken")
-            except Exception:
-                binding = None
+        # Rev 137: use the binding STAMPED when the proof was produced (v184
+        # already refuses a proof whose stamp no longer verifies); never derive
+        # a fresh binding for an older proof.
+        binding = getattr(broker, "_nija_v184_tradebalance_equity_binding", None)
         try:
             observation = observation_cls(
                 float(equity), observed_mono, float(proof_ts), sequence, binding

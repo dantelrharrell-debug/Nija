@@ -89,6 +89,8 @@ class _PositiveBroker:
 
     def __init__(self, balance: float) -> None:
         self._balance = balance
+        # Rev 137: a positive observation must be bound to an authenticated account.
+        self.authenticated_account_id = 'acct-fixture-1'
 
     def get_account_balance(self):
         return self._balance
