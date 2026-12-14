@@ -216,11 +216,13 @@ def _extract_rules(raw: Any) -> dict[str, Any]:
         _f(value.get("taker_fee")),
         _f(value.get("fee_taker")),
     )
-    precision = int(
-        _f(value.get("precision_decimals"), -1)
-        if value.get("precision_decimals") is not None
-        else _f(value.get("lot_precision"), -1)
-    )
+    # _f(None, -1) returns 0.0 (``float(None or 0.0)``), not the default, so a
+    # missing precision must be detected explicitly; otherwise it silently
+    # became 0 decimals and was never derived from the step size.
+    _precision_raw = value.get("precision_decimals")
+    if _precision_raw is None:
+        _precision_raw = value.get("lot_precision")
+    precision = int(_f(_precision_raw, -1)) if _precision_raw is not None else -1
     if precision < 0 and step > 0.0:
         precision = _precision_from_step(step)
 

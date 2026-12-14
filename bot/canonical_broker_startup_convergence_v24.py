@@ -85,7 +85,7 @@ def _writer_lineage() -> tuple[bool, str]:
     if heartbeat_active and (core_alive or state == "LIVE_PENDING_CONFIRMATION"):
         return True, f"lineage_ready_without_token generation={generation}"
     return False, "fencing_token_missing"
- 
+
 
 def _promote_recovered_runtime() -> None:
     generation = str(os.environ.get("NIJA_WRITER_LEASE_GENERATION", "") or "").strip()
@@ -460,6 +460,9 @@ def _start_kraken_recovery_coordinator() -> bool:
         _KRAKEN_RECOVERY_COORDINATOR_STARTED = True
 
     def coordinate() -> None:
+        # Without this the expiry reset below binds a local and the module
+        # guard stays True forever (coordinator could never be restarted).
+        global _KRAKEN_RECOVERY_COORDINATOR_STARTED
         marker = "20260726-kraken-recovery-coordinator-v31"
         deadline = time.monotonic() + max(
             120.0,

@@ -123,13 +123,13 @@ def _run_bootstrap_guard(snapshot: dict, ca_hydrated_after: bool):
 # Tests for snapshot_source field contract
 # ---------------------------------------------------------------------------
 
-def check_snapshot_source_live_exchange_when_broker_map_non_empty():
+def test_snapshot_source_live_exchange_when_broker_map_non_empty():
     broker_map = {"kraken": _StubBroker()}
     snap_source = "live_exchange" if broker_map else "placeholder"
     assert snap_source == "live_exchange", f"Expected 'live_exchange', got {snap_source!r}"
 
 
-def check_snapshot_source_placeholder_when_broker_map_empty():
+def test_snapshot_source_placeholder_when_broker_map_empty():
     broker_map: dict = {}
     snap_source = "live_exchange" if broker_map else "placeholder"
     assert snap_source == "placeholder", f"Expected 'placeholder', got {snap_source!r}"
@@ -139,7 +139,7 @@ def check_snapshot_source_placeholder_when_broker_map_empty():
 # Tests for the bootstrap guard logic
 # ---------------------------------------------------------------------------
 
-def check_valid_snapshot_accepted_and_logged():
+def test_valid_snapshot_accepted_and_logged():
     snapshot = {
         "ready": 1.0,
         "total_capital": 500.0,
@@ -159,7 +159,7 @@ def check_valid_snapshot_accepted_and_logged():
     assert not bootstrap_phase, "_bootstrap_phase should be False after valid snapshot"
 
 
-def check_zero_valid_brokers_rejects_snapshot():
+def test_zero_valid_brokers_rejects_snapshot():
     snapshot = {
         "ready": 0.0,
         "total_capital": 0.0,
@@ -179,7 +179,7 @@ def check_zero_valid_brokers_rejects_snapshot():
     assert bootstrap_phase, "_bootstrap_phase should remain True"
 
 
-def check_placeholder_source_rejects_snapshot():
+def test_placeholder_source_rejects_snapshot():
     snapshot = {
         "ready": 0.0,
         "total_capital": 0.0,
@@ -199,7 +199,7 @@ def check_placeholder_source_rejects_snapshot():
     assert bootstrap_phase, "_bootstrap_phase should remain True"
 
 
-def check_no_hydration_gate_respected():
+def test_no_hydration_gate_respected():
     snapshot = {
         "ready": 1.0,
         "total_capital": 500.0,
@@ -213,10 +213,10 @@ def check_no_hydration_gate_respected():
 
 
 if __name__ == "__main__":
-    check_snapshot_source_live_exchange_when_broker_map_non_empty()
-    check_snapshot_source_placeholder_when_broker_map_empty()
-    check_valid_snapshot_accepted_and_logged()
-    check_zero_valid_brokers_rejects_snapshot()
-    check_placeholder_source_rejects_snapshot()
-    check_no_hydration_gate_respected()
+    test_snapshot_source_live_exchange_when_broker_map_non_empty()
+    test_snapshot_source_placeholder_when_broker_map_empty()
+    test_valid_snapshot_accepted_and_logged()
+    test_zero_valid_brokers_rejects_snapshot()
+    test_placeholder_source_rejects_snapshot()
+    test_no_hydration_gate_respected()
     print("✅ test_first_valid_capital_snapshot passed")

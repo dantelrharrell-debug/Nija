@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -55,9 +56,19 @@ def heartbeat_max_age_s() -> float:
         value = max(5.0, float(raw or 120.0))
     except (TypeError, ValueError):
         value = 120.0
-    # Keep the legacy knob synchronized for diagnostics/backward compatibility.
-    os.environ["NIJA_RUNTIME_AUTHORITY_CONVERGENCE_HEARTBEAT_MAX_AGE_S"] = str(value)
     return value
+
+
+def _convergence_max_age_s() -> float:
+    """Preserve convergence's own limit without relaxing writer freshness."""
+    raw = os.environ.get("NIJA_RUNTIME_AUTHORITY_CONVERGENCE_HEARTBEAT_MAX_AGE_S", "90")
+    try:
+        configured = float(raw or 90.0)
+    except (ValueError, OverflowError):
+        configured = 90.0
+    if not math.isfinite(configured):
+        configured = 90.0
+    return min(heartbeat_max_age_s(), max(5.0, configured))
 
 
 def _marker_path() -> Path:
@@ -99,7 +110,9 @@ def refresh_heartbeat(*, source: str, generation: int | None = None) -> float:
         return 0.0
 
     with _LOCK:
-        epoch_ts = time.time()
+        # Quantize once to the 6-decimal precision published to env telemetry so
+        # env, marker and canonical state carry a bit-identical epoch.
+        epoch_ts = round(time.time(), 6)
         mono_ts = time.monotonic()
         _write_marker(epoch_ts)
         os.environ["NIJA_WRITER_HEARTBEAT_ACTIVE"] = "1"
@@ -340,10 +353,10 @@ def _patch_runtime_authority_convergence(module: ModuleType) -> None:
         healthy, _now, _ts, age_s, authoritative = heartbeat_check(
             source="runtime_authority_convergence"
         )
-        max_age = heartbeat_max_age_s()
+        max_age = _convergence_max_age_s()
         if not authoritative:
             return False, "heartbeat_uninitialized"
-        if not healthy:
+        if not healthy or not math.isfinite(age_s) or age_s > max_age:
             return False, f"heartbeat_stale age_s={age_s:.1f} max_age_s={max_age:.1f}"
         return True, f"heartbeat_ready age_s={age_s:.1f} generation={generation}"
 

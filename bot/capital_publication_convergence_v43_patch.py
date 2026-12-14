@@ -226,6 +226,7 @@ def _augment_snapshot(snapshot: Any) -> Tuple[Any, Dict[str, Dict[str, Any]]]:
         if _num(value) > 0.0
     }
     additions: Dict[str, Dict[str, Any]] = {}
+    new_bindings: Dict[str, Any] = {}
     for broker_id in _ALLOWED_BROKERS:
         if broker_id in merged:
             continue
@@ -241,6 +242,25 @@ def _augment_snapshot(snapshot: Any) -> Tuple[Any, Dict[str, Dict[str, Any]]]:
                 age_s,
             )
             continue
+        # Rev 137: the cached observation must belong to THIS connected adapter.
+        guard = _guard()
+        ident = getattr(guard, "_identity", None)
+        with getattr(guard, "_OBSERVATION_LOCK", threading.Lock()):
+            obs = getattr(guard, "_OBSERVATIONS", {}).get(broker_id)
+        obs_binding = getattr(obs, "binding", None)
+        id_ok = False
+        if ident is not None and obs_binding is not None:
+            try:
+                id_ok = bool(ident.verify(obs_binding, ident.binding_for(instance, broker_id))[0])
+            except Exception:
+                id_ok = False
+        if not id_ok:
+            LOGGER.warning(
+                "CAPITAL_PUBLICATION_V43_OMITTED marker=%s broker=%s reason=observation_identity_mismatch",
+                MARKER, broker_id,
+            )
+            continue
+        new_bindings[broker_id] = obs_binding
         merged[broker_id] = value
         additions[broker_id] = {
             "value": value,
@@ -272,6 +292,10 @@ def _augment_snapshot(snapshot: Any) -> Tuple[Any, Dict[str, Dict[str, Any]]]:
             broker_balances=dict(merged),
             broker_count=broker_count,
             expected_brokers=expected,
+            **(
+                {"broker_bindings": {**dict(getattr(snapshot, "broker_bindings", {}) or {}), **new_bindings}}
+                if hasattr(snapshot, "broker_bindings") else {}
+            ),
         )
     except Exception as exc:
         LOGGER.warning(

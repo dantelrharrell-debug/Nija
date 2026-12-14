@@ -11,6 +11,8 @@ from bot import capital_refresh_stall_guard_v35 as guard
 class _Broker:
     def __init__(self, value=None, release=None, error=None):
         self._last_known_balance = value
+        # Rev 135: observations are reusable only for an authenticated identity.
+        self.authenticated_account_id = "fixture-account-v35"
         self._release = release
         self._error = error
         self.started = threading.Event()
@@ -25,13 +27,35 @@ class _Broker:
 
 
 class CapitalRefreshSharedDeadlineTests(unittest.TestCase):
-    def test_okx_timeout_override_can_be_longer(self):
+    def setUp(self):
+        # Exercise this suite against a clean process-local cache per scenario.
+        # Save the original objects so an integrated test's state is not erased.
+        for name in ("_IN_FLIGHT", "_BROKER_SEQUENCE", "_OBSERVATIONS",
+                     "_LAST_TIMEOUT_LOGGED", "_WAS_TIMING_OUT"):
+            fixture = patch.object(guard, name, {})
+            fixture.start()
+            self.addCleanup(fixture.stop)
+        fixture = patch.object(guard, "_REFRESH_CONTEXT", threading.local())
+        fixture.start()
+        self.addCleanup(fixture.stop)
+        guard._begin_refresh_context()
+
+    def _observe(self, venue, broker):
+        batch = guard._BalanceFetchBatch({venue: broker})
+        self.assertEqual(batch.result_for(venue, broker), broker._last_known_balance)
+        batch._flights[venue].thread.join(1.0)
+        self.assertFalse(batch._flights[venue].thread.is_alive())
+        return guard._OBSERVATIONS[venue]
+
+    def test_okx_timeout_override_can_be_longer_than_generic(self):
         with patch.dict(os.environ, {
             "NIJA_CAPITAL_BROKER_FETCH_TIMEOUT_S": "8.0",
             "NIJA_CAPITAL_OKX_FETCH_TIMEOUT_S": "10.0",
         }, clear=False):
             self.assertEqual(10.0, guard._broker_timeout_seconds("okx"))
-            self.assertEqual(8.0, guard._broker_timeout_seconds("coinbase"))
+            self.assertEqual(8.0, guard._broker_timeout_seconds("alpaca"))
+            with patch.dict(os.environ, {"NIJA_CAPITAL_COINBASE_FETCH_TIMEOUT_S": ""}):
+                self.assertEqual(180.0, guard._broker_timeout_seconds("coinbase"))
 
     def test_all_fetches_start_concurrently_with_independent_timeouts(self):
         """All venue fetches begin together; each gets its own independent deadline.
@@ -75,8 +99,11 @@ class CapitalRefreshSharedDeadlineTests(unittest.TestCase):
         batch = guard._BalanceFetchBatch(brokers)
 
         self.assertEqual(batch.result_for("okx", brokers["okx"]), 42.0)
-        with self.assertRaisesRegex(RuntimeError, "venue failed"):
-            batch.result_for("coinbase", brokers["coinbase"])
+        self.assertEqual(batch.result_for("coinbase", brokers["coinbase"]), 0.0)
+        status = guard.current_refresh_fallback_status()
+        self.assertEqual(status["excluded_brokers"]["coinbase"]["reason"], "exception:RuntimeError")
+        self.assertFalse(status["all_recent"])
+        self.assertNotIn("coinbase", status["brokers"])
 
     def test_patch_prefetches_before_sequential_pipeline_reads(self):
         guard._IN_FLIGHT.clear()
@@ -104,9 +131,9 @@ class CapitalRefreshSharedDeadlineTests(unittest.TestCase):
 
     def test_fallback_context_is_visible_during_pipeline_only(self):
         release = threading.Event()
-        broker = _Broker(12.0, release)
-        # Provide a valid timestamp so the cache is accepted as fallback.
-        setattr(broker, guard._LIVE_BALANCE_OBSERVED_AT, time.monotonic() - 5.0)
+        broker = _Broker(12.0)
+        observation = self._observe("okx", broker)
+        broker._release = release
 
         class Coordinator:
             def _pipeline(self, broker_map, trigger, open_exposure_usd):
@@ -118,24 +145,31 @@ class CapitalRefreshSharedDeadlineTests(unittest.TestCase):
         self.assertTrue(guard._patch(module))
 
         try:
-            with patch.object(guard, "_timeout_seconds", return_value=0.05):
+            with patch.object(guard, "_broker_timeout_seconds", return_value=0.05):
                 with patch.object(guard, "_cycle_deadline_seconds", return_value=2.05):
                     result = Coordinator()._pipeline({"okx": broker}, "test", 0.0)
         finally:
             release.set()
         self.assertEqual(result, (12.0, True))
+        self.assertFalse(guard._REFRESH_CONTEXT.in_refresh)
+        status = guard.current_refresh_fallback_status()
+        self.assertTrue(status["all_recent"])
+        self.assertEqual(status["brokers"]["okx"]["observed_epoch"], observation.observed_epoch)
+        with guard._IN_FLIGHT_LOCK:
+            flight = guard._IN_FLIGHT.get("okx")
+        if flight is not None:
+            flight.thread.join(1.0)
+            self.assertFalse(flight.thread.is_alive())
+        broker._release = None
+        self.assertEqual(Coordinator()._pipeline({"okx": broker}, "test", 0.0), (12.0, False))
         self.assertFalse(guard.current_refresh_used_fallback())
 
     def test_recent_live_balance_fallback_remains_within_freshness_ttl(self):
         guard._IN_FLIGHT.clear()
         guard._BROKER_SEQUENCE.clear()
         broker = _Broker(12.0)
-        live_batch = guard._BalanceFetchBatch({"okx": broker})
-        self.assertEqual(live_batch.result_for("okx", broker), 12.0)
-        self.assertGreater(
-            getattr(broker, guard._LIVE_BALANCE_OBSERVED_AT, 0.0),
-            0.0,
-        )
+        observation = self._observe("okx", broker)
+        self.assertGreater(observation.observed_monotonic, 0.0)
 
         guard._IN_FLIGHT.clear()
         guard._BROKER_SEQUENCE.clear()
@@ -144,13 +178,14 @@ class CapitalRefreshSharedDeadlineTests(unittest.TestCase):
         try:
             guard._REFRESH_CONTEXT.used_fallback = False
             guard._REFRESH_CONTEXT.fallback_brokers = {}
-            with patch.object(guard, "_timeout_seconds", return_value=0.05):
+            with patch.object(guard, "_broker_timeout_seconds", return_value=0.05):
                 with patch.object(guard, "_cycle_deadline_seconds", return_value=2.05):
                     cached_batch = guard._BalanceFetchBatch({"okx": broker})
                     self.assertEqual(cached_batch.result_for("okx", broker), 12.0)
             status = guard.current_refresh_fallback_status(90.0)
         finally:
             release.set()
+            cached_batch._flights["okx"].thread.join(1.0)
             guard._REFRESH_CONTEXT.used_fallback = False
             guard._REFRESH_CONTEXT.fallback_brokers = {}
 
@@ -159,31 +194,27 @@ class CapitalRefreshSharedDeadlineTests(unittest.TestCase):
         self.assertIn("okx", status["brokers"])
 
     def test_expired_live_balance_fallback_rejected(self):
-        """A cache entry outside the configured TTL must be rejected (TimeoutError).
-
-        This reflects the new strict validation: a stale cache is not safer than
-        no cache — the broker is simply excluded from valid_brokers.
-        """
+        """An expired confirmed observation must be excluded, never reported live."""
         release = threading.Event()
-        broker = _Broker(12.0, release)
-        setattr(
-            broker,
-            guard._LIVE_BALANCE_OBSERVED_AT,
-            time.monotonic() - 120.0,
+        broker = _Broker(12.0)
+        saved = self._observe("okx", broker)
+        guard._OBSERVATIONS["okx"] = saved._replace(
+            observed_monotonic=saved.observed_monotonic - 120.0,
+            observed_epoch=saved.observed_epoch - 120.0,
         )
+        broker._release = release
         try:
-            guard._REFRESH_CONTEXT.used_fallback = False
-            guard._REFRESH_CONTEXT.fallback_brokers = {}
-            with patch.object(guard, "_timeout_seconds", return_value=0.05):
-                with patch.object(guard, "_cycle_deadline_seconds", return_value=2.05):
-                    with patch.object(guard, "_freshness_ttl_seconds", return_value=90.0):
-                        batch = guard._BalanceFetchBatch({"okx": broker})
-                        with self.assertRaises(TimeoutError):
-                            batch.result_for("okx", broker)
+            with patch.object(guard, "_broker_timeout_seconds", return_value=0.05):
+                with patch.object(guard, "_freshness_ttl_seconds", return_value=90.0):
+                    batch = guard._BalanceFetchBatch({"okx": broker})
+                    self.assertEqual(batch.result_for("okx", broker), 0.0)
+            status = guard.current_refresh_fallback_status()
+            self.assertIn("okx", status["excluded_brokers"])
+            self.assertFalse(status["all_recent"])
+            self.assertNotIn("okx", status["brokers"])
         finally:
             release.set()
-            guard._REFRESH_CONTEXT.used_fallback = False
-            guard._REFRESH_CONTEXT.fallback_brokers = {}
+            batch._flights["okx"].thread.join(1.0)
 
 
 if __name__ == "__main__":

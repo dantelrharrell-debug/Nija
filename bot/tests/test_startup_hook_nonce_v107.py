@@ -25,6 +25,12 @@ def test_nonce_rebuild_coalesces_live_singleton(monkeypatch):
     module._nonce_manager = None
     module.rebuild_nonce_manager = rebuild
     monkeypatch.setitem(sys.modules, "bot.global_kraken_nonce", module)
+    # ``from bot import global_kraken_nonce`` prefers the package attribute over
+    # sys.modules; once any earlier test imported the real module that attribute
+    # exists and would shadow this fake (order-dependent failure).
+    import bot as _bot_pkg
+
+    monkeypatch.setattr(_bot_pkg, "global_kraken_nonce", module, raising=False)
 
     patch = importlib.import_module("bot.startup_hook_nonce_v107_patch")
     patch._INSTALLED = False
@@ -57,6 +63,12 @@ def test_nonce_rebuild_serializes_racing_callers(monkeypatch):
     module._nonce_manager = None
     module.rebuild_nonce_manager = rebuild
     monkeypatch.setitem(sys.modules, "bot.global_kraken_nonce", module)
+    # ``from bot import global_kraken_nonce`` prefers the package attribute over
+    # sys.modules; once any earlier test imported the real module that attribute
+    # exists and would shadow this fake (order-dependent failure).
+    import bot as _bot_pkg
+
+    monkeypatch.setattr(_bot_pkg, "global_kraken_nonce", module, raising=False)
 
     patch = importlib.reload(importlib.import_module("bot.startup_hook_nonce_v107_patch"))
     assert patch.install() is True

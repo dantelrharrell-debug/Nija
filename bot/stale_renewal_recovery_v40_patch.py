@@ -275,7 +275,7 @@ def _patch_nonblocking_core_recovery(cls: type) -> bool:
     current = getattr(cls, "_recover_core_thread_registration", None)
     if not callable(current):
         return False
-    if bool(getattr(current, _RECOVERY_PATCH_ATTR, False)):
+    if getattr(current, _RECOVERY_PATCH_ATTR, False) is True:
         return True
     original = current
 

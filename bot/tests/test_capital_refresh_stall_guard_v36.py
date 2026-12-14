@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import threading
 import time
+import types
 import sys
 from pathlib import Path
 
@@ -31,8 +32,11 @@ def test_reused_inflight_fetch_reuses_same_queue(monkeypatch):
 def test_recent_confirmed_observation_used_with_original_age(monkeypatch):
     _reset(); monkeypatch.setenv("NIJA_CAPITAL_FRESHNESS_TTL_S", "90")
     now_mono = time.monotonic(); now_epoch = time.time()
-    cap._OBSERVATIONS["okx"] = cap._Observation(144.96, now_mono - 12.0, now_epoch - 12.0, 7)
-    batch = object.__new__(cap._BalanceFetchBatch); value = batch._handle_failure("okx", "timeout")
+    adapter = types.SimpleNamespace(authenticated_account_id="fixture-okx-account")
+    bound = cap._identity.binding_for(adapter, "okx")
+    cap._OBSERVATIONS["okx"] = cap._Observation(144.96, now_mono - 12.0, now_epoch - 12.0, 7, bound)
+    batch = object.__new__(cap._BalanceFetchBatch); batch._bindings = {"okx": bound}
+    value = batch._handle_failure("okx", "timeout")
     assert value == 144.96
     status = cap.current_refresh_fallback_status(); row = status["brokers"]["okx"]
     assert 10.0 <= row["age_s"] <= 20.0

@@ -214,16 +214,17 @@ def test_claim_token_survives_disabled_and_unverified_payment(tmp_path, monkeypa
 
     sid = "cs_claim_only_once"
     token = tokens.mint(sid)
-    claim_url = f"/course-portal/claim?token={token}"
+    claim_url = "/course-portal/claim"
+    claim = {"token": token}
 
     # Disabled delivery must not consume the token.
-    assert client.get(claim_url, base_url="https://localhost").status_code == 403
+    assert client.post(claim_url, data=claim, base_url="https://localhost").status_code == 403
     assert tokens.inspect_unconsumed(token) == sid
 
     # Even when the portal is up, an unverified payment cannot burn the link.
     monkeypatch.setenv("NIJA_COURSE_DELIVERY_ENABLED", "true")
     monkeypatch.setattr(portal, "_valid_paid", lambda _sid: None)
-    assert client.get(claim_url, base_url="https://localhost").status_code == 403
+    assert client.post(claim_url, data=claim, base_url="https://localhost").status_code == 403
     assert tokens.inspect_unconsumed(token) == sid
 
     # Upon authoritative payment verification the token works exactly once.
@@ -233,14 +234,43 @@ def test_claim_token_survives_disabled_and_unverified_payment(tmp_path, monkeypa
     probe = client.head(claim_url, base_url="https://localhost")
     assert probe.status_code == 204 and not probe.data
     assert "Set-Cookie" not in probe.headers and tokens.inspect_unconsumed(token) == sid
-    accepted = client.get(claim_url, base_url="https://localhost")
+    accepted = client.post(claim_url, data=claim, base_url="https://localhost")
     assert accepted.status_code == 303
     assert accepted.headers["Location"] == "/course-portal/library"
     assert tokens.inspect_unconsumed(token) is None
-    assert client.get(claim_url, base_url="https://localhost").status_code == 403
+    assert client.post(claim_url, data=claim, base_url="https://localhost").status_code == 403
 
 
 
+
+
+def test_claim_page_never_carries_the_secret_and_legacy_query_tokens_are_retired(tmp_path, monkeypatch):
+    """Rev 137: secrets travel in the fragment/POST body; a query-string token is burned, not honoured."""
+    import billing_service as billing
+    import course_portal as portal
+    from billing_service_store import BillingServiceStore
+
+    monkeypatch.setenv("BILLING_DATABASE_URL", f"sqlite:///{tmp_path / 'claim2.db'}")
+    monkeypatch.setenv("NIJA_COURSE_SESSION_SECRET", "test-session-secret-" * 4)
+    monkeypatch.setenv("NIJA_COURSE_DELIVERY_ENABLED", "true")
+    monkeypatch.setattr(portal.PortalStore, "has_bundle", lambda self: True)
+    monkeypatch.setattr(portal, "_valid_paid", lambda _sid: {"customer_email": "buyer@example.com"})
+    app = billing.create_app(BillingServiceStore(f"sqlite:///{tmp_path / 'claim2.db'}"))
+    client = app.test_client()
+    tokens = app.config["COURSE_PORTAL_STORE"]
+    token = tokens.mint("cs_claim_legacy")
+
+    page = client.get("/course-portal/claim", base_url="https://localhost")
+    assert page.status_code == 200 and token not in page.get_data(as_text=True)
+    assert "location.hash" in page.get_data(as_text=True)
+    assert page.headers["Referrer-Policy"] == "no-referrer"
+
+    legacy = client.get("/course-portal/claim?token=" + token, base_url="https://localhost")
+    assert legacy.status_code == 403 and token not in legacy.get_data(as_text=True)
+    assert "Set-Cookie" not in legacy.headers
+    assert tokens.inspect_unconsumed(token) is None          # exposed token is retired
+    assert client.post("/course-portal/claim", data={"token": token},
+                       base_url="https://localhost").status_code == 403
 def _synthetic_private_course_bundle(monkeypatch):
     import course_portal as course
     files = {
@@ -636,11 +666,11 @@ def test_sandbox_course_email_never_leaves_resend_simulated_recipient(monkeypatc
     for address in ["previous.test.buyer@example.org", "admin@nijaaitrading.com",
                     "delivered@resend.dev.evil.example", "bounced@resend.dev"]:
         with pytest.raises(RuntimeError, match="sandbox_simulator_recipient_required"):
-            course._email_access(address, "cs_test_paid", "fake-token", delivery=True)
+            course._email_access(address, "cs_test_paid", "F" * 43, delivery=True)
     assert calls == [], "Blocked customer mail must not reach provider"
 
     provider_id = course._email_access("DELIVERED@RESEND.DEV", "cs_test_paid",
-                                        "fake-token", delivery=True)
+                                        "F" * 43, delivery=True)
     assert provider_id == "simulated_accepted"
     assert len(calls) == 1
     assert calls[0][0] == "https://api.resend.com/emails"

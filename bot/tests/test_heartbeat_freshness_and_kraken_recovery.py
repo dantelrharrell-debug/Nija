@@ -18,6 +18,43 @@ import types
 # Helpers
 # ---------------------------------------------------------------------------
 
+
+def _scoped_module(real, **overrides):
+    """Copy of ``real`` with overrides, to patch only the module under test.
+
+    Patching ``module.time.sleep`` / ``module.threading.Thread`` mutates the
+    process-global modules, turning every other daemon worker's sleep into a
+    no-op (hot spin on kill_switch.get_status -> test hangs) and replacing
+    Thread for unrelated code. Binding a scoped copy to the module avoids that.
+    """
+    import types as _types
+
+    ns = _types.SimpleNamespace(**{k: getattr(real, k) for k in dir(real) if not k.startswith("__")})
+    for k, v in overrides.items():
+        setattr(ns, k, v)
+    return ns
+
+
+def _fast_time(sleeps):
+    """Module-scoped virtual clock: ``sleep`` records and advances ``monotonic``.
+
+    A bare no-op sleep makes the recovery loop spin against a real-time deadline
+    (hundreds of thousands of log lines), which looked like a hang.
+    """
+    offset = [0.0]
+
+    def _sleep(seconds):
+        sleeps.append(seconds)
+        offset[0] += float(seconds)
+
+    return _scoped_module(
+        time,
+        sleep=_sleep,
+        monotonic=lambda: time.monotonic() + offset[0],
+        time=lambda: time.time() + offset[0],
+    )
+
+
 def _load_tsm():
     existing = sys.modules.get("bot.trading_state_machine")
     if existing is not None:
@@ -34,34 +71,34 @@ def _load_v24():
 # ---------------------------------------------------------------------------
 
 class TestHeartbeatFreshness:
-    """_writer_heartbeat_gate uses NIJA_WRITER_HEARTBEAT_MAX_AGE_S default 90 s."""
+    """_writer_heartbeat_gate uses NIJA_WRITER_HEARTBEAT_MAX_AGE_S default 120 s (single canonical policy)."""
 
     def test_default_max_age_is_90(self, monkeypatch):
-        """Default NIJA_WRITER_HEARTBEAT_MAX_AGE_S must be 90 s (3× the 30 s interval)."""
+        """Default NIJA_WRITER_HEARTBEAT_MAX_AGE_S is 120 s (see heartbeat_max_age_s)."""
         monkeypatch.delenv("NIJA_WRITER_HEARTBEAT_MAX_AGE_S", raising=False)
         monkeypatch.setenv("NIJA_ENFORCE_WRITER_HEARTBEAT_GATE", "true")
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ACTIVE", "1")
-        # Set ALIVE_TS to exactly 60 seconds ago — must pass with 90 s max age.
+        # 60 s old must pass under the 120 s default.
         alive_ts = time.time() - 60.0
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ALIVE_TS", str(alive_ts))
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_BOOTSTRAP_PENDING", "0")
 
         tsm = _load_tsm()
         ok, detail = tsm._writer_heartbeat_gate()
-        assert ok, f"60 s old heartbeat should pass 90 s gate, got: {detail}"
+        assert ok, f"60 s old heartbeat should pass 120 s gate, got: {detail}"
 
-    def test_heartbeat_stale_after_90s(self, monkeypatch):
-        """ALIVE_TS older than 90 s must fail even with default max age."""
+    def test_heartbeat_stale_after_default_max_age(self, monkeypatch):
+        """ALIVE_TS older than the 120 s default must fail (150 s old here)."""
         monkeypatch.delenv("NIJA_WRITER_HEARTBEAT_MAX_AGE_S", raising=False)
         monkeypatch.setenv("NIJA_ENFORCE_WRITER_HEARTBEAT_GATE", "true")
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ACTIVE", "1")
-        alive_ts = time.time() - 100.0  # 100 s ago
+        alive_ts = time.time() - 150.0  # 150 s ago
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ALIVE_TS", str(alive_ts))
         monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_BOOTSTRAP_PENDING", "0")
 
         tsm = _load_tsm()
         ok, detail = tsm._writer_heartbeat_gate()
-        assert not ok, "100 s old heartbeat should fail 90 s gate"
+        assert not ok, "150 s old heartbeat should fail 120 s gate"
         assert "writer_heartbeat_stale" in detail
 
     def test_loop_refreshes_alive_ts_on_failure_iteration(self, monkeypatch):
@@ -142,7 +179,7 @@ class TestKrakenRecoveryRestart:
 
         monkeypatch.setattr(module, "_writer_lineage", _fake_lineage)
         sleeps: list[float] = []
-        monkeypatch.setattr(module.time, "sleep", lambda s: sleeps.append(s))
+        monkeypatch.setattr(module, "time", _fast_time(sleeps))
 
         class _ImmediateThread:
             def __init__(self, target, **_kwargs):
@@ -151,7 +188,7 @@ class TestKrakenRecoveryRestart:
             def start(self):
                 self.target()
 
-        monkeypatch.setattr(module.threading, "Thread", _ImmediateThread)
+        monkeypatch.setattr(module, "threading", _scoped_module(threading, Thread=_ImmediateThread))
 
         result = module._start_kraken_authenticated_recovery(object())
         assert result is True
@@ -176,7 +213,7 @@ class TestKrakenRecoveryRestart:
         monkeypatch.setenv("NIJA_KRAKEN_RECOVERY_COORDINATOR_WINDOW_S", "1")
 
         sleeps: list[float] = []
-        monkeypatch.setattr(module.time, "sleep", lambda s: sleeps.append(s))
+        monkeypatch.setattr(module, "time", _fast_time(sleeps))
 
         class _ImmediateThread:
             def __init__(self, target, **_kwargs):
@@ -185,7 +222,7 @@ class TestKrakenRecoveryRestart:
             def start(self):
                 self.target()
 
-        monkeypatch.setattr(module.threading, "Thread", _ImmediateThread)
+        monkeypatch.setattr(module, "threading", _scoped_module(threading, Thread=_ImmediateThread))
 
         result = module._start_kraken_recovery_coordinator()
         assert result is True
@@ -204,8 +241,11 @@ class TestKrakenRecoveryRestart:
         monkeypatch.setenv("NIJA_KRAKEN_RECOVERY_INTERVAL_S", "1")
         monkeypatch.setenv("NIJA_KRAKEN_RECOVERY_WINDOW_S", "60")
 
-        lineage_calls = iter([(True, "lineage_ready generation=5")])
-        monkeypatch.setattr(module, "_writer_lineage", lambda: next(lineage_calls))
+        # Production consults lineage in both the recovery loop and
+        # _prepare_canonical_manager, so a single-shot iterator is exhausted.
+        monkeypatch.setattr(
+            module, "_writer_lineage", lambda: (True, "lineage_ready generation=5")
+        )
 
         connect_calls: list[bool] = []
 
@@ -289,7 +329,7 @@ class TestKrakenRecoveryRestart:
         monkeypatch.setattr(module.importlib, "import_module", _fake_import)
 
         sleeps: list[float] = []
-        monkeypatch.setattr(module.time, "sleep", lambda s: sleeps.append(s))
+        monkeypatch.setattr(module, "time", _fast_time(sleeps))
 
         class _ImmediateThread:
             def __init__(self, target, **_kwargs):
@@ -298,7 +338,7 @@ class TestKrakenRecoveryRestart:
             def start(self):
                 self.target()
 
-        monkeypatch.setattr(module.threading, "Thread", _ImmediateThread)
+        monkeypatch.setattr(module, "threading", _scoped_module(threading, Thread=_ImmediateThread))
 
         module._start_kraken_authenticated_recovery(manager)
 
@@ -392,7 +432,7 @@ class TestKrakenRecoveryRestart:
             return real_import(name)
 
         monkeypatch.setattr(module.importlib, "import_module", _fake_import)
-        monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+        monkeypatch.setattr(module, "time", _fast_time([]))
 
         class _ImmediateThread:
             def __init__(self, target, **_kwargs):
@@ -401,7 +441,7 @@ class TestKrakenRecoveryRestart:
             def start(self):
                 self.target()
 
-        monkeypatch.setattr(module.threading, "Thread", _ImmediateThread)
+        monkeypatch.setattr(module, "threading", _scoped_module(threading, Thread=_ImmediateThread))
 
         assert module._start_kraken_authenticated_recovery(manager) is True
         assert calls[:2] == ["register_global", "products"], calls

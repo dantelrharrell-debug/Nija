@@ -4,6 +4,7 @@ import importlib.util
 import logging
 import sys
 import threading
+import types
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -29,6 +30,7 @@ hotfix._patch_guard(guard)
 class _Broker:
     def __init__(self, value=None, release=None):
         self._last_known_balance = value
+        self.authenticated_account_id = "fixture-account-v37"  # Rev 135
         self._balance_fetch_errors = 0
         self._release = release
         self.calls = 0
@@ -114,13 +116,17 @@ def test_timeout_without_any_usable_payload_is_excluded():
 def test_fallback_age_uses_monotonic_not_wall_clock():
     _reset()
     now_mono = time.monotonic()
+    adapter = types.SimpleNamespace(authenticated_account_id="fixture-coinbase-account")
+    bound = guard._identity.binding_for(adapter, "coinbase")
     guard._OBSERVATIONS["coinbase"] = guard._Observation(
         50.0,
         now_mono - 5.0,
         time.time() - 999999.0,
         1,
+        bound,
     )
     batch = object.__new__(guard._BalanceFetchBatch)
+    batch._bindings = {"coinbase": bound}
     batch._nija_v37_resolved = {}
     batch._nija_v37_lock = threading.Lock()
     batch._flights = {}
@@ -143,3 +149,43 @@ def test_success_telemetry_contains_decision(caplog):
     assert "CAPITAL_REFRESH_DECISION" in text
     assert "broker=coinbase" in text
     assert "include=true" in text
+
+
+# --- Rev 135: identity-bound sticky fallback ---------------------------------
+
+def _fetch_v37(adapter, venue="coinbase"):
+    batch = guard._BalanceFetchBatch({venue: adapter})
+    out = batch.result_for(venue, adapter)
+    for flight in batch._flights.values():
+        flight.thread.join(1.0)
+    return out
+
+
+def test_v37_sticky_fallback_rejects_replacement_adapter_same_label():
+    _reset()
+    old = _Broker(88.0)
+    assert _fetch_v37(old) == 88.0
+    new = _Broker(None)
+    new.get_account_balance = lambda: (_ for _ in ()).throw(RuntimeError("down"))
+    assert _fetch_v37(new) == 0.0
+    status = guard.current_refresh_fallback_status()
+    assert "coinbase" in status["excluded_brokers"]
+    assert status["all_recent"] is False
+
+
+def test_v37_sticky_fallback_rejects_in_place_account_switch():
+    _reset()
+    adapter = _Broker(88.0)
+    assert _fetch_v37(adapter) == 88.0
+    adapter.authenticated_account_id = "someone-else"
+    adapter.get_account_balance = lambda: (_ for _ in ()).throw(RuntimeError("down"))
+    assert _fetch_v37(adapter) == 0.0
+    assert "coinbase" in guard.current_refresh_fallback_status()["excluded_brokers"]
+
+
+def test_v37_sticky_fallback_still_serves_same_identity():
+    _reset()
+    adapter = _Broker(88.0)
+    assert _fetch_v37(adapter) == 88.0
+    adapter.get_account_balance = lambda: (_ for _ in ()).throw(RuntimeError("down"))
+    assert _fetch_v37(adapter) == 88.0

@@ -12,7 +12,7 @@ from unittest import mock
 
 class WriterRecoveryEpochCoreV81Tests(unittest.TestCase):
     def setUp(self) -> None:
-        self.mod = importlib.import_module("bot.writer_recovery_epoch_core_v81_patch")
+        self.mod = importlib.import_module("bot.writer_recovery_epoch_core_v81_impl")
         self.saved = dict(os.environ)
 
     def tearDown(self) -> None:
