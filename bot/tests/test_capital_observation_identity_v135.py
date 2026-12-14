@@ -280,3 +280,51 @@ def test_authority_pushed_feed_clears_binding():
     auth = _authority_with(Adapter(250.0, who="acct-A"))
     auth.force_accept_feed("coinbase", 10.0)
     assert auth.get_broker_binding("coinbase") is None
+
+
+# --- Rev 136: late workers, real SDK client compatibility ---------------------
+
+def test_late_worker_of_replaced_adapter_cannot_overwrite_newer_observation():
+    gate = threading.Event()
+
+    class Slow(Adapter):
+        def get_account_balance(self):
+            gate.wait(2.0)
+            return self.value
+
+    old, new = Slow(99.0, who="acct-A"), Adapter(20.0, who="acct-B")
+    b_old = g._BalanceFetchBatch({"coinbase": old})        # sequence 1, still in flight
+    assert _fetch(new) == 20.0                             # sequence 2 completes first
+    gate.set()
+    b_old._flights["coinbase"].thread.join(2.0)
+    obs = g._OBSERVATIONS["coinbase"]
+    assert obs.value == 20.0 and obs.sequence == 2
+    assert obs.binding == ident.binding_for(new, "coinbase")
+
+
+def test_okx_real_client_has_authenticated_identity_and_detects_rotation():
+    bm = pytest.importorskip("bot.broker_manager")
+    client = bm._OKXRestClient("OKXFIXTUREKEY1", "OKXFIXTURESECRET", "OKXPASS", simulated=True)
+    adapter = types.SimpleNamespace(broker_type="okx", account_type="PLATFORM", user_id=None, client=client)
+    first, reason = ident.describe(adapter, "okx")
+    assert first is not None and first.authenticated and reason == "ok"
+    adapter.client = bm._OKXRestClient("OKXFIXTUREKEY2", "OKXFIXTURESECRET", "OKXPASS", simulated=True)
+    second, _ = ident.describe(adapter, "okx")
+    assert second.credential_fp != first.credential_fp
+    assert not ident.verify(first, second)[0]
+
+
+def test_kraken_and_coinbase_sdk_clients_have_authenticated_identity():
+    krakenex = pytest.importorskip("krakenex")
+    adapter = types.SimpleNamespace(broker_type="kraken", account_type="PLATFORM", user_id=None,
+                                    account_identifier="PLATFORM",
+                                    api=krakenex.API(key="KRAKEN-FIXTURE-KEY-1", secret="c2VjcmV0"))
+    b, reason = ident.describe(adapter, "kraken")
+    assert b is not None and b.authenticated, reason
+    adapter.api = krakenex.API(key="KRAKEN-FIXTURE-KEY-2", secret="c2VjcmV0")
+    assert not ident.verify(b, ident.binding_for(adapter, "kraken"))[0]
+    coinbase = pytest.importorskip("coinbase.rest")
+    cb = types.SimpleNamespace(broker_type="coinbase", account_type="PLATFORM", user_id=None,
+                               client=coinbase.RESTClient(api_key="organizations/x/apiKeys/FIX1",
+                                                          api_secret="-----BEGIN EC PRIVATE KEY-----\nF\n-----END EC PRIVATE KEY-----\n"))
+    assert ident.binding_for(cb, "coinbase").authenticated
