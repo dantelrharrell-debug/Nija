@@ -13,7 +13,7 @@ import {createTiq72OwnerProof, verifyTiq72OwnerProof} from './tiq72-signed-owner
 
 const CODE=/^[A-Za-z0-9_-]{43}$/;
 export const GRANT_CODE_TTL_MS=2*60*1000;
-export const CHECKOUT_PROOF_TTL_SEC=5*60;
+export const CHECKOUT_PROOF_TTL_SEC=120;      // matches the 120 s signed-grant ceiling in the TEST security contract (Dot, Rev 138)
 export const OWNER_APPROVAL_TTL_MS=10*60*1000;   // sign-in approval window; nothing minted from it may outlive it
 const MAX_PENDING_CODES=64;
 const MAX_CONSUMED=4096;

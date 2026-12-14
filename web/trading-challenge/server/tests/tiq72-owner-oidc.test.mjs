@@ -96,7 +96,17 @@ test('happy path verifies everything and issues a short-lived signed owner grant
     b.loc.searchParams.get('code_challenge'));
   assert.equal(params.get('redirect_uri'),TIQ72_OIDC_REDIRECT_URI);
   assert.match(res.headers['Set-Cookie'],/Max-Age=0/);
-  assert.equal(verifyTiq72OwnerProof(redeemed.token,KEY,{nowSec:Math.floor(NOW/1000)+301}),null);
+  assert.equal(verifyTiq72OwnerProof(redeemed.token,KEY,{nowSec:Math.floor(NOW/1000)+121}),null);
+});
+
+test('the Google approval deadline must propagate: proof never outlives the id_token exp',async()=>{
+  const soon=Math.floor(NOW/1000)+40;
+  const fx=fixture({claimsFor:n=>({...goodClaims(n),exp:soon})});const b=await begin(fx);
+  const res=await cb(fx,b);assert.equal(res.status,303);
+  const redeemed=fx.grants.redeem(new URLSearchParams(new URL(res.headers.Location).hash.slice(1)).get('g'));
+  assert.equal(redeemed.expires_in,40);
+  assert.ok(verifyTiq72OwnerProof(redeemed.token,KEY,{nowSec:soon-1}));
+  assert.equal(verifyTiq72OwnerProof(redeemed.token,KEY,{nowSec:soon}),null);
 });
 
 test('state is single use: replay is denied',async()=>{

@@ -59,7 +59,7 @@ test('proof never outlives the owner approval: lifetime is clamped, expired appr
   const code=g.issue('google:1',{approvalDeadlineMs:deadline});     // approval ends in 45 s
   advance(10_000);
   const out=g.redeem(code);
-  assert.equal(out.expires_in,35);                                      // min(300, 45-10)
+  assert.equal(out.expires_in,35);                                      // min(120, 45-10)
   const last=Math.floor(deadline/1000)-1;                               // last second inside the approval
   assert.ok(verifyTiq72OwnerProof(out.token,KEY,{nowSec:last}));
   assert.equal(verifyTiq72OwnerProof(out.token,KEY,{nowSec:Math.floor(deadline/1000)}),null);  // dead at the deadline
@@ -86,7 +86,7 @@ test('receiver clears the fragment before any network call and redeems once',asy
   const x=env('#g='+code,async(url,init)=>{order.push('fetch');
     assert.equal(url,receiver.REDEEM);assert.equal(init.credentials,'omit');
     assert.equal(JSON.parse(init.body).code,code);
-    return {ok:true,json:async()=>({token:'t',csrf:'c',expires_in:300})};});
+    return {ok:true,json:async()=>({token:'t',csrf:'c',expires_in:120})};});
   x.e.history.replaceState=(...a)=>{order.push('clear');x.hist.push(a);};
   assert.equal(await receiver.receive(x.e),true);
   assert.deepEqual(order,['clear','fetch']);
