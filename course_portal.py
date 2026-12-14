@@ -491,7 +491,9 @@ def _email_access(email, sid, token, *, delivery=False):
     else:
         origin = os.getenv("NIJA_COURSE_PUBLIC_URL", "https://nija-billing-api.onrender.com").rstrip("/")
     key = os.getenv("RESEND_API_KEY", "")
-    link = origin + "/course-portal/claim?token=" + quote(token)
+    # Rev 137: the claim secret travels in the URL FRAGMENT, which browsers never
+    # send to any server, proxy, CDN or platform request log.
+    link = origin + "/course-portal/claim#t=" + quote(token)
     if not key:
         raise RuntimeError("resend_not_configured")
     message = {
@@ -591,25 +593,55 @@ def register_course_portal(app, billing_store):
         return _layout("Check Your Email", "<p>If this email has a verified course purchase, "
             "you'll receive a secure access link. Please check your inbox and spam folder.</p>"), 202
 
+    def _claim_invalid():
+        return _layout("Access Link Invalid", "<p>This link is expired, already used or unavailable. "
+            '<a href="/course-portal/">Recover access</a>.</p>'), 403
+
     @portal.get("/claim")
-    def claim():
+    def claim_page():
         # Mail clients can inspect link metadata before the purchaser opens it.
         if request.method == "HEAD":
             return "", 204
-        token = request.args.get("token", "")
+        legacy = request.args.get("token", "")
+        if legacy:
+            # Rev 137: a token that arrived in a query string has been exposed to
+            # request logs.  Retire it without granting access and never echo it.
+            if len(legacy) <= 128:
+                try:
+                    store.consume(legacy)
+                except Exception:
+                    log.error("Legacy claim retirement unavailable")
+            resp = make_response(_layout("Access Link Retired",
+                "<p>This older link format is no longer accepted for security reasons. "
+                '<a href="/course-portal/">Request a new access link</a>.</p>'), 403)
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+        # No secret reaches the server on GET: a script moves the fragment into
+        # a POST body and clears it from the address bar and history.
+        body = ('<form id="c" method="post" action="/course-portal/claim">'
+                '<input type="hidden" name="token" id="t"><noscript><p>JavaScript is required to open '
+                'this secure link.</p></noscript><button type="submit">Open my course</button></form>'
+                '<script>(function(){var h=location.hash||"";var m=/^#t=([A-Za-z0-9_-]{1,128})$/.exec(h);'
+                'if(!m){return;}document.getElementById("t").value=m[1];'
+                'history.replaceState(null,"",location.pathname);document.getElementById("c").submit();})();</script>')
+        resp = make_response(_layout("Open Your Course", body))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @portal.post("/claim")
+    def claim():
+        token = request.form.get("token", "")
         if not token or len(token) > 128:
             return _layout("Access Link Invalid", "<p>Request a new access link from the course portal.</p>"), 403
         signer = _signer()
         if not _enabled(current_app) or not signer:
-            return _layout("Access Link Invalid", "<p>This link is expired, already used or unavailable. "
-                '<a href="/course-portal/">Recover access</a>.</p>'), 403
+            return _claim_invalid()
         # Verify entitlement first. A transient Stripe failure or disabled
         # delivery must not permanently consume an otherwise valid access link.
         sid = store.inspect_unconsumed(token)
         rec = _valid_paid(sid) if sid else None
         if not rec or store.consume(token) != sid:
-            return _layout("Access Link Invalid", "<p>This link is expired, already used or unavailable. "
-                '<a href="/course-portal/">Recover access</a>.</p>'), 403
+            return _claim_invalid()
         cookie = signer.dumps({"sid": sid, "email": rec["customer_email"]})
         resp = make_response(redirect("/course-portal/library", code=303))
         resp.set_cookie(COOKIE, cookie, max_age=30*24*3600, secure=True,

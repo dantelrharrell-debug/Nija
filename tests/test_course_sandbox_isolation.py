@@ -148,7 +148,7 @@ def test_sandbox_checkout_and_mail_use_only_the_existing_origin(
         assert course.expected_course_identity()[-1] is False
         assert portal._email_ready(None)
         assert send() == "simulator-fixture"
-        assert (course.SANDBOX_COURSE_ORIGIN + "/course-portal/claim?token=offline-fixture"
+        assert (course.SANDBOX_COURSE_ORIGIN + "/course-portal/claim#t=offline-fixture"
                 in transport.call_args.kwargs["json"]["html"])
     else:
         assert course.expected_course_identity() is None
@@ -166,7 +166,7 @@ def test_live_course_mail_existing_default_origin_is_unchanged(monkeypatch):
         status_code=201, json=lambda: {"id": "offline-fixture"}))
     monkeypatch.setattr(portal.requests, "post", transport)
     assert portal._email_access("buyer@example.invalid", "cs_fixture", "offline-fixture") == "offline-fixture"
-    claim = "https://nija-billing-api.onrender.com/course-portal/claim?token=offline-fixture"
+    claim = "https://nija-billing-api.onrender.com/course-portal/claim#t=offline-fixture"
     assert claim in transport.call_args.kwargs["json"]["html"]
 
 
@@ -260,14 +260,14 @@ def test_sandbox_signed_webhook_entitlement_claim_and_refund(
     assert duplicate.get_json().get("duplicate") is True
     assert len(sent) == 1
 
-    token = re.search(r"/course-portal/claim\?token=([^\"< ]+)", sent[0]["html"]).group(1)
-    claimed = client.get("/course-portal/claim?token=" + token, base_url="https://localhost")
+    token = re.search(r"/course-portal/claim#t=([^\"< ]+)", sent[0]["html"]).group(1)
+    claimed = client.post("/course-portal/claim", data={"token": token}, base_url="https://localhost")
     assert claimed.status_code == 303
     protected = client.get("/course-portal/file/NIJA_Trading_Foundations_eBook.pdf",
                            base_url="https://localhost")
     assert protected.status_code == 200
-    assert client.get("/course-portal/claim?token=" + token,
-                      base_url="https://localhost").status_code == 403
+    assert client.post("/course-portal/claim", data={"token": token},
+                       base_url="https://localhost").status_code == 403
     state["refunded"] = True
     # Signed provider refund revokes the DURABLE ledger immediately, before
     # any further customer download request; one previously-sent email remains.
