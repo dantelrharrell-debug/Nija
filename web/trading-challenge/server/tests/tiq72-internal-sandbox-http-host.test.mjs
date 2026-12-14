@@ -175,3 +175,37 @@ test('missing or restricted account verification remains fail-closed',async()=>{
   }
   assert.equal(dependencies,0);
 });
+
+// Rev 136: owner OIDC routes are mounted only when explicitly configured.
+const oidcEnv={...scope,TIQ72_TEST_OWNER_SIGNING_KEY_B64URL:Buffer.alloc(32,9).toString('base64url'),
+  TIQ72_OIDC_CLIENT_ID:'123456789012-abcdefghijklmnop.apps.googleusercontent.com',
+  TIQ72_OIDC_CLIENT_SECRET:'s'.repeat(24),
+  TIQ72_OIDC_REDIRECT_URI:'https://nija-tiq72-upgrade6-isolated-test.onrender.com/sandbox/owner/oidc/callback',
+  TIQ72_OWNER_GOOGLE_SUB:'108123456789012345678',TIQ72_OWNER_ADULT_ATTESTED:'true'};
+const inert={databaseProbe:fakeDb,priceProbe:fakePrice,accountProbe:fakeAccount,
+  dependenciesFactory:()=>({handler:async(_q,r)=>{r.statusCode=401;r.end('{}');},close:async()=>{}})};
+async function serve(t,opts){
+  const host=await createTiq72InternalSandboxHttpHost({...inert,...opts});
+  host.server.listen(0,'127.0.0.1');await once(host.server,'listening');
+  t.after(()=>new Promise(r=>host.server.close(()=>r())));
+  return 'http://127.0.0.1:'+host.server.address().port;
+}
+test('OIDC callback path is 404 when OIDC settings are absent (fail closed)',async t=>{
+  const base=await serve(t,{env:scope});
+  assert.equal((await fetch(base+'/sandbox/owner/oidc/callback?code=x&state=y')).status,404);
+  assert.equal((await fetch(base+'/sandbox/owner/oidc/start')).status,404);
+});
+test('partial OIDC settings stop startup',async()=>{
+  const {TIQ72_OWNER_GOOGLE_SUB,...partial}=oidcEnv;
+  await assert.rejects(()=>createTiq72InternalSandboxHttpHost({...inert,env:partial}),
+    {message:'owner_oidc_requirements_not_met'});
+});
+test('configured OIDC mounts GET start/callback only; callback without state is denied',async t=>{
+  const base=await serve(t,{env:oidcEnv,rateLimit:async()=>true});
+  const start=await fetch(base+'/sandbox/owner/oidc/start',{redirect:'manual'});
+  assert.equal(start.status,302);
+  assert.match(start.headers.get('location'),/^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?/);
+  assert.equal((await fetch(base+'/sandbox/owner/oidc/start?x=1')).status,400);
+  assert.equal((await fetch(base+'/sandbox/owner/oidc/callback?code=abcdefgh1&state=nope')).status,403);
+  assert.equal((await fetch(base+'/sandbox/owner/oidc/callback',{method:'POST'})).status,404);
+});

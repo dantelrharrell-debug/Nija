@@ -5,7 +5,8 @@
 import http from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {TIQ72_VERSION,TIQ72_DECISIONS} from './tiq72-authoritative-adapter.mjs';
-import {createNonRoutedTiq72SandboxDependencies} from './tiq72-isolated-v515-runtime.mjs';
+import {createNonRoutedTiq72SandboxDependencies,signingKeyFromBase64Url} from './tiq72-isolated-v515-runtime.mjs';
+import {createTiq72OwnerOidcFromEnv,TIQ72_OIDC_START_PATH,TIQ72_OIDC_CALLBACK_PATH} from './tiq72-owner-oidc.mjs';
 import {runTiq72IsolatedDatabaseProbe} from './tiq72-isolated-db-runtime-probe.mjs';
 import {inspectTiq72StripeTestPrice} from './tiq72-stripe-test-readonly-preflight.mjs';
 import {inspectTiq72StripeTestAccount} from './tiq72-stripe-test-account-preflight.mjs';
@@ -62,6 +63,7 @@ export async function createTiq72InternalSandboxHttpHost({
   priceProbe=inspectTiq72StripeTestPrice,
   accountProbe=inspectTiq72StripeTestAccount,
   dependenciesFactory=createNonRoutedTiq72SandboxDependencies,
+  oidcFactory=createTiq72OwnerOidcFromEnv,
   rateLimit=makeInternalSandboxRateLimiter()
 }={}) {
   // Never access provider services unless the dedicated internal test-only
@@ -91,6 +93,10 @@ export async function createTiq72InternalSandboxHttpHost({
      typeof dependencies?.close!=='function')
     throw new TypeError('isolated_sandbox_dependencies_unavailable');
 
+  // Owner sign-in (Google OIDC). Returns null (routes stay unmounted, 404) unless every
+  // TIQ72_OIDC_* setting is present; a partial or invalid setting stops startup (fail closed).
+  const oidc=oidcFactory(env,{
+    signingKeyFor:()=>signingKeyFromBase64Url(env.TIQ72_TEST_OWNER_SIGNING_KEY_B64URL),rateLimit});
   const server=http.createServer((req,res)=>{
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -117,6 +123,13 @@ export async function createTiq72InternalSandboxHttpHost({
       res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type, X-CSRF-Token');
       res.setHeader('Access-Control-Max-Age','300');
       res.statusCode=204;return res.end();
+    }
+    if(oidc&&req.method==='GET'&&(path===TIQ72_OIDC_START_PATH||path===TIQ72_OIDC_CALLBACK_PATH)){
+      if(path===TIQ72_OIDC_START_PATH&&query)return response(res,400,{error:'unexpected_query'});
+      return void Promise.resolve()
+        .then(()=>path===TIQ72_OIDC_START_PATH?oidc.start(req,res):oidc.callback(req,res,query))
+        .catch(()=>{if(!res.headersSent)return response(res,503,{error:'internal_test_unavailable'});
+          if(!res.writableEnded)res.destroy();});
     }
     if(!allowed.has(path))return response(res,404,{error:'not_found'});
     if(req.method!==allowed.get(path))

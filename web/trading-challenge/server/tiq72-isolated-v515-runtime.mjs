@@ -15,7 +15,7 @@ const TEST_SECRET=/^(?:sk_test_|rk_test_)[a-zA-Z0-9]{16,}$/;
 const WEBHOOK_SECRET=/^whsec_[a-zA-Z0-9]{16,}$/;
 const KEY_B64URL=/^[A-Za-z0-9_-]{43,171}$/;
 
-function signingKeyFromBase64Url(value) {
+export function signingKeyFromBase64Url(value) {
   if (typeof value!=='string'||!KEY_B64URL.test(value))
     throw new TypeError('test_only_owner_signing_key_unavailable');
   const key=Buffer.from(value,'base64url');
