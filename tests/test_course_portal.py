@@ -666,11 +666,11 @@ def test_sandbox_course_email_never_leaves_resend_simulated_recipient(monkeypatc
     for address in ["previous.test.buyer@example.org", "admin@nijaaitrading.com",
                     "delivered@resend.dev.evil.example", "bounced@resend.dev"]:
         with pytest.raises(RuntimeError, match="sandbox_simulator_recipient_required"):
-            course._email_access(address, "cs_test_paid", "fake-token", delivery=True)
+            course._email_access(address, "cs_test_paid", "F" * 43, delivery=True)
     assert calls == [], "Blocked customer mail must not reach provider"
 
     provider_id = course._email_access("DELIVERED@RESEND.DEV", "cs_test_paid",
-                                        "fake-token", delivery=True)
+                                        "F" * 43, delivery=True)
     assert provider_id == "simulated_accepted"
     assert len(calls) == 1
     assert calls[0][0] == "https://api.resend.com/emails"
