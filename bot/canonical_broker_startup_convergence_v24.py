@@ -85,7 +85,7 @@ def _writer_lineage() -> tuple[bool, str]:
     if heartbeat_active and (core_alive or state == "LIVE_PENDING_CONFIRMATION"):
         return True, f"lineage_ready_without_token generation={generation}"
     return False, "fencing_token_missing"
- 
+
 
 def _promote_recovered_runtime() -> None:
     generation = str(os.environ.get("NIJA_WRITER_LEASE_GENERATION", "") or "").strip()
