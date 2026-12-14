@@ -14,6 +14,7 @@ import {createTiq72OwnerProof, verifyTiq72OwnerProof} from './tiq72-signed-owner
 const CODE=/^[A-Za-z0-9_-]{43}$/;
 export const GRANT_CODE_TTL_MS=2*60*1000;
 export const CHECKOUT_PROOF_TTL_SEC=5*60;
+export const OWNER_APPROVAL_TTL_MS=10*60*1000;   // sign-in approval window; nothing minted from it may outlive it
 const MAX_PENDING_CODES=64;
 const MAX_CONSUMED=4096;
 const sha=v=>createHash('sha256').update(v).digest('hex');
@@ -29,11 +30,14 @@ export function createTiq72OwnerCheckoutGrants({signingKeyFor,now=Date.now,rando
   };
 
   /** Called only after a verified Google owner sign-in. Returns an opaque code or null when full. */
-  function issue(ownerId){
+  function issue(ownerId,{approvalDeadlineMs}={}){
     prune();
     if(codes.size>=MAX_PENDING_CODES)return null;
+    const t=now();
+    const deadline=Number.isFinite(approvalDeadlineMs)?Math.min(approvalDeadlineMs,t+OWNER_APPROVAL_TTL_MS):t+OWNER_APPROVAL_TTL_MS;
+    if(deadline<=t)return null;                       // already-expired approval is never turned into a grant
     const code=random(32).toString('base64url');
-    codes.set(sha(code),{ownerId,expires:now()+GRANT_CODE_TTL_MS});
+    codes.set(sha(code),{ownerId,deadline,expires:Math.min(t+GRANT_CODE_TTL_MS,deadline)});
     return code;
   }
 
@@ -45,9 +49,12 @@ export function createTiq72OwnerCheckoutGrants({signingKeyFor,now=Date.now,rando
     if(!entry||entry.expires<=now())return null;
     prune();
     const nowSec=Math.floor(now()/1000);
+    // Clamp: proof expiry = min(approval deadline, ceiling). Whole seconds, rounded DOWN so it never overshoots.
+    const ttlSec=Math.min(CHECKOUT_PROOF_TTL_SEC,Math.floor(entry.deadline/1000)-nowSec);
+    if(!(ttlSec>0))return null;                      // approval expired -> denied before any proof exists
     const proof=createTiq72OwnerProof({ownerId:entry.ownerId,adultVerified:true},signingKeyFor(),
-      {nowSec,ttlSec:CHECKOUT_PROOF_TTL_SEC});
-    return {token:proof.token,csrf:proof.csrfToken,expires_in:CHECKOUT_PROOF_TTL_SEC};
+      {nowSec,ttlSec});
+    return {token:proof.token,csrf:proof.csrfToken,expires_in:ttlSec};
   }
 
   /**

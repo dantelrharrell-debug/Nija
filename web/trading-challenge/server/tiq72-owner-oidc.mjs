@@ -178,7 +178,8 @@ export function createTiq72OwnerOidc({
       if(!constantEqual(claims.sub,ownerSubject))return denied(res);
       // Rev 137: the browser only ever receives an opaque single-use CODE in the URL fragment
       // (never sent to a server, never in logs or Referer); the signed proof is minted on redemption.
-      const code2=grants.issue('google:'+claims.sub);
+      const idExpMs=Number.isFinite(claims.exp)?claims.exp*1000:undefined;     // the Google approval itself bounds the grant
+      const code2=grants.issue('google:'+claims.sub,{approvalDeadlineMs:idExpMs});
       if(!code2)return respond(res,429,{error:'rate_limited'});
       res.writeHead(303,{Location:trustedOrigin+TIQ72_OIDC_GRANT_RETURN_PATH+'#g='+code2,
         'Set-Cookie':clearCookieValue(),'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});

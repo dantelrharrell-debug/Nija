@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createRequire} from 'node:module';
-import {createTiq72OwnerCheckoutGrants,GRANT_CODE_TTL_MS,CHECKOUT_PROOF_TTL_SEC} from '../tiq72-owner-checkout-grants.mjs';
+import {createTiq72OwnerCheckoutGrants,GRANT_CODE_TTL_MS,CHECKOUT_PROOF_TTL_SEC,OWNER_APPROVAL_TTL_MS} from '../tiq72-owner-checkout-grants.mjs';
 import {createTiq72InternalSandboxHttpHost} from '../tiq72-internal-sandbox-http-host.mjs';
 import {verifyTiq72OwnerProof} from '../tiq72-signed-owner-proof.mjs';
 
@@ -51,6 +51,27 @@ test('restart: a new process rejects every code and proof from the previous one'
   const b=make().g;                                          // simulated restart
   assert.equal(b.redeem(code),null);
   assert.equal(b.consumeCheckoutAuthorization('Bearer '+proof.token),'invalid');
+});
+
+test('proof never outlives the owner approval: lifetime is clamped, expired approval is denied',()=>{
+  const {g,advance,now}=make();
+  const deadline=now()+45_000;
+  const code=g.issue('google:1',{approvalDeadlineMs:deadline});     // approval ends in 45 s
+  advance(10_000);
+  const out=g.redeem(code);
+  assert.equal(out.expires_in,35);                                      // min(300, 45-10)
+  const last=Math.floor(deadline/1000)-1;                               // last second inside the approval
+  assert.ok(verifyTiq72OwnerProof(out.token,KEY,{nowSec:last}));
+  assert.equal(verifyTiq72OwnerProof(out.token,KEY,{nowSec:Math.floor(deadline/1000)}),null);  // dead at the deadline
+  advance(36_000);                                                       // past approval deadline
+  assert.equal(g.consumeCheckoutAuthorization('Bearer '+out.token),'invalid');
+  // approval already expired when issuing / when redeeming
+  assert.equal(g.issue('google:1',{approvalDeadlineMs:now()-1}),null);
+  const c2=g.issue('google:1',{approvalDeadlineMs:now()+1_500});
+  advance(1_200);assert.equal(g.redeem(c2),null);                        // <1 whole second left -> denied
+  // default window is the 10-minute ceiling and a caller cannot extend it
+  const c3=g.issue('google:1',{approvalDeadlineMs:now()+10*OWNER_APPROVAL_TTL_MS});
+  assert.equal(g.redeem(c3).expires_in,CHECKOUT_PROOF_TTL_SEC);
 });
 
 // ---- receiver (public/owner-checkout.js) ----
