@@ -6,6 +6,7 @@ import http from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {TIQ72_VERSION,TIQ72_DECISIONS} from './tiq72-authoritative-adapter.mjs';
 import {createNonRoutedTiq72SandboxDependencies,signingKeyFromBase64Url} from './tiq72-isolated-v515-runtime.mjs';
+import {createTiq72OwnerCheckoutGrants} from './tiq72-owner-checkout-grants.mjs';
 import {createTiq72OwnerOidcFromEnv,TIQ72_OIDC_START_PATH,TIQ72_OIDC_CALLBACK_PATH} from './tiq72-owner-oidc.mjs';
 import {runTiq72IsolatedDatabaseProbe} from './tiq72-isolated-db-runtime-probe.mjs';
 import {inspectTiq72StripeTestPrice} from './tiq72-stripe-test-readonly-preflight.mjs';
@@ -95,8 +96,21 @@ export async function createTiq72InternalSandboxHttpHost({
 
   // Owner sign-in (Google OIDC). Returns null (routes stay unmounted, 404) unless every
   // TIQ72_OIDC_* setting is present; a partial or invalid setting stops startup (fail closed).
-  const oidc=oidcFactory(env,{
-    signingKeyFor:()=>signingKeyFromBase64Url(env.TIQ72_TEST_OWNER_SIGNING_KEY_B64URL),rateLimit});
+  const signingKeyFor=()=>signingKeyFromBase64Url(env.TIQ72_TEST_OWNER_SIGNING_KEY_B64URL);
+  const grants=createTiq72OwnerCheckoutGrants({signingKeyFor});
+  const oidc=oidcFactory(env,{signingKeyFor,rateLimit,grants});
+  const REDEEM_PATH='/sandbox/owner/grant/redeem';
+  async function redeemGrant(req,res){
+    if(!await rateLimit(req,'authenticated_commerce'))return response(res,429,{error:'rate_limited'});
+    const chunks=[];let size=0;
+    for await(const c of req){size+=c.length;if(size>512)return response(res,413,{error:'payload_too_large'});chunks.push(c);}
+    let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return response(res,400,{error:'invalid_request'});}
+    const keys=body&&typeof body==='object'?Object.keys(body):[];
+    if(keys.length!==1||keys[0]!=='code')return response(res,400,{error:'invalid_request'});
+    const out=grants.redeem(body.code);
+    if(!out)return response(res,403,{error:'grant_invalid'});
+    return response(res,200,out);
+  }
   const server=http.createServer((req,res)=>{
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -117,9 +131,10 @@ export async function createTiq72InternalSandboxHttpHost({
         decisions:TIQ72_DECISIONS,customer_checkout_available:false,
         sandbox_e2e_certified:false,live_payments_enabled:false});
     if(req.method==='OPTIONS') {
-      if(req.headers.origin!==ORIGIN||!allowed.has(path)||path==='/sandbox/stripe/webhook')
+      const isRedeem=Boolean(oidc)&&path===REDEEM_PATH;
+      if(req.headers.origin!==ORIGIN||(!allowed.has(path)&&!isRedeem)||path==='/sandbox/stripe/webhook')
         return response(res,403,{error:'origin_not_allowed'});
-      res.setHeader('Access-Control-Allow-Methods',allowed.get(path)+', OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods',(isRedeem?'POST':allowed.get(path))+', OPTIONS');
       res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type, X-CSRF-Token');
       res.setHeader('Access-Control-Max-Age','300');
       res.statusCode=204;return res.end();
@@ -131,6 +146,12 @@ export async function createTiq72InternalSandboxHttpHost({
         .catch(()=>{if(!res.headersSent)return response(res,503,{error:'internal_test_unavailable'});
           if(!res.writableEnded)res.destroy();});
     }
+    if(oidc&&path===REDEEM_PATH){
+      if(req.method!=='POST')return response(res,405,{error:'method_not_allowed'});
+      if(req.headers.origin!==ORIGIN)return response(res,403,{error:'origin_not_allowed'});
+      if(query)return response(res,400,{error:'unexpected_query'});
+      return void redeemGrant(req,res).catch(()=>{if(!res.headersSent)return response(res,503,{error:'internal_test_unavailable'});});
+    }
     if(!allowed.has(path))return response(res,404,{error:'not_found'});
     if(req.method!==allowed.get(path))
       return response(res,405,{error:'method_not_allowed'});
@@ -140,6 +161,12 @@ export async function createTiq72InternalSandboxHttpHost({
     // adapter; the host never exposes a token-issuing endpoint.
     if(req.headers.origin && req.headers.origin!==ORIGIN)
       return response(res,403,{error:'origin_not_allowed'});
+    // Rev 137: when owner sign-in is mounted, each signed proof authorises exactly ONE checkout.
+    if(oidc&&path==='/sandbox/checkout'){
+      const decision=grants.consumeCheckoutAuthorization(req.headers.authorization);
+      if(decision==='replayed')return response(res,409,{error:'authorization_already_used'});
+      if(decision!=='ok')return response(res,401,{error:'owner_authorization_required'});
+    }
     void Promise.resolve().then(()=>dependencies.handler(req,res)).catch(()=>{
       if(!res.headersSent)return response(res,503,{error:'internal_test_unavailable'});
       if(!res.writableEnded)res.destroy();
@@ -148,7 +175,7 @@ export async function createTiq72InternalSandboxHttpHost({
   server.requestTimeout=12000;
   server.headersTimeout=10000;
   server.maxHeadersCount=32;
-  return {server,close:()=>dependencies.close()};
+  return {server,close:()=>dependencies.close(),_grantsForTests:grants};
 }
 
 // Not Render's startup command. Deliberately independent of the holding server.

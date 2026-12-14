@@ -11,6 +11,7 @@ import {verifyTiq72OwnerProof} from '../tiq72-signed-owner-proof.mjs';
 
 const CLIENT='123456789012-abcdefghijklmnop.apps.googleusercontent.com';
 const OWNER='108123456789012345678';
+import {createTiq72OwnerCheckoutGrants} from '../tiq72-owner-checkout-grants.mjs';
 const KEY=Buffer.alloc(32,7);
 const ORIGIN='https://game.nijaaitrading.com';
 const NOW=1_800_000_000_000;
@@ -40,11 +41,13 @@ function fixture({claimsFor=goodClaims,tokenStatus=200,jwtOpts={},mutateToken=t=
     throw new Error('unexpected network '+url);
   };
   const getJwks=async()=>[jwkOf(publicKey,'k1')];
+  const grants=mkGrants();
   const oidc=createTiq72OwnerOidc({clientId:CLIENT,clientSecret:'x'.repeat(24),ownerSubject:OWNER,
-    ownerAdultAttested:true,signingKey:KEY,trustedOrigin:ORIGIN,rateLimit:async()=>true,request,getJwks,
+    ownerAdultAttested:true,signingKey:KEY,grants,trustedOrigin:ORIGIN,rateLimit:async()=>true,request,getJwks,
     now:()=>NOW});
-  return {oidc,calls,setNonce:n=>{lastNonce=n;}};
+  return {oidc,grants,calls,setNonce:n=>{lastNonce=n;}};
 }
+function mkGrants(){return createTiq72OwnerCheckoutGrants({signingKeyFor:()=>KEY,now:()=>NOW});}
 const mkRes=()=>{const r={headers:{},status:0,body:'',writeHead(s,h){r.status=s;Object.assign(r.headers,h);},
   end(b){r.body=b||'';}};return r;};
 async function begin(fx){
@@ -80,9 +83,12 @@ test('happy path verifies everything and issues a short-lived signed owner grant
   const loc=new URL(res.headers.Location);
   assert.equal(loc.origin,ORIGIN);
   const frag=new URLSearchParams(loc.hash.slice(1));
-  const claims=verifyTiq72OwnerProof(frag.get('grant'),KEY,{nowSec:Math.floor(NOW/1000)});
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(frag.get('g')));           // opaque code only, never a signed proof
+  assert.equal(frag.get('grant'),null);assert.equal(frag.get('csrf'),null);
+  const redeemed=fx.grants.redeem(frag.get('g'));
+  const claims=verifyTiq72OwnerProof(redeemed.token,KEY,{nowSec:Math.floor(NOW/1000)});
   assert.equal(claims.ownerId,'google:'+OWNER);
-  assert.equal(claims.csrfToken,frag.get('csrf'));
+  assert.equal(claims.csrfToken,redeemed.csrf);
   assert.equal(loc.search,'');
   // PKCE verifier sent to the token endpoint matches the challenge
   const params=fx.calls.at(-1).params;
@@ -90,7 +96,7 @@ test('happy path verifies everything and issues a short-lived signed owner grant
     b.loc.searchParams.get('code_challenge'));
   assert.equal(params.get('redirect_uri'),TIQ72_OIDC_REDIRECT_URI);
   assert.match(res.headers['Set-Cookie'],/Max-Age=0/);
-  assert.equal(verifyTiq72OwnerProof(frag.get('grant'),KEY,{nowSec:Math.floor(NOW/1000)+601}),null);
+  assert.equal(verifyTiq72OwnerProof(redeemed.token,KEY,{nowSec:Math.floor(NOW/1000)+301}),null);
 });
 
 test('state is single use: replay is denied',async()=>{
@@ -106,7 +112,7 @@ test('unknown, expired, malformed, missing state is denied and no token request 
   assert.equal(fx.calls.length,0);
   let t=NOW;
   const oidc=createTiq72OwnerOidc({clientId:CLIENT,clientSecret:'x'.repeat(24),ownerSubject:OWNER,
-    ownerAdultAttested:true,signingKey:KEY,trustedOrigin:ORIGIN,rateLimit:async()=>true,
+    ownerAdultAttested:true,signingKey:KEY,grants:mkGrants(),trustedOrigin:ORIGIN,rateLimit:async()=>true,
     request:async()=>{throw new Error('no network');},getJwks:async()=>[],now:()=>t});
   const res=mkRes();await oidc.start({headers:{}},res);
   const loc=new URL(res.headers.Location);
@@ -178,7 +184,7 @@ test('verifyGoogleIdToken accepts a well-formed token and returns claims',async(
 
 test('configuration is fail closed: wrong redirect, missing owner attestation, bad client id, weak secret',()=>{
   const base={clientId:CLIENT,clientSecret:'x'.repeat(24),ownerSubject:OWNER,ownerAdultAttested:true,
-    signingKey:KEY,trustedOrigin:ORIGIN,rateLimit:async()=>true};
+    signingKey:KEY,grants:mkGrants(),trustedOrigin:ORIGIN,rateLimit:async()=>true};
   assert.doesNotThrow(()=>createTiq72OwnerOidc(base));
   for(const bad of [{redirectUri:'https://evil.example/sandbox/owner/oidc/callback'},
     {redirectUri:TIQ72_OIDC_REDIRECT_URI+'/'},{ownerAdultAttested:false},{ownerAdultAttested:undefined},
@@ -189,20 +195,20 @@ test('configuration is fail closed: wrong redirect, missing owner attestation, b
 
 test('env factory: unset mounts nothing, partial or wrong service throws, complete builds',()=>{
   const sf=()=>KEY,rl=async()=>true;
-  assert.equal(createTiq72OwnerOidcFromEnv({RENDER_SERVICE_ID:'srv-dbqeqgqfngtc73fcphhg'},{signingKeyFor:sf,rateLimit:rl}),null);
+  assert.equal(createTiq72OwnerOidcFromEnv({RENDER_SERVICE_ID:'srv-dbqeqgqfngtc73fcphhg'},{signingKeyFor:sf,rateLimit:rl,grants:mkGrants()}),null);
   const full={RENDER_SERVICE_ID:'srv-dbqeqgqfngtc73fcphhg',TIQ72_OIDC_CLIENT_ID:CLIENT,
     TIQ72_OIDC_CLIENT_SECRET:'x'.repeat(24),TIQ72_OIDC_REDIRECT_URI,TIQ72_OWNER_GOOGLE_SUB:OWNER,
     TIQ72_OWNER_ADULT_ATTESTED:'true'};
-  assert.ok(createTiq72OwnerOidcFromEnv(full,{signingKeyFor:sf,rateLimit:rl}));
+  assert.ok(createTiq72OwnerOidcFromEnv(full,{signingKeyFor:sf,rateLimit:rl,grants:mkGrants()}));
   const {TIQ72_OWNER_GOOGLE_SUB,...partial}=full;
-  assert.throws(()=>createTiq72OwnerOidcFromEnv(partial,{signingKeyFor:sf,rateLimit:rl}));
-  assert.throws(()=>createTiq72OwnerOidcFromEnv({...full,RENDER_SERVICE_ID:'srv-other'},{signingKeyFor:sf,rateLimit:rl}));
-  assert.throws(()=>createTiq72OwnerOidcFromEnv({...full,TIQ72_OWNER_ADULT_ATTESTED:'yes'},{signingKeyFor:sf,rateLimit:rl}));
+  assert.throws(()=>createTiq72OwnerOidcFromEnv(partial,{signingKeyFor:sf,rateLimit:rl,grants:mkGrants()}));
+  assert.throws(()=>createTiq72OwnerOidcFromEnv({...full,RENDER_SERVICE_ID:'srv-other'},{signingKeyFor:sf,rateLimit:rl,grants:mkGrants()}));
+  assert.throws(()=>createTiq72OwnerOidcFromEnv({...full,TIQ72_OWNER_ADULT_ATTESTED:'yes'},{signingKeyFor:sf,rateLimit:rl,grants:mkGrants()}));
 });
 
 test('rate limit denial blocks start and callback before any state or network use',async()=>{
   const oidc=createTiq72OwnerOidc({clientId:CLIENT,clientSecret:'x'.repeat(24),ownerSubject:OWNER,
-    ownerAdultAttested:true,signingKey:KEY,trustedOrigin:ORIGIN,rateLimit:async()=>false,
+    ownerAdultAttested:true,signingKey:KEY,grants:mkGrants(),trustedOrigin:ORIGIN,rateLimit:async()=>false,
     request:async()=>{throw new Error('net');},getJwks:async()=>[],now:()=>NOW});
   const a=mkRes();await oidc.start({headers:{}},a);assert.equal(a.status,429);
   const b=mkRes();await oidc.callback({headers:{}},b,'?code=x&state=y');assert.equal(b.status,429);

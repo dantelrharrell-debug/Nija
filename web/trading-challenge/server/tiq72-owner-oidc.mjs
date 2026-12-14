@@ -114,13 +114,14 @@ export function createGoogleJwksProvider({request=fetch,now=Date.now}={}){
 
 export function createTiq72OwnerOidc({
   clientId,clientSecret,redirectUri=TIQ72_OIDC_REDIRECT_URI,ownerSubject,ownerAdultAttested,
-  signingKey,trustedOrigin,rateLimit,request=fetch,getJwks,now=Date.now,random=randomBytes
+  signingKey,trustedOrigin,rateLimit,request=fetch,getJwks,now=Date.now,random=randomBytes,grants
 }={}){
   if(typeof clientId!=='string'||!CLIENT_ID.test(clientId)||typeof clientSecret!=='string'||
      clientSecret.length<16||clientSecret.length>256||redirectUri!==TIQ72_OIDC_REDIRECT_URI||
      typeof ownerSubject!=='string'||!SUBJECT.test(ownerSubject)||ownerAdultAttested!==true||
      !Buffer.isBuffer(signingKey)||signingKey.length<32||signingKey.length>128||trustedOrigin!=='https://game.nijaaitrading.com'||
-     typeof rateLimit!=='function'||typeof request!=='function')
+     typeof rateLimit!=='function'||typeof request!=='function'||
+     typeof grants?.issue!=='function')
     throw new TypeError('owner_oidc_requirements_not_met');
   const jwks=getJwks||createGoogleJwksProvider({request,now});
   const pending=new Map(); // state -> {nonce,verifier,binding,expires}
@@ -175,10 +176,11 @@ export function createTiq72OwnerOidc({
       const claims=await verifyGoogleIdToken(tokenBody.id_token,{clientId,nonce:entry.nonce,
         nowSec:Math.floor(now()/1000),getJwks:jwks});
       if(!constantEqual(claims.sub,ownerSubject))return denied(res);
-      const proof=createTiq72OwnerProof({ownerId:'google:'+claims.sub,adultVerified:true},signingKey,
-        {nowSec:Math.floor(now()/1000),ttlSec:10*60});
-      // The grant travels in the URL fragment: never sent to a server, never in logs or Referer.
-      res.writeHead(303,{Location:trustedOrigin+TIQ72_OIDC_GRANT_RETURN_PATH+'#grant='+proof.token+'&csrf='+proof.csrfToken,
+      // Rev 137: the browser only ever receives an opaque single-use CODE in the URL fragment
+      // (never sent to a server, never in logs or Referer); the signed proof is minted on redemption.
+      const code2=grants.issue('google:'+claims.sub);
+      if(!code2)return respond(res,429,{error:'rate_limited'});
+      res.writeHead(303,{Location:trustedOrigin+TIQ72_OIDC_GRANT_RETURN_PATH+'#g='+code2,
         'Set-Cookie':clearCookieValue(),'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
       res.end();
     }catch{
@@ -189,7 +191,7 @@ export function createTiq72OwnerOidc({
 }
 
 /** Reads TIQ72_OIDC_* settings. Returns null when none is set (routes stay unmounted); throws when partial/invalid. */
-export function createTiq72OwnerOidcFromEnv(env,{signingKeyFor,rateLimit,request=fetch}={}){
+export function createTiq72OwnerOidcFromEnv(env,{signingKeyFor,rateLimit,request=fetch,grants}={}){
   const names=['TIQ72_OIDC_CLIENT_ID','TIQ72_OIDC_CLIENT_SECRET','TIQ72_OIDC_REDIRECT_URI',
     'TIQ72_OWNER_GOOGLE_SUB','TIQ72_OWNER_ADULT_ATTESTED'];
   const set=names.filter(n=>env?.[n]!==undefined&&env[n]!=='');
@@ -199,5 +201,5 @@ export function createTiq72OwnerOidcFromEnv(env,{signingKeyFor,rateLimit,request
   return createTiq72OwnerOidc({clientId:env.TIQ72_OIDC_CLIENT_ID,clientSecret:env.TIQ72_OIDC_CLIENT_SECRET,
     redirectUri:env.TIQ72_OIDC_REDIRECT_URI,ownerSubject:env.TIQ72_OWNER_GOOGLE_SUB,
     ownerAdultAttested:env.TIQ72_OWNER_ADULT_ATTESTED==='true',signingKey:signingKeyFor(),
-    trustedOrigin:'https://game.nijaaitrading.com',rateLimit,request});
+    trustedOrigin:'https://game.nijaaitrading.com',rateLimit,request,grants});
 }

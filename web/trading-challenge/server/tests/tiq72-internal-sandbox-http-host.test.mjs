@@ -209,3 +209,46 @@ test('configured OIDC mounts GET start/callback only; callback without state is 
   assert.equal((await fetch(base+'/sandbox/owner/oidc/callback?code=abcdefgh1&state=nope')).status,403);
   assert.equal((await fetch(base+'/sandbox/owner/oidc/callback',{method:'POST'})).status,404);
 });
+
+// Rev 137: redeem route, single-use checkout authorization, CORS and replay at HTTP level.
+const ORIGIN_G='https://game.nijaaitrading.com';
+async function serveWithHost(t,handler){
+  const host=await createTiq72InternalSandboxHttpHost({...inert,env:oidcEnv,rateLimit:async()=>true,
+    dependenciesFactory:()=>({handler,close:async()=>{}})});
+  host.server.listen(0,'127.0.0.1');await once(host.server,'listening');
+  t.after(()=>new Promise(r=>host.server.close(()=>r())));
+  return {base:'http://127.0.0.1:'+host.server.address().port,grants:host._grantsForTests};
+}
+const post=(url,body,headers={})=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+test('redeem route: exact origin, one key, single use, no token in any URL',async t=>{
+  const {base,grants}=await serveWithHost(t,async(_q,r)=>{r.statusCode=200;r.end('{}');});
+  const code=grants.issue('google:1');
+  assert.equal((await post(base+'/sandbox/owner/grant/redeem',{code})).status,403);                     // no Origin
+  assert.equal((await post(base+'/sandbox/owner/grant/redeem',{code},{Origin:'https://evil.example'})).status,403);
+  assert.equal((await post(base+'/sandbox/owner/grant/redeem',{code,x:1},{Origin:ORIGIN_G})).status,400);
+  assert.equal((await fetch(base+'/sandbox/owner/grant/redeem?code='+code,{method:'POST',headers:{Origin:ORIGIN_G}})).status,400);
+  const ok=await post(base+'/sandbox/owner/grant/redeem',{code},{Origin:ORIGIN_G});
+  assert.equal(ok.status,200);assert.equal(ok.headers.get('access-control-allow-origin'),ORIGIN_G);
+  assert.equal(ok.headers.get('cache-control'),'no-store');
+  assert.equal((await post(base+'/sandbox/owner/grant/redeem',{code},{Origin:ORIGIN_G})).status,403); // replay
+  assert.equal((await fetch(base+'/sandbox/owner/grant/redeem',{method:'GET'})).status,405);
+});
+test('checkout: one proof authorises exactly one checkout; replay is 409; unauthenticated is 401',async t=>{
+  let reached=0;
+  const {base,grants}=await serveWithHost(t,async(_q,r)=>{reached++;r.statusCode=200;r.end('{}');});
+  const out=grants.redeem(grants.issue('google:1'));
+  const h={Authorization:'Bearer '+out.token,Origin:ORIGIN_G};
+  assert.equal((await post(base+'/sandbox/checkout',{},{Origin:ORIGIN_G})).status,401);
+  assert.equal((await post(base+'/sandbox/checkout',{},h)).status,200);
+  assert.equal((await post(base+'/sandbox/checkout',{},h)).status,409);
+  assert.equal(reached,1);
+  const parallel=grants.redeem(grants.issue('google:1'));
+  const hs={Authorization:'Bearer '+parallel.token,Origin:ORIGIN_G};
+  const rs=await Promise.all(Array.from({length:10},()=>post(base+'/sandbox/checkout',{},hs)));
+  assert.equal(rs.filter(r=>r.status===200).length,1);
+  assert.equal(reached,2);
+});
+test('without OIDC the redeem route does not exist and checkout is not gated by grants',async t=>{
+  const base=await serve(t,{env:scope});
+  assert.equal((await post(base+'/sandbox/owner/grant/redeem',{code:'x'},{Origin:ORIGIN_G})).status,404);
+});
