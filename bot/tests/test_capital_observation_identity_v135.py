@@ -326,5 +326,5 @@ def test_kraken_and_coinbase_sdk_clients_have_authenticated_identity():
     coinbase = pytest.importorskip("coinbase.rest")
     cb = types.SimpleNamespace(broker_type="coinbase", account_type="PLATFORM", user_id=None,
                                client=coinbase.RESTClient(api_key="organizations/x/apiKeys/FIX1",
-                                                          api_secret="-----BEGIN EC PRIVATE KEY-----\nF\n-----END EC PRIVATE KEY-----\n"))
+                                                          api_secret="fixture-not-a-key"))
     assert ident.binding_for(cb, "coinbase").authenticated
