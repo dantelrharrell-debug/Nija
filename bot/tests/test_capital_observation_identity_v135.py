@@ -89,7 +89,7 @@ def test_in_place_account_switch_on_same_object_is_rejected():
     g._begin_refresh_context()
     assert _fetch(adapter) == 0.0
     reason = _status()["excluded_brokers"]["coinbase"]["reason"]
-    assert "identity:" in reason and "authenticated_id_mismatch" in reason
+    assert "identity:" in reason and ("generation_mismatch" in reason or "authenticated_id_mismatch" in reason)
 
 
 def test_in_place_credential_rotation_is_rejected():
@@ -176,7 +176,8 @@ def test_concurrent_replacement_does_not_share_inflight_flight_or_result():
     b_new = g._BalanceFetchBatch({"coinbase": new})
     assert b_old._flights["coinbase"] is not b_new._flights["coinbase"]
     gate.set()
-    assert b_old.result_for("coinbase", old) == 1.0
+    # Rev 137 (Dot check 3): the superseded worker's result is NOT consumable.
+    assert b_old.result_for("coinbase", old) == 0.0
     assert b_new.result_for("coinbase", new) == 2.0
     obs = g._OBSERVATIONS["coinbase"]
     assert obs.binding is not None  # recorded under an identity

@@ -48,6 +48,13 @@ _CREDENTIAL_PATHS: Tuple[Tuple[str, ...], ...] = (
     ("_api", "key"),
     ("kraken_api", "api", "key"),
 )
+_TRANSPORT_PATHS: Tuple[Tuple[str, ...], ...] = (
+    ("client",),
+    ("_client",),
+    ("api",),
+    ("_api",),
+    ("kraken_api", "api"),
+)
 _AUTH_ID_ATTRS = ("authenticated_account_id", "authenticated_identity")
 _TRUE = {"1", "true", "yes", "on", "enabled", "y"}
 _FALSE = {"0", "false", "no", "off", "disabled", "n"}
@@ -78,9 +85,14 @@ class ObservationBinding(NamedTuple):
 
 
 class _Entry:
-    __slots__ = ("ref", "strong", "token", "fp", "scope", "generation")
+    __slots__ = ("ref", "strong", "token", "fp", "scope", "generation", "auth_id", "transport")
 
-    def __init__(self, ref: Any, strong: Any, token: int, fp: str, scope: str) -> None:
+    def __init__(self, ref: Any, strong: Any, token: int, fp: str, scope: str,
+                 auth_id: str = "", transport: Any = None) -> None:
+        self.auth_id = auth_id
+        # Strong reference keeps the current transport alive so its id() cannot be
+        # recycled by a replacement client (identity comparison is by object).
+        self.transport = transport
         self.ref = ref
         self.strong = strong
         self.token = token
@@ -150,6 +162,14 @@ def _authenticated_id(adapter: Any) -> str:
     return ""
 
 
+def _transport(adapter: Any) -> Any:
+    for path in _TRANSPORT_PATHS:
+        value = _dig(adapter, path)
+        if value is not None:
+            return value
+    return None
+
+
 def _account_scope(adapter: Any) -> str:
     label = _dig(adapter, ("account_identifier",))
     if isinstance(label, str) and label.strip():
@@ -175,6 +195,7 @@ def describe(adapter: Any, venue_label: str) -> Tuple[Optional[ObservationBindin
     scope = _account_scope(real)
     fp = _credential_fingerprint(real, brokerage)
     auth_id = _authenticated_id(real)
+    transport = _transport(real)
     key = id(real)
     with _LOCK:
         entry = _REGISTRY.get(key)
@@ -188,11 +209,18 @@ def describe(adapter: Any, venue_label: str) -> Tuple[Optional[ObservationBindin
                 strong = None
             except TypeError:
                 ref, strong = None, real
-            entry = _Entry(ref, strong, next(_COUNTER), fp, scope)
+            entry = _Entry(ref, strong, next(_COUNTER), fp, scope, auth_id, transport)
             _REGISTRY[key] = entry
-        elif (entry.fp, entry.scope) != (fp, scope):
+        elif (
+            (entry.fp, entry.scope, entry.auth_id) != (fp, scope, auth_id)
+            or entry.transport is not transport
+        ):
+            # Rev 137: ANY change of credential, scope, authenticated account or
+            # transport/client advances the generation, so A->B->A never revives
+            # a receipt issued under the first A.
             entry.generation += 1
-            entry.fp, entry.scope = fp, scope
+            entry.fp, entry.scope, entry.auth_id = fp, scope, auth_id
+            entry.transport = transport
         return (
             ObservationBinding(brokerage, scope, fp, auth_id, entry.token, entry.generation),
             "ok",

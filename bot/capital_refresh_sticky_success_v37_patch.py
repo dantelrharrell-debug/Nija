@@ -276,6 +276,7 @@ def _patch_guard(guard: ModuleType) -> bool:
     @wraps(original_init)
     def init(self: Any, broker_map: Dict[str, Any]) -> None:
         self._nija_v37_resolved = {}
+        self._nija_v37_bindings = {}
         self._nija_v37_lock = threading.Lock()
         original_init(self, broker_map)
 
@@ -287,9 +288,24 @@ def _patch_guard(guard: ModuleType) -> bool:
         if lock is not None:
             with lock:
                 if bid in resolved:
-                    value = resolved[bid]
-                    _decision(bid, bool((_scalar(value) or 0.0) > 0.0), "same_cycle_success_preserved")
-                    return value
+                    # Rev 137: a same-cycle sticky success is only valid for the
+                    # identity it was resolved under; any rebind drops it.
+                    ident = getattr(guard, "_identity", None)
+                    stored = getattr(self, "_nija_v37_bindings", {}).get(bid)
+                    still_ok = False
+                    if ident is not None and stored is not None:
+                        try:
+                            still_ok = bool(ident.verify(stored, ident.binding_for(broker, bid))[0])
+                        except Exception:
+                            still_ok = False
+                    if still_ok:
+                        value = resolved[bid]
+                        _decision(bid, bool((_scalar(value) or 0.0) > 0.0), "same_cycle_success_preserved")
+                        return value
+                    resolved.pop(bid, None)
+                    getattr(self, "_nija_v37_bindings", {}).pop(bid, None)
+                    _decision(bid, False, "same_cycle_success_dropped_identity_changed")
+                    return 0.0
 
         before_live = dict(getattr(getattr(guard, "_REFRESH_CONTEXT", object()), "live_brokers", {}) or {})
         value = original_result_for(self, bid, broker)
@@ -298,6 +314,9 @@ def _patch_guard(guard: ModuleType) -> bool:
             if lock is not None:
                 with lock:
                     resolved.setdefault(bid, value)
+                    _b = (getattr(self, "_bindings_now", {}) or {}).get(bid) or (getattr(self, "_bindings", {}) or {}).get(bid)
+                    if _b is not None:
+                        getattr(self, "_nija_v37_bindings", {}).setdefault(bid, _b)
             after_live = dict(getattr(getattr(guard, "_REFRESH_CONTEXT", object()), "live_brokers", {}) or {})
             live_record = after_live.get(bid)
             if bid not in before_live and isinstance(live_record, dict):
@@ -326,6 +345,14 @@ def _patch_guard(guard: ModuleType) -> bool:
         if lock is not None:
             with lock:
                 existing = resolved.get(bid)
+                _stored = getattr(self, "_nija_v37_bindings", {}).get(bid)
+            _ident = getattr(guard, "_identity", None)
+            _now_b = (getattr(self, "_bindings_now", {}) or {}).get(bid)
+            if existing is not None and not (
+                _ident is not None and _stored is not None and _now_b is not None
+                and _ident.verify(_stored, _now_b)[0]
+            ):
+                existing = None
             if (_scalar(existing) or 0.0) > 0.0:
                 _decision(bid, True, "same_cycle_success_preserved")
                 return float(_scalar(existing) or 0.0)
@@ -398,6 +425,9 @@ def _patch_guard(guard: ModuleType) -> bool:
             if lock is not None:
                 with lock:
                     resolved.setdefault(bid, float(cached_value))
+                    _nb = (getattr(self, "_bindings_now", {}) or {}).get(bid)
+                    if _nb is not None:
+                        getattr(self, "_nija_v37_bindings", {}).setdefault(bid, _nb)
             logger.warning(
                 "CAPITAL_REFRESH_BROKER_FETCH_TIMEOUT_FALLBACK marker=%s cycle_id=%s broker=%s reason=%s cached_payload=true cached_age_s=%.2f",
                 MARKER,

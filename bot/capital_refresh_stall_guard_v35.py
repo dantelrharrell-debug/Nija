@@ -235,7 +235,7 @@ def current_refresh_used_fallback() -> bool:
     )
 
 
-def current_refresh_fallback_status(
+def _current_refresh_fallback_status_raw(
     freshness_ttl_s: Optional[float] = None,
 ) -> Dict[str, Any]:
     if bool(getattr(_REFRESH_CONTEXT, "in_refresh", False)):
@@ -267,6 +267,52 @@ def current_refresh_fallback_status(
             )
         )
     return status
+
+
+def _live_provenance_current(live: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep only live records that are STILL the authoritative, unexpired observation."""
+    ttl = _freshness_ttl_seconds()
+    now = time.monotonic()
+    kept: Dict[str, Any] = {}
+    for key, record in dict(live or {}).items():
+        try:
+            with _OBSERVATION_LOCK:
+                obs = _OBSERVATIONS.get(key)
+            if obs is None or not isinstance(record, dict):
+                continue
+            if int(record.get("sequence", -1)) != int(obs.sequence):
+                continue
+            if float(record.get("value", -1.0)) != float(obs.value):
+                continue
+            if (now - float(record.get("observed_monotonic", 0.0) or 0.0)) > ttl:
+                continue
+            kept[key] = record
+        except Exception:
+            continue
+    return kept
+
+
+def current_refresh_fallback_status(
+    freshness_ttl_s: Optional[float] = None,
+) -> Dict[str, Any]:
+    status = dict(_current_refresh_fallback_status_raw(freshness_ttl_s))
+    status["live_brokers"] = _live_provenance_current(status.get("live_brokers", {}))
+    return status
+
+
+def _native_balance_timestamp(adapter: Any) -> Optional[float]:
+    """Epoch seconds the adapter says its balance was read, or None if it publishes none."""
+    getter = getattr(adapter, "get_balance_fetch_timestamp", None)
+    if not callable(getter):
+        return None
+    try:
+        value = getter()
+        if value is None:
+            return None
+        ts = float(value)
+    except Exception:
+        return None
+    return ts if math.isfinite(ts) and ts > 0.0 else None
 
 
 class _BalanceFetchBatch:
@@ -333,10 +379,21 @@ class _BalanceFetchBatch:
                         post_binding = _identity.binding_for(target, broker_key)
                         if bound is None or post_binding != bound:
                             raise ValueError("binding_changed_during_fetch")
+                        # Rev 137: an adapter that publishes its own balance
+                        # timestamp must not present an old native balance as a
+                        # live observation of THIS fetch.
+                        native_ts = _native_balance_timestamp(target)
+                        if native_ts is not None and (time.time() - native_ts) > _freshness_ttl_seconds():
+                            raise ValueError("source_timestamp_stale")
                         observed_mono = time.monotonic()
                         observed_epoch = time.time()
                         with _OBSERVATION_LOCK:
                             previous = _OBSERVATIONS.get(broker_key)
+                            # Rev 137: only the NEWEST worker (by broker sequence)
+                            # may record; a worker that was superseded, even by a
+                            # replacement that has not (yet) succeeded, is discarded.
+                            if broker_seq != _BROKER_SEQUENCE.get(broker_key):
+                                raise ValueError("worker_superseded")
                             if previous is None or broker_seq >= previous.sequence:
                                 _OBSERVATIONS[broker_key] = _Observation(
                                     value=scalar,
@@ -420,6 +477,25 @@ class _BalanceFetchBatch:
             except queue.Empty:
                 return self._handle_failure(bid, "timeout")
 
+        # Rev 137: re-establish identity and authority AT CONSUMPTION.
+        current_binding = _identity.binding_for(broker, bid)
+        if not hasattr(self, "_bindings_now"):
+            self._bindings_now = {}
+        self._bindings_now[bid] = current_binding
+        if ok:
+            ident_ok, ident_why = _identity.verify(
+                flight.binding, current_binding, require_authenticated=False
+            )
+            if not ident_ok:
+                return self._handle_failure(bid, f"identity_changed_before_consumption:{ident_why}")
+            if _BROKER_SEQUENCE.get(bid) != int(flight.sequence):
+                return self._handle_failure(bid, "worker_superseded_before_consumption")
+            with _OBSERVATION_LOCK:
+                authoritative = _OBSERVATIONS.get(bid)
+            if authoritative is None or int(authoritative.sequence) != int(flight.sequence):
+                return self._handle_failure(bid, "result_not_authoritative")
+            if (time.monotonic() - float(observed_mono)) > _freshness_ttl_seconds():
+                return self._handle_failure(bid, "result_expired_before_consumption")
         if int(result_seq) != int(flight.sequence):
             LOGGER.warning(
                 "CAPITAL_REFRESH_LATE_RESULT_DISCARDED marker=%s broker=%s result_seq=%s expected_seq=%s",
@@ -466,7 +542,9 @@ class _BalanceFetchBatch:
         try:
             return _identity.verify(
                 getattr(observation, "binding", None),
-                getattr(self, "_bindings", {}).get(str(broker_id).strip().lower()),
+                getattr(self, "_bindings_now", {}).get(str(broker_id).strip().lower())
+                if str(broker_id).strip().lower() in getattr(self, "_bindings_now", {})
+                else getattr(self, "_bindings", {}).get(str(broker_id).strip().lower()),
             )
         except Exception:
             return False, "identity_check_error"
@@ -499,7 +577,7 @@ class _BalanceFetchBatch:
                 "age_s": age_s,
                 "observed": True,
                 "identity_verified": True,
-                "identity": self._bindings[broker_id].public(),
+                "identity": (self._bindings_now.get(broker_id) or self._bindings[broker_id]).public() if (getattr(self, "_bindings_now", {}).get(broker_id) or self._bindings.get(broker_id)) is not None else None,
                 "observed_epoch": observation.observed_epoch,
                 "sequence": observation.sequence,
                 "cached_valid": True,
