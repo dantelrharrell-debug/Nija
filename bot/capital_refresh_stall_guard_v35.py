@@ -455,6 +455,11 @@ class _BalanceFetchBatch:
     def result_for(self, broker_id: str, broker: Any) -> Any:
         bid = str(broker_id).strip().lower()
         flight = self._flights[bid]
+        def fail(reason: str) -> float:
+            if not hasattr(self, "_bindings_now"):
+                self._bindings_now = {}
+            self._bindings_now[bid] = _identity.binding_for(broker, bid)
+            return self._handle_failure(bid, reason)
         broker_deadline = flight.started_monotonic + flight.timeout_s
         remaining = max(
             0.0,
@@ -464,10 +469,10 @@ class _BalanceFetchBatch:
             # The queue is retained for compatibility, but is single-consumer.
             # Reused flights must expose the same outcome to every batch.
             if not flight.result_event.wait(timeout=remaining):
-                return self._handle_failure(bid, "timeout")
+                return fail("timeout")
             payload = flight.result_holder.get("payload")
             if payload is None:
-                return self._handle_failure(bid, "missing_result")
+                return fail("missing_result")
             ok, value, result_seq, observed_mono, observed_epoch = payload
         else:
             try:
@@ -475,7 +480,7 @@ class _BalanceFetchBatch:
                     flight.result_queue.get(timeout=remaining)
                 )
             except queue.Empty:
-                return self._handle_failure(bid, "timeout")
+                return fail("timeout")
 
         # Rev 137: re-establish identity and authority AT CONSUMPTION.
         current_binding = _identity.binding_for(broker, bid)
@@ -544,7 +549,7 @@ class _BalanceFetchBatch:
                 getattr(observation, "binding", None),
                 getattr(self, "_bindings_now", {}).get(str(broker_id).strip().lower())
                 if str(broker_id).strip().lower() in getattr(self, "_bindings_now", {})
-                else getattr(self, "_bindings", {}).get(str(broker_id).strip().lower()),
+                else None,
             )
         except Exception:
             return False, "identity_check_error"
@@ -577,7 +582,7 @@ class _BalanceFetchBatch:
                 "age_s": age_s,
                 "observed": True,
                 "identity_verified": True,
-                "identity": (self._bindings_now.get(broker_id) or self._bindings[broker_id]).public() if (getattr(self, "_bindings_now", {}).get(broker_id) or self._bindings.get(broker_id)) is not None else None,
+                "identity": observation.binding.public(),
                 "observed_epoch": observation.observed_epoch,
                 "sequence": observation.sequence,
                 "cached_valid": True,
