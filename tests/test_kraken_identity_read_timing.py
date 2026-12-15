@@ -51,6 +51,8 @@ def rig(monkeypatch, request):
         assert_mutation_deadline=deadlines.append, KrakenAPICategory=None,
         get_kraken_api_lock=threading.RLock, is_nonce_trading_paused=None,
         suppress_pykrakenapi_prints=nullcontext, logger=logging.getLogger(__name__),
+        # Lane authorization is covered by tests/test_broker_lane_execution_gate.py.
+        enforce_kraken_transport=lambda *args: None,
     )
     exec(compile(ast.Module(body=[method], type_ignores=[]), "canonical-broker-method", "exec"), namespace)
     canonical = namespace["_kraken_private_call"]
