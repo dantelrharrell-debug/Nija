@@ -79,6 +79,19 @@ except ImportError:
             return None
 
 try:
+    from bot.broker_lane_execution_gate import lane_execution_decision
+except ImportError:
+    try:
+        from broker_lane_execution_gate import lane_execution_decision  # type: ignore[import]
+    except ImportError:
+        def lane_execution_decision(broker_name, **_kwargs):  # type: ignore[no-redef]
+            class _LaneDecision:
+                allowed = False
+                lane = str(broker_name)
+                reason = "lane_gate_unavailable"
+            return _LaneDecision()
+
+try:
     from bot.exchange_kill_switch import get_exchange_kill_switch_protector
 except ImportError:
     try:
@@ -103,6 +116,18 @@ def _safe_float(value, default: float = 0.0) -> float:
 
 
 def _authority_blocked(broker_name: str, symbol: str, side: str, size: float) -> Optional[Dict]:
+    lane = lane_execution_decision(broker_name)
+    if not lane.allowed:
+        # Lane denials are authority denials, not exchange order rejections.
+        logger.error(
+            "[Authority] lane blocked broker=%s lane=%s reason=%s symbol=%s side=%s size=%s",
+            broker_name, lane.lane, lane.reason, symbol, side, size,
+        )
+        return {
+            "status": "ERROR",
+            "error": f"execution_authority_blocked: Lane execution authorization denied: {lane.reason}",
+            "broker": broker_name,
+        }
     decision = can_execute()
     if decision.allowed:
         emit_pretrade_execution_validator_trace(
