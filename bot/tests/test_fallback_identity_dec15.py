@@ -11,13 +11,13 @@ from bot import capital_refresh_stall_guard_v35 as guard
 @pytest.mark.parametrize("path", ["timeout", "missing_result", "queue_timeout"])
 @pytest.mark.parametrize("changed", [False, True])
 def test_fallback_revalidates_identity(monkeypatch, path, changed):
-    old = Mock()
-    old.public.return_value = {"scope": "original"}
-    current = Mock() if changed else old
-    broker = object()
-    monkeypatch.setattr(guard._identity, "binding_for", lambda *_: current)
-    monkeypatch.setattr(guard._identity, "verify",
-                        lambda a, b, **kw: (a is not None and a is b, "test"))
+    monkeypatch.setenv("NIJA_CAPITAL_REQUIRE_AUTHENTICATED_IDENTITY", "true")
+    broker = SimpleNamespace(broker_type="kraken", account_identifier="PLATFORM",
+                             api_key="synthetic-test-only")
+    old = guard._identity.binding_for(broker, "kraken")
+    if changed:
+        broker.account_identifier = "USER:synthetic"
+
     now = time.monotonic()
     observation = guard._Observation(42.0, now, time.time(), 1, old)
     monkeypatch.setattr(guard, "_OBSERVATIONS", {"kraken": observation})
@@ -36,7 +36,7 @@ def test_fallback_revalidates_identity(monkeypatch, path, changed):
     if changed:
         assert guard._REFRESH_CONTEXT.excluded_brokers["kraken"]["cached_valid"] is False
     else:
-        assert guard._REFRESH_CONTEXT.fallback_brokers["kraken"]["identity"] == {"scope": "original"}
+        assert guard._REFRESH_CONTEXT.fallback_brokers["kraken"]["identity"] == old.public()
 
 
 def test_unverified_initial_binding_is_not_reusable(monkeypatch):
