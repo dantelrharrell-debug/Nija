@@ -458,7 +458,10 @@ class _BalanceFetchBatch:
         def fail(reason: str) -> float:
             if not hasattr(self, "_bindings_now"):
                 self._bindings_now = {}
-            self._bindings_now[bid] = _identity.binding_for(broker, bid)
+            try:
+                self._bindings_now[bid] = _identity.binding_for(broker, bid)
+            except Exception:
+                self._bindings_now[bid] = None
             return self._handle_failure(bid, reason)
         broker_deadline = flight.started_monotonic + flight.timeout_s
         remaining = max(
