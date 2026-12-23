@@ -1,5 +1,16 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
+## Operational documentation checkpoint — December 22, 2026
+
+NIJA is an education-first platform with independently qualified commercial, brokerage, website, lead and merchandise lanes. Implementation and isolated testing do not establish hosted production readiness. Historical checkpoints below are retained.
+
+- Commercial: Academy ($99), Trading IQ ($1), and Founding 100 ($50/month following a verified qualifying trade and 14-day trial) each require independent hosted TEST checkout, authenticated fulfillment, refund, duplicate and restart acceptance before live release.
+- Website and lead delivery: verify domain connectivity, HTTPS, consent, deduplication, delivery and provider-side service availability before declaring restoration complete.
+- Brokerage: maintain fail-closed recovery and disabled new orders until independently verified release gates and separate activation approval.
+- Revenue: reconcile recognized revenue, refunds, fees, operating costs and verified unique visitors. The $1 net operating profit per visitor objective is a target, not an achieved or guaranteed result.
+- Documentation does not authorize deployment, live payments, trading or additional spending. Private evidence remains private.
+
+
 ## Operational checkpoint | December 6, 2026 (9:08 AM Pacific)
 
 **Production trading remains NO-GO.** The December 5 authenticated runtime observation below is the last documented runtime baseline, not a fresh inspection. Keep `allow_new_orders=false`; no collector installation, deployment or activation is authorized by this documentation update.
