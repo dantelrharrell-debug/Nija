@@ -1,5 +1,10 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
+## Resume checkpoint — December 22, 2026
+
+Resume from this documentation branch and the private Master Completion Register; do not restart development or repeat completed qualification without a changed artifact or new evidence. Both Stripe TEST and LIVE account connections and the existing Render Trading IQ TEST and NIJA service inventory were verified during the latest connector review. This does not certify payment acceptance or deployment. Prioritize independent Trading IQ ($1) and Academy ($99) hosted TEST acceptance, then Founding 100 ($50/month after qualifying trade and 14-day trial). Verify signed payment events, durable fulfillment, duplicate/refund/restart behavior and exact-release clearance. Restore and verify existing IONOS website and five AI services, preserve mailbox archives, reconcile lead delivery and revenue attribution. Keep brokerage lanes independent, READ_ONLY_RECOVERY and allow_new_orders=false. No additional spending, live charges, trades or production deployments without separate approval. Preserve private evidence and existing release gates. The documentation branch is not a production release.
+
+
 ## Operational documentation checkpoint — December 22, 2026
 
 NIJA is an education-first platform with independently qualified commercial, brokerage, website, lead and merchandise lanes. Implementation and isolated testing do not establish hosted production readiness. Historical checkpoints below are retained.
