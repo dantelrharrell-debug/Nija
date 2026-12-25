@@ -31,6 +31,25 @@ def _reset_heartbeat(monkeypatch: pytest.MonkeyPatch):
     reset_heartbeat_state_for_testing()
 
 
+@pytest.fixture(autouse=True)
+def _restore_runtime_convergence_module():
+    """These tests patch the REAL runtime-convergence module in place.
+
+    Restore its attributes afterwards so later test files see the original
+    functions (previously the single-source patch leaked into ~15 other tests).
+    """
+    name = "bot.runtime_authority_convergence_repair_patch"
+    module = importlib.import_module(name)
+    saved = dict(vars(module))
+    try:
+        yield
+    finally:
+        for k in [k for k in vars(module) if k not in saved]:
+            delattr(module, k)
+        for k, v in saved.items():
+            setattr(module, k, v)
+
+
 def _seed_runtime(monkeypatch: pytest.MonkeyPatch, generation: int = 77) -> None:
     monkeypatch.setenv("NIJA_WRITER_LEASE_ACQUIRED", "1")
     monkeypatch.setenv("NIJA_WRITER_FENCING_TOKEN", "token")
@@ -40,14 +59,14 @@ def _seed_runtime(monkeypatch: pytest.MonkeyPatch, generation: int = 77) -> None
     monkeypatch.setenv("KRAKEN_NONCE_LEASE_REQUIRED", "0")
 
 
-def test_single_policy_overrides_legacy_90_second_knob(monkeypatch: pytest.MonkeyPatch):
+def test_writer_policy_does_not_overwrite_convergence_knob(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_MAX_AGE_S", "120")
     monkeypatch.setenv("NIJA_RUNTIME_AUTHORITY_CONVERGENCE_HEARTBEAT_MAX_AGE_S", "90")
 
     assert heartbeat_max_age_s() == 120.0
     assert (
         __import__("os").environ["NIJA_RUNTIME_AUTHORITY_CONVERGENCE_HEARTBEAT_MAX_AGE_S"]
-        == "120.0"
+        == "90"
     )
 
 

@@ -8,6 +8,7 @@ import bot.runtime_kraken_aggregate_valuation_confidence_v184_patch as v184
 
 class FakeKraken:
     def __init__(self):
+        self.authenticated_account_id = "acct-fixture-1"  # Rev 137: proofs are identity-bound
         self._balance_last_updated = time.time()
         self._balance_fetch_errors = 0
         self._is_available = True
@@ -77,6 +78,7 @@ def test_stale_aggregate_proof_does_not_promote(monkeypatch):
     now = time.time()
     setattr(broker, v184._PROOF_EQUITY_ATTR, 250.0)
     setattr(broker, v184._PROOF_TS_ATTR, now - 91.0)
+    setattr(broker, v184._PROOF_BINDING_ATTR, v184._identity.binding_for(broker, 'kraken'))
     broker._balance_last_updated = now
     monkeypatch.setattr(v184, "_canonical_freshness_ttl_s", lambda: 90.0)
 
@@ -90,6 +92,7 @@ def test_mismatched_balance_epoch_does_not_promote(monkeypatch):
     now = time.time()
     setattr(broker, v184._PROOF_EQUITY_ATTR, 250.0)
     setattr(broker, v184._PROOF_TS_ATTR, now)
+    setattr(broker, v184._PROOF_BINDING_ATTR, v184._identity.binding_for(broker, 'kraken'))
     broker._balance_last_updated = now - 10.0
     monkeypatch.setattr(v184, "_canonical_freshness_ttl_s", lambda: 90.0)
 
@@ -103,6 +106,7 @@ def test_balance_error_state_does_not_promote(monkeypatch):
     now = time.time()
     setattr(broker, v184._PROOF_EQUITY_ATTR, 250.0)
     setattr(broker, v184._PROOF_TS_ATTR, now)
+    setattr(broker, v184._PROOF_BINDING_ATTR, v184._identity.binding_for(broker, 'kraken'))
     broker._balance_last_updated = now
     broker._balance_fetch_errors = 1
     monkeypatch.setattr(v184, "_canonical_freshness_ttl_s", lambda: 90.0)

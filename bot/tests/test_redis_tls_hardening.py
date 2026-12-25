@@ -21,7 +21,7 @@ def _set_env(name: str, value: str | None) -> None:
         os.environ[name] = value
 
 
-def check_railway_rediss_uses_strict_tls_validation() -> None:
+def test_railway_rediss_uses_strict_tls_validation() -> None:
     _set_env("NIJA_REDIS_TLS_CA_CERT", None)
     _set_env("NIJA_REDIS_TLS_INSECURE", "auto")
     kwargs = get_redis_tls_kwargs("rediss://default:pw@maglev.proxy.rlwy.net:12345/0")
@@ -29,7 +29,7 @@ def check_railway_rediss_uses_strict_tls_validation() -> None:
     assert kwargs.get("ssl_check_hostname") is True
 
 
-def check_ca_cert_enables_strict_verification() -> None:
+def test_ca_cert_enables_strict_verification() -> None:
     _set_env("NIJA_REDIS_TLS_CA_CERT", "/etc/ssl/certs/ca-certificates.crt")
     _set_env("NIJA_REDIS_TLS_INSECURE", "auto")
     kwargs = get_redis_tls_kwargs("rediss://default:pw@redis.example.com:6380/0")
@@ -38,7 +38,7 @@ def check_ca_cert_enables_strict_verification() -> None:
     assert kwargs.get("ssl_check_hostname") is True
 
 
-def check_non_railway_rediss_defaults_to_strict_verification() -> None:
+def test_non_railway_rediss_defaults_to_strict_verification() -> None:
     _set_env("NIJA_REDIS_TLS_CA_CERT", None)
     _set_env("NIJA_REDIS_TLS_INSECURE", "false")
     kwargs = get_redis_tls_kwargs("rediss://default:pw@redis.example.com:6380/0")
@@ -48,7 +48,7 @@ def check_non_railway_rediss_defaults_to_strict_verification() -> None:
     }
 
 
-def check_non_tls_url_has_no_tls_kwargs() -> None:
+def test_non_tls_url_has_no_tls_kwargs() -> None:
     _set_env("NIJA_REDIS_TLS_CA_CERT", None)
     _set_env("NIJA_REDIS_TLS_INSECURE", "auto")
     kwargs = get_redis_tls_kwargs("redis://default:pw@redis.example.com:6379/0")
@@ -56,8 +56,8 @@ def check_non_tls_url_has_no_tls_kwargs() -> None:
 
 
 if __name__ == "__main__":
-    check_railway_rediss_uses_strict_tls_validation()
-    check_ca_cert_enables_strict_verification()
-    check_non_railway_rediss_defaults_to_strict_verification()
-    check_non_tls_url_has_no_tls_kwargs()
+    test_railway_rediss_uses_strict_tls_validation()
+    test_ca_cert_enables_strict_verification()
+    test_non_railway_rediss_defaults_to_strict_verification()
+    test_non_tls_url_has_no_tls_kwargs()
     print("✅ test_redis_tls_hardening passed")

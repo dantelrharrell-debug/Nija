@@ -28,8 +28,13 @@ _PRIVATE_ATTR = "_nija_runtime_kraken_aggregate_valuation_confidence_v184_privat
 _COVERAGE_ATTR = "_nija_runtime_kraken_aggregate_valuation_confidence_v184_coverage"
 _PROOF_EQUITY_ATTR = "_nija_v184_tradebalance_equity_usd"
 _PROOF_TS_ATTR = "_nija_v184_tradebalance_equity_ts"
+_PROOF_BINDING_ATTR = "_nija_v184_tradebalance_equity_binding"
 _LOCAL_BUSY_COUNT_ATTR = "_nija_v184_local_read_lock_busy_count"
 _LOCAL_BUSY_TS_ATTR = "_nija_v184_local_read_lock_busy_ts"
+try:
+    from bot import capital_observation_identity as _identity
+except ImportError:  # pragma: no cover
+    import capital_observation_identity as _identity  # type: ignore[no-redef]
 _LOCK = threading.RLock()
 
 
@@ -53,6 +58,7 @@ def _canonical_freshness_ttl_s() -> float:
 def _clear_aggregate_proof(instance: Any) -> None:
     setattr(instance, _PROOF_EQUITY_ATTR, 0.0)
     setattr(instance, _PROOF_TS_ATTR, 0.0)
+    setattr(instance, _PROOF_BINDING_ATTR, None)
 
 
 def _reset_local_contention(instance: Any) -> None:
@@ -97,6 +103,8 @@ def _record_tradebalance_result(instance: Any, result: Any) -> None:
         return
     setattr(instance, _PROOF_EQUITY_ATTR, equity)
     setattr(instance, _PROOF_TS_ATTR, time.time())
+    # Rev 137: the proof is bound to the adapter/account that produced it.
+    setattr(instance, _PROOF_BINDING_ATTR, _identity.binding_for(instance, "kraken"))
     # A successful authenticated TradeBalance establishes a new clean proof
     # epoch.  Only local lock-contention events after this proof are relevant.
     _reset_local_contention(instance)
@@ -131,6 +139,14 @@ def _aggregate_proof_status(instance: Any, *, now: Optional[float] = None) -> tu
         proof_ts = 0.0
     if equity <= 0.0 or proof_ts <= 0.0:
         return False, "aggregate_proof_missing", equity, float("inf")
+
+    # Rev 137: a proof is never relabelled; it must verify against the CURRENT
+    # identity of the adapter it was issued to.
+    _ok, _why = _identity.verify(
+        getattr(instance, _PROOF_BINDING_ATTR, None), _identity.binding_for(instance, "kraken")
+    )
+    if not _ok:
+        return False, "aggregate_proof_identity_" + str(_why), equity, float("inf")
 
     ttl = _canonical_freshness_ttl_s()
     proof_age = max(0.0, current - proof_ts)

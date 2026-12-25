@@ -11,6 +11,8 @@ BANNED = [
     "guaranteed returns",
     "passive income",
     "financial freedom",
+    "get rich quick",
+    "ai never loses",
     "稳赚",
     "稳赚不赔",
 ]
@@ -33,6 +35,13 @@ EXCLUDE_DIRS = {
 EXCLUDE_FILES = {
     Path("scripts/compliance_scan.py"),
     Path("bot/compliance_language_guard.py"),
+    # Rule-definition documents that list prohibited phrases verbatim.
+    Path("docs/brand/NIJA_AI_Trading_Master_Brand_Voice_and_Marketing_Standard_v1.0.txt"),
+    Path("APP_STORE_EXIT_EXPLANATION.md"),
+    Path("APP_STORE_READINESS_CERTIFICATION.md"),
+    Path("INSTITUTIONAL_GUARDRAILS.md"),
+    Path("REGULATORY_COMPLIANCE_FRAMEWORK.md"),
+    Path("RELEASE_GATE_DOCUMENT.md"),
 }
 
 

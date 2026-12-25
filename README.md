@@ -11,6 +11,60 @@ NIJA prioritizes independently qualified activation of existing systems over exp
 - Require exact-release evidence, independent review, durable recovery and hosted acceptance before declaring a lane operational. Keep confidential evidence in restricted storage.
 
 This policy does not certify any new live system, authorize production deployment or change existing trading, billing or security safeguards. Historical checkpoints below remain intact.
+## Website disaster recovery & complete reconstruction blueprint — December 14, 2026
+
+**Scope:** Recreate https://nijaaitrading.com from an empty hosting environment through the latest independently verified website checkpoint, without depending on continued access to the original IONOS builder. This is a recovery runbook, not evidence that a complete export or restoration exists. The website and trading engine are independent release boundaries. Keep production trading in READ_ONLY_RECOVERY with `allow_new_orders=false`; do not activate live payments or change DNS without separate owner approval.
+
+### 1. Preserve the reconstruction source of truth
+
+- Record exact Git commit/tree, release artifact hashes, deployed version, capture date and owner-approved checkpoint. Keep historical checkpoints; never replace a verified baseline with an untested candidate.
+- Export the IONOS AI App & Site Builder project using supported owner-authorized methods: source/build output where available, all page text, route inventory, navigation, styles, responsive screenshots, images, fonts and licenses, forms, redirects, metadata and configuration. If export is unavailable, record missing items and reconstruct from authorized captures; do not bypass access restrictions.
+- Capture the complete DNS zone, domain ownership and renewal status, TLS, email authentication records (SPF, DKIM, DMARC), redirects and subdomain mappings. Keep email routing intact.
+- Archive private database backups, schema/migrations, consent and suppression records, customer entitlements, payment references, pending outbox records, analytics configuration, and course media in encrypted owner-controlled storage outside the hosting provider. Never commit secrets, personal data, paid media, private exports or account identifiers to this public repository.
+- Maintain a private manifest with artifact path, SHA-256, size, source, timestamp, schema version, access requirements, restore instructions and verification result. Keep at least two independent copies and test an isolated restoration. Record missing artifacts as BLOCKED, not complete.
+
+### 2. Rebuild the public website
+
+1. Create an isolated local or authorized preview environment using existing resources. Inventory the repository's actual website sources and build instructions at the pinned commit; do not assume the trading repository contains the entire IONOS site.
+2. Restore brand identity, page layouts, responsive navigation, footer, legal disclosures, accessibility, contact information, images and all approved public routes. Compare desktop and iPad/iPhone Safari screenshots against the captured baseline.
+3. Restore the free assessment at /free, its 12-question scoring flow and free Starter Kit. Preserve consent capture, server-first persistence, idempotency, admin queue and suppression. Reconcile actual storage, CRM acknowledgment and email delivery separately. Reference [#4396](https://github.com/dantelrharrell-debug/Nija/pull/4396), [#4410](https://github.com/dantelrharrell-debug/Nija/pull/4410), [#4417](https://github.com/dantelrharrell-debug/Nija/pull/4417) and [#4421](https://github.com/dantelrharrell-debug/Nija/pull/4421). Never replay ambiguous historical dispatches automatically.
+4. Restore Trading IQ assessment/game, results and the # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
+
+ offer; preserve the canonical twelve-round design baseline ([#3703](https://github.com/dantelrharrell-debug/Nija/issues/3703)). Validate anonymous game completion and private results access.
+5. Restore the $99 Trading Foundations offer, private buyer authentication, entitlement checks and protected PDF/audio/video delivery. Verify media playback, seeking, refund revocation and restart recovery. Keep the free Starter Kit public; never expose paid assets as a recovery shortcut.
+6. Restore Founding 100 enrollment and the approved $50/month offer: the exact 14-day trial begins only after the first verified qualifying live trade. Do not manufacture trade evidence, start billing prematurely or alter existing customer agreements. Verify in TEST only.
+7. Restore storefront links and Shopify/Printful integration without duplicating products, orders or customers. Verify approved catalog, prices, shipping and refund disclosures.
+8. Restore SEO metadata, canonical URLs, sitemap, redirects, structured data where applicable and crawler rules. Reconcile against the captured route inventory and [#4259](https://github.com/dantelrharrell-debug/Nija/pull/4259); robots.txt is not access control.
+
+### 3. Reconnect independent services
+
+| Service boundary | Recovery requirement |
+| --- | --- |
+| IONOS / replacement frontend | Reuse existing domain and authorized hosting; restore verified design and routing. Vercel preview is a candidate, not an automatically approved replacement. |
+| Render / PocketBase / CRM / Zapier | Restore compatible schemas and durable records; reconcile counts and consent, retry state and dispatch acknowledgments; prevent duplicate delivery. |
+| Stripe | Restore TEST configuration first; verify signed webhooks, idempotency, checkout, entitlement, refund and restart behavior. Never recreate live subscriptions from a backup. |
+| Resend / business email | Restore verified sender configuration, templates and suppression; test only authorized recipients and verify actual receipt. |
+| Google OAuth / analytics | Reuse authorized project and clients; verify redirect allowlists, consent, event deduplication and purchase attribution without exposing credentials. |
+| Shopify / Printful | Reconnect existing accounts and catalog; verify links and fulfillment settings without placing orders. |
+| Trading platform | Maintain independent read-only boundary; no website recovery action authorizes brokerage writes, collector installation or live orders. |
+
+Inject credentials through approved secret stores, not source files. Use least privilege and distinct TEST/live configurations. If original credentials are unavailable or compromised, stop that integration and obtain separate owner authorization for recovery or rotation.
+
+### 4. Acceptance, cutover and rollback
+
+- Verify source/build reproducibility, artifact hashes, route-by-route content, responsive design, accessibility, HTTPS, redirects, sitemap and anonymous denial of private resources.
+- Restore backups into isolated storage; verify record counts, checksums, schema compatibility, customer entitlement and consent integrity. Test duplicates, interrupted writes, refunds and restart recovery. Measure recovery time and data loss; do not claim zero loss without evidence.
+- Verify real hosted TEST workflows for the free assessment, Trading IQ, Foundations and Founding 100. Synthetic fixtures alone do not certify hosted behavior. Reconcile analytics with verified settlements and costs; # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
+
+ net operating profit per verified unique visitor remains a target, not a guarantee.
+- Before any owner-approved cutover, preserve current DNS, mail configuration, deployed artifact and database backup. Prepare a reversible routing change and rollback plan that does not overwrite newer customer records or replay payments.
+- After approved cutover, independently check public TLS, route inventory, forms, mail, access controls and monitoring. Roll back or isolate affected services if mandatory checks fail. Record exact evidence and unresolved exceptions.
+
+### 5. Recovery checkpoint maintenance
+
+After every approved website release, refresh the private manifest, source pin, route/content inventory, screenshots, backup hashes, provider configuration references, test evidence and rollback instructions. Retain previous verified checkpoints. A recovery rehearsal must be repeatable by the owner or an authorized successor without relying on a particular AI assistant.
+
+**Current evidence gap:** the existing README documents repository-level implementation and historical checkpoints, but a complete authenticated IONOS export, full current visual/route inventory, private data/media archive and end-to-end clean-room website restore have not been verified by this documentation update. The December 14 date identifies the runbook revision, not a certified production snapshot. No spending, publication, deployment, credential changes, protected merge, live charges or trading is authorized by this section.
 
 ---
 

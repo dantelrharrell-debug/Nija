@@ -17,6 +17,8 @@ import course_fulfillment as course
 import course_portal as portal
 from billing_service_store import BillingServiceStore
 
+FIXTURE_CODE = "A" * 43
+
 
 @pytest.fixture
 def isolated_sandbox(monkeypatch, tmp_path):
@@ -142,14 +144,17 @@ def test_sandbox_checkout_and_mail_use_only_the_existing_origin(
     else:
         monkeypatch.setenv("NIJA_COURSE_PUBLIC_URL", origin)
     def send():
-        return portal._email_access("delivered@resend.dev", "cs_test_fixture", "offline-fixture")
+        return portal._email_access("delivered@resend.dev", "cs_test_fixture", FIXTURE_CODE)
 
     if origin == course.SANDBOX_COURSE_ORIGIN + "/":
         assert course.expected_course_identity()[-1] is False
         assert portal._email_ready(None)
         assert send() == "simulator-fixture"
-        assert (course.SANDBOX_COURSE_ORIGIN + "/course-portal/claim?token=offline-fixture"
-                in transport.call_args.kwargs["json"]["html"])
+        html_body = transport.call_args.kwargs["json"]["html"]
+        # TEST role: clean link with NO secret in it, plus a separate typed one-time code.
+        assert course.SANDBOX_COURSE_ORIGIN + "/course-portal/claim\"" in html_body
+        assert "#t=" not in html_body and "?token=" not in html_body
+        assert "<code>" + FIXTURE_CODE + "</code>" in html_body
     else:
         assert course.expected_course_identity() is None
         assert not portal._email_ready(None)
@@ -166,7 +171,7 @@ def test_live_course_mail_existing_default_origin_is_unchanged(monkeypatch):
         status_code=201, json=lambda: {"id": "offline-fixture"}))
     monkeypatch.setattr(portal.requests, "post", transport)
     assert portal._email_access("buyer@example.invalid", "cs_fixture", "offline-fixture") == "offline-fixture"
-    claim = "https://nija-billing-api.onrender.com/course-portal/claim?token=offline-fixture"
+    claim = "https://nija-billing-api.onrender.com/course-portal/claim#t=offline-fixture"
     assert claim in transport.call_args.kwargs["json"]["html"]
 
 
@@ -260,14 +265,29 @@ def test_sandbox_signed_webhook_entitlement_claim_and_refund(
     assert duplicate.get_json().get("duplicate") is True
     assert len(sent) == 1
 
-    token = re.search(r"/course-portal/claim\?token=([^\"< ]+)", sent[0]["html"]).group(1)
-    claimed = client.get("/course-portal/claim?token=" + token, base_url="https://localhost")
+    origin = course.SANDBOX_COURSE_ORIGIN
+    token = re.search(r"<code>([A-Za-z0-9_-]{43})</code>", sent[0]["html"]).group(1)
+    assert "#t=" not in sent[0]["html"] and "?token=" not in sent[0]["html"]
+    form = client.get("/course-portal/claim", base_url=origin)
+    assert form.status_code == 200 and token not in form.get_data(as_text=True)
+    csrf = re.search(r'name="csrf" value="([^"]+)"', form.get_data(as_text=True)).group(1)
+    def claim(**over):
+        data = {"token": token, "csrf": csrf}
+        data.update(over)
+        return client.post("/course-portal/claim", data=data, base_url=origin,
+                           headers={"Origin": over.pop("origin", origin)} if False else {"Origin": origin})
+    assert client.get("/course-portal/claim?token=" + token, base_url=origin).status_code == 410
+    assert client.post("/course-portal/claim", data={"token": token, "csrf": csrf}, base_url=origin,
+                       headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/course-portal/claim", data={"token": token, "csrf": "B" * 43}, base_url=origin,
+                       headers={"Origin": origin}).status_code == 403          # CSRF mismatch burns nothing
+    claimed = claim()
     assert claimed.status_code == 303
     protected = client.get("/course-portal/file/NIJA_Trading_Foundations_eBook.pdf",
-                           base_url="https://localhost")
+                           base_url=origin)
     assert protected.status_code == 200
-    assert client.get("/course-portal/claim?token=" + token,
-                      base_url="https://localhost").status_code == 403
+    assert client.post("/course-portal/claim", data={"token": token, "csrf": csrf}, base_url=origin,
+                       headers={"Origin": origin}).status_code == 403
     state["refunded"] = True
     # Signed provider refund revokes the DURABLE ledger immediately, before
     # any further customer download request; one previously-sent email remains.
@@ -283,7 +303,7 @@ def test_sandbox_signed_webhook_entitlement_claim_and_refund(
     assert reversal.status_code == 200
     assert app.config["COURSE_LEDGER"].get("cs_test_foundations_sandbox")["granted"] is False
     assert client.get("/course-portal/file/NIJA_Trading_Foundations_eBook.pdf",
-                      base_url="https://localhost").status_code == 403
+                      base_url=origin).status_code == 403
     assert len(sent) == 1
     repeat = client.post("/api/billing/webhook", data=b"synthetic-verified",
                          headers={"Stripe-Signature": "sandbox-valid"})

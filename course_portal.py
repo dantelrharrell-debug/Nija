@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import os
+import re
 import secrets
 import time
 import zipfile
@@ -33,6 +34,8 @@ from course_private_video import configured_catalog, video_response
 
 log = logging.getLogger("nija.billing.course_portal")
 COOKIE = "nija_foundations_session"
+_TEST_CLAIM_CSRF = "__Host-nija_foundations_claim_csrf"
+_TEST_CLAIM_VALUE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 BUNDLE = "foundations-customer-v1"
 ALLOWED = {
     "04_NIJA_Video_and_Audiobook_Scripts.pdf": "d71de5c35dc3ce86ce3b3d079b4faafe9cd0e010600d94908a0084416fe8ccc1",
@@ -409,6 +412,13 @@ def _sandbox_courses():
     return os.getenv("NIJA_COURSE_SANDBOX_MODE", "").strip().lower() == "true"
 
 
+def _test_recovery_role():
+    # Bind the already identified TEST service even if its mode flag is omitted.
+    return _sandbox_courses() or (
+        os.getenv("RENDER_SERVICE_ID", "").strip() == "srv-dbc4oe5g1s2s73925fb0"
+    )
+
+
 def _stripe():
     # Existing billing-owned Stripe key; never use browser supplied Stripe keys.
     import stripe
@@ -479,11 +489,31 @@ def _layout(title, body):
         '<small>Educational material only. No trading profits are guaranteed.</small></body></html>')
 
 
+def _harden_test_claim_response(response):
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+        "base-uri 'none'; frame-ancestors 'none'")
+    return response
+
+
+def _test_claim_response(body="", status=200):
+    return _harden_test_claim_response(make_response(body, status))
+
+
+def _test_claim_origin():
+    origin = sandbox_course_origin() if _sandbox_courses() else None
+    return origin if origin and request.host_url.rstrip("/") == origin else None
+
+
 def _email_access(email, sid, token, *, delivery=False):
     # This test-only service can NEVER deliver to an actual customer, even if
     # an old paid test record is retried or a test webhook is replayed.
-    if _sandbox_courses():
-        if email.strip().lower() != "delivered@resend.dev":
+    test_claim = _test_recovery_role()
+    if test_claim:
+        if not _sandbox_courses() or email.strip().lower() != "delivered@resend.dev":
             raise RuntimeError("sandbox_simulator_recipient_required")
         origin = sandbox_course_origin()
         if origin is None:
@@ -491,16 +521,29 @@ def _email_access(email, sid, token, *, delivery=False):
     else:
         origin = os.getenv("NIJA_COURSE_PUBLIC_URL", "https://nija-billing-api.onrender.com").rstrip("/")
     key = os.getenv("RESEND_API_KEY", "")
-    link = origin + "/course-portal/claim?token=" + quote(token)
+    # Rev 137: the claim secret travels in the URL FRAGMENT, which browsers never
+    # send to any server, proxy, CDN or platform request log.
+    # TEST role: clean link plus a separate one-time code typed into a CSRF-bound form.
+    # Every other role: the secret travels only in the fragment.
+    if test_claim:
+        if not _TEST_CLAIM_VALUE.fullmatch(token):
+            raise RuntimeError("invalid_test_claim_code")
+        link = origin + "/course-portal/claim"
+        claim_instruction = (" Open the course page and enter this one-time code:</p><p><code>"
+                             + html.escape(token) + "</code></p>")
+        claim_expiration = "This access code expires in "
+    else:
+        link = origin + "/course-portal/claim#t=" + quote(token)
+        claim_instruction = " Use this one-time secure link to open your purchased materials:</p>"
+        claim_expiration = "This secure link expires in "
     if not key:
         raise RuntimeError("resend_not_configured")
     message = {
         "from": os.getenv("NIJA_COURSE_SENDER", "NIJA AI Trading <support@nijaaitrading.com>"),
         "to": [email], "subject": "Your NIJA Trading Foundations access is ready",
         "html": "<h2>NIJA Trading Foundations</h2><p>Your payment has been verified."
-                " Use this one-time secure link to open your purchased materials:</p>"
-                '<p><a href="' + html.escape(link, quote=True) + '">Open My Course</a></p>'
-                "<p>This secure link expires in " + ("7 days" if delivery else "48 hours") +
+                + claim_instruction + '<p><a href="' + html.escape(link, quote=True)
+                + '">Open My Course</a></p><p>' + claim_expiration + ("7 days" if delivery else "48 hours") +
                 ". You can restore access later from the course portal.</p>"
                 "<p>Includes your eBook, audiobook, workbook, fillable practice journal, "
                 "scripts, certificate template, Start Here guide and bonus Starter Kit.</p>"
@@ -591,25 +634,102 @@ def register_course_portal(app, billing_store):
         return _layout("Check Your Email", "<p>If this email has a verified course purchase, "
             "you'll receive a secure access link. Please check your inbox and spam folder.</p>"), 202
 
+    def _claim_invalid():
+        return _layout("Access Link Invalid", "<p>This link is expired, already used or unavailable. "
+            '<a href="/course-portal/">Recover access</a>.</p>'), 403
+
     @portal.get("/claim")
-    def claim():
+    def claim_page():
+        if _test_recovery_role():
+            # TEST role: clean inert form; nothing is read, minted, consumed or echoed.
+            if not _test_claim_origin():
+                return _test_claim_response("Claim unavailable", 404)
+            if request.query_string:
+                return _test_claim_response("Legacy claim unavailable", 410)
+            if request.method == "HEAD":
+                return _test_claim_response(status=204)
+            csrf = secrets.token_urlsafe(32)
+            page = _layout("Enter Your Course Access Code",
+                '<form method="post" action="/course-portal/claim" autocomplete="off">'
+                '<label for="claim-code">Code from your TEST email</label>'
+                '<input id="claim-code" name="token" type="password" required maxlength="43" '
+                'autocomplete="off" autocapitalize="off" spellcheck="false">'
+                '<input type="hidden" name="csrf" value="' + html.escape(csrf, quote=True) + '">'
+                '<button type="submit">Open My Course</button></form>')
+            response = _test_claim_response(page)
+            response.set_cookie(_TEST_CLAIM_CSRF, csrf, max_age=600,
+                                secure=True, httponly=True, samesite="Strict", path="/")
+            return response
         # Mail clients can inspect link metadata before the purchaser opens it.
         if request.method == "HEAD":
             return "", 204
-        token = request.args.get("token", "")
+        legacy = request.args.get("token", "")
+        if legacy:
+            # Rev 137: a token that arrived in a query string has been exposed to
+            # request logs.  Retire it without granting access and never echo it.
+            if len(legacy) <= 128:
+                try:
+                    store.consume(legacy)
+                except Exception:
+                    log.error("Legacy claim retirement unavailable")
+            resp = make_response(_layout("Access Link Retired",
+                "<p>This older link format is no longer accepted for security reasons. "
+                '<a href="/course-portal/">Request a new access link</a>.</p>'), 403)
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+        # No secret reaches the server on GET: a script moves the fragment into
+        # a POST body and clears it from the address bar and history.
+        body = ('<form id="c" method="post" action="/course-portal/claim">'
+                '<input type="hidden" name="token" id="t"><noscript><p>JavaScript is required to open '
+                'this secure link.</p></noscript><button type="submit">Open my course</button></form>'
+                '<script>(function(){var h=location.hash||"";var m=/^#t=([A-Za-z0-9_-]{1,128})$/.exec(h);'
+                'if(!m){return;}document.getElementById("t").value=m[1];'
+                'history.replaceState(null,"",location.pathname);document.getElementById("c").submit();})();</script>')
+        resp = make_response(_layout("Open Your Course", body))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @portal.post("/claim")
+    def claim():
+        if _test_recovery_role():
+            origin = _test_claim_origin()
+            if not origin:
+                return _test_claim_response("Claim unavailable", 404)
+            if request.query_string or request.headers.get("Origin") != origin:
+                return _test_claim_response("Invalid claim request", 403)
+            if (request.mimetype != "application/x-www-form-urlencoded" or
+                    request.content_length is None or not 0 < request.content_length <= 1024):
+                return _test_claim_response("Invalid claim request", 400)
+            form = request.form
+            tokens, csrf_values = form.getlist("token"), form.getlist("csrf")
+            cookie = request.cookies.get(_TEST_CLAIM_CSRF, "")
+            if (set(form) != {"csrf", "token"} or len(tokens) != 1 or len(csrf_values) != 1
+                    or not _TEST_CLAIM_VALUE.fullmatch(tokens[0])
+                    or not _TEST_CLAIM_VALUE.fullmatch(csrf_values[0])
+                    or not _TEST_CLAIM_VALUE.fullmatch(cookie)
+                    or not hmac.compare_digest(csrf_values[0], cookie)):
+                return _test_claim_response("Invalid claim request", 403)
+            result = _redeem_claim_token(tokens[0])
+            if isinstance(result, tuple):
+                return _test_claim_response(*result)
+            _harden_test_claim_response(result)
+            result.delete_cookie(_TEST_CLAIM_CSRF, secure=True, httponly=True,
+                                 samesite="Strict", path="/")
+            return result
+        return _redeem_claim_token(request.form.get("token", ""))
+
+    def _redeem_claim_token(token):
         if not token or len(token) > 128:
             return _layout("Access Link Invalid", "<p>Request a new access link from the course portal.</p>"), 403
         signer = _signer()
         if not _enabled(current_app) or not signer:
-            return _layout("Access Link Invalid", "<p>This link is expired, already used or unavailable. "
-                '<a href="/course-portal/">Recover access</a>.</p>'), 403
+            return _claim_invalid()
         # Verify entitlement first. A transient Stripe failure or disabled
         # delivery must not permanently consume an otherwise valid access link.
         sid = store.inspect_unconsumed(token)
         rec = _valid_paid(sid) if sid else None
         if not rec or store.consume(token) != sid:
-            return _layout("Access Link Invalid", "<p>This link is expired, already used or unavailable. "
-                '<a href="/course-portal/">Recover access</a>.</p>'), 403
+            return _claim_invalid()
         cookie = signer.dumps({"sid": sid, "email": rec["customer_email"]})
         resp = make_response(redirect("/course-portal/library", code=303))
         resp.set_cookie(COOKIE, cookie, max_age=30*24*3600, secure=True,
@@ -1009,7 +1129,9 @@ def register_course_portal(app, billing_store):
     @portal.after_request
     def secure_headers(resp):
         resp.headers.setdefault("Cache-Control", "private, no-store")
-        resp.headers["Referrer-Policy"] = "no-referrer"
+        if (request.endpoint not in {"nija_course_portal.claim_page", "nija_course_portal.claim"}
+                or resp.headers.get("Referrer-Policy") != "same-origin"):
+            resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         return resp

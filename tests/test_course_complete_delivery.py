@@ -107,7 +107,8 @@ def test_signed_course_checkout_sends_single_claim_and_revokes_on_refund(monkeyp
         assert timeout == 5
         assert headers["Idempotency-Key"] == "nija-foundations-delivery-v1-" + session_id
         assert json["to"] == ["buyer@example.test"]
-        assert "/course-portal/claim?token=" in json["html"]
+        assert "/course-portal/claim#t=" in json["html"]
+        assert "/course-portal/claim?token=" not in json["html"]
         outbound.append(json)
         return SimpleNamespace(status_code=201, json=lambda: {"id": "email_mock_1"})
 
@@ -141,16 +142,16 @@ def test_signed_course_checkout_sends_single_claim_and_revokes_on_refund(monkeyp
     assert len(outbound) == 1
 
     # Access can only be activated with the unique email-delivered claim link.
-    claim_token = re.search(r"/course-portal/claim\?token=([^\"< ]+)", outbound[0]["html"]).group(1)
-    accepted = client.get("/course-portal/claim?token=" + claim_token,
-                          base_url="https://localhost")
+    claim_token = re.search(r"/course-portal/claim#t=([^\"< ]+)", outbound[0]["html"]).group(1)
+    accepted = client.post("/course-portal/claim", data={"token": claim_token},
+                           base_url="https://localhost")
     assert accepted.status_code == 303
     assert client.get("/course-portal/file/NIJA_Trading_Foundations_eBook.pdf",
                       base_url="https://localhost").status_code == 200
     assert client.get("/course-portal/file/NIJA_AI_Trading_Foundations_Final_Audiobook_Under_50MB.mp3",
                       base_url="https://localhost").status_code == 200
-    assert client.get("/course-portal/claim?token=" + claim_token,
-                      base_url="https://localhost").status_code == 403
+    assert client.post("/course-portal/claim", data={"token": claim_token},
+                       base_url="https://localhost").status_code == 403
 
     # Refund verification revokes access without changing NIJA subscriptions.
     state["refunded"] = True

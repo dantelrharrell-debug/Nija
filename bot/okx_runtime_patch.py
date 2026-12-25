@@ -526,6 +526,11 @@ def apply_okx_runtime_patches() -> bool:
             payload.get("instId"), payload.get("side"), payload.get("sz"), sorted(payload.keys())
         )
         print(f"[NIJA-PRINT] OKX_PLACE_ORDER_SIGNATURE_COMPAT marker=20260705e instId={payload.get('instId')} side={payload.get('side')}", flush=True)
+        try:
+            from bot.broker_lane_execution_gate import enforce_lane_execution
+        except ImportError:
+            raise RuntimeError("FATAL: lane gate unavailable (lane=okx, surface=okx_runtime_patch)") from None
+        enforce_lane_execution("okx", "okx_runtime_patch.place_order")
         return self._request("POST", "/api/v5/trade/order", payload=payload, private=True)
 
     original_get_account_balance = getattr(okx_cls, "get_account_balance")

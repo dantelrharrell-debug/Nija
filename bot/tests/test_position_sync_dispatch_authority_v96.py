@@ -159,7 +159,24 @@ class PositionSyncDispatchAuthorityV96Tests(unittest.TestCase):
         self.assertEqual(events[1], ("publish", manager, "refresh_capital_authority"))
 
     def test_installer_replay_does_not_republish_artificial_fail_closed_state(self) -> None:
+        import builtins
+
         calls = []
+        # These guards live on ``builtins`` and leak between tests in one process;
+        # start from a true first install and restore afterwards.
+        flags = (v96._HOOK_FLAG, v96._INITIAL_FAIL_CLOSED_FLAG)
+        saved = {f: getattr(builtins, f) for f in flags if hasattr(builtins, f)}
+        for f in flags:
+            if hasattr(builtins, f):
+                delattr(builtins, f)
+        def _restore() -> None:
+            for f in flags:
+                if hasattr(builtins, f):
+                    delattr(builtins, f)
+            for k, v in saved.items():
+                setattr(builtins, k, v)
+
+        self.addCleanup(_restore)
 
         with mock.patch.object(
             v96,
@@ -167,9 +184,23 @@ class PositionSyncDispatchAuthorityV96Tests(unittest.TestCase):
             side_effect=lambda manager, source: calls.append((manager, source)) or (False, [], {}),
         ), mock.patch.object(v96, "_patch_loaded", return_value=True):
             self.assertTrue(v96.install_import_hook())
+            after_first = list(calls)
             self.assertTrue(v96.install_import_hook())
 
-        self.assertEqual(calls, [(None, "install_fail_closed")])
+        # First install seeds fail-closed (the v188 seed and v195 guard may each
+        # publish); a replay must publish nothing further.
+        self.assertTrue(after_first)
+        self.assertTrue(all(c == (None, "install_fail_closed") for c in after_first))
+        # A replay must never republish the artificial fail-closed seed. It may
+        # re-derive readiness from a live canonical manager (non-None manager,
+        # install_replay_* source) when one exists in the process; that is
+        # truth-based, not an artificial reset.
+        extra = calls[len(after_first):]
+        self.assertEqual(calls[: len(after_first)], after_first)
+        self.assertFalse([c for c in extra if c == (None, "install_fail_closed")])
+        self.assertTrue(
+            all(c[0] is not None and str(c[1]).startswith("install_replay") for c in extra)
+        )
         self.assertEqual(os.environ["NIJA_POSITION_SYNC_INSTALLER_IDEMPOTENCE_V195_READY"], "1")
 
 

@@ -753,17 +753,48 @@ class BotMainAuthorityOrderingTests(unittest.TestCase):
         runtime.set_on_lost_callback.assert_called_once()
         callback = runtime.set_on_lost_callback.call_args.args[0]
         self.addCleanup(self.bot_main._shutdown_event.clear)
-        with patch.object(
-            self.bot_main,
-            "_schedule_writer_authority_restart",
-        ) as schedule_restart:
-            handled = callback("core_thread_registration_deadline_exceeded")
+
+        # Run the real latch sequence, but keep its irreversible process-wide
+        # state and forced exit timer out of this acquisition-ordering test.
+        from importlib import import_module
+
+        latch = import_module("bot.terminal_writer_loss_latch")
+        old_private_io_stop = os.environ.get(latch.PRIVATE_IO_STOP_FLAG)
+        old_latched = latch._latched
+        reason = "core_thread_registration_deadline_exceeded"
+        with (
+            patch.dict(os.environ),
+            patch.multiple(
+                latch,
+                _latched=False,
+                _latch_reason="",
+                _latch_source="",
+                _latch_timestamp=0.0,
+                _latch_writer_generation="",
+            ),
+            patch("bot.writer_epoch_telemetry.emit_writer_epoch_ended"),
+            patch("bot.bootstrap_utils.signal_shutdown"),
+            patch.object(latch, "_revoke_readiness_on_terminal_loss"),
+            patch.object(latch, "_halt_seak_on_terminal_loss"),
+            patch.object(self.bot_main, "_revoke_writer_dependent_readiness"),
+            patch.object(latch, "_arm_forced_restart") as arm_restart,
+            patch.object(
+                self.bot_main,
+                "_schedule_writer_authority_restart",
+            ) as schedule_restart,
+        ):
+            handled = callback(reason)
+            arm_restart.assert_called_once_with(reason)
+            self.assertEqual(os.environ.get(latch.PRIVATE_IO_STOP_FLAG), "1")
+        self.assertEqual(os.environ.get(latch.PRIVATE_IO_STOP_FLAG), old_private_io_stop)
+        self.assertIs(latch._latched, old_latched)
         self.assertTrue(handled)
         self.assertEqual(self.bot_main._process_exit_code, 75)
         self.assertTrue(self.bot_main._shutdown_event.is_set())
-        schedule_restart.assert_called_once_with(
-            "core_thread_registration_deadline_exceeded"
-        )
+        # Restart/exit sequencing is owned by terminal_writer_loss_latch (see
+        # test_bot_main_terminal_writer_loss_v287); the legacy direct scheduler
+        # must not also fire.
+        schedule_restart.assert_not_called()
 
     def test_process_exit_request_blocks_same_process_reacquire(self):
         import bot.entrypoint_writer_authority as authority

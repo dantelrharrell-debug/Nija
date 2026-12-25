@@ -340,6 +340,11 @@ class TestAuthorityHeartbeatSingletonDeference(_Base):
         os.environ["NIJA_WRITER_FENCING_TOKEN"] = "abc123"
         os.environ["NIJA_WRITER_HEARTBEAT_ACTIVE"] = "1"
         os.environ["NIJA_CORE_THREAD_ALIVE"] = "1"
+        # _check_authority_once now refuses to proceed without a configured Redis
+        # URL (fail-closed). Nothing connects: the authority call is mocked.
+        patcher = patch.dict(os.environ, {"REDIS_URL": "redis://127.0.0.1:6379/0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_skips_redis_check_when_singleton_acquired(self):
         """When singleton reports acquired, assert_distributed_writer_authority
@@ -352,6 +357,9 @@ class TestAuthorityHeartbeatSingletonDeference(_Base):
         mock_singleton = MagicMock()
         mock_singleton.acquired = True
         mock_singleton.lost = False
+        # Hardened contract: ``acquired`` alone is never sufficient; the singleton
+        # must supply fresh renewal proof (healthy, reason, age_s, max_age_s).
+        mock_singleton._nija_lease_renewal_health = lambda: (True, "fresh", 0.5, 120.0)
 
         # Build a fake ewa module.
         fake_ewa = types.ModuleType("bot.entrypoint_writer_authority")
@@ -399,8 +407,14 @@ class TestAuthorityHeartbeatSingletonDeference(_Base):
         )
         self.assertTrue(ok, f"Expected ok=True when singleton is healthy, got err={err!r}")
 
-    def test_calls_redis_check_when_singleton_lost(self):
-        """When singleton.lost is True the Redis check must run."""
+    def test_fails_closed_without_redis_roundtrip_when_singleton_lost(self):
+        """A lost singleton fails closed on its own renewal proof.
+
+        Superseded contract: the monitor used to fall through to a Redis check
+        when singleton.lost was True. A loaded singleton must now supply fresh
+        renewal proof, and an unhealthy proof fails immediately (no fallback to
+        the weaker distributed check that could mask the loss).
+        """
         from bot.authority_heartbeat import _check_authority_once
 
         self._set_healthy_env()
@@ -408,16 +422,15 @@ class TestAuthorityHeartbeatSingletonDeference(_Base):
         mock_singleton = MagicMock()
         mock_singleton.acquired = False
         mock_singleton.lost = True
+        mock_singleton._nija_lease_renewal_health = lambda: (False, "lease_lost", 999.0, 120.0)
 
         fake_ewa = types.ModuleType("bot.entrypoint_writer_authority")
         fake_ewa.get_entrypoint_writer_authority = lambda: mock_singleton
 
         assert_called = []
-        assert_dwa_exc = RuntimeError("lock not owned")
 
         def _assert_dwa():
             assert_called.append(True)
-            raise assert_dwa_exc
 
         fake_eac = types.ModuleType("bot.execution_authority_context")
         fake_eac.assert_distributed_writer_authority = _assert_dwa
@@ -433,13 +446,28 @@ class TestAuthorityHeartbeatSingletonDeference(_Base):
         ):
             ok, err = _check_authority_once(timeout_s=5.0)
 
-        # The Redis check must have been called because the singleton is lost.
-        self.assertGreater(
-            len(assert_called),
-            0,
-            "assert_distributed_writer_authority must be called when singleton is lost",
-        )
         self.assertFalse(ok)
+        self.assertIn("renewal unhealthy", err)
+        self.assertEqual(assert_called, [])
+
+    def test_fails_closed_when_singleton_has_no_renewal_health_proof(self):
+        """``acquired`` alone is never sufficient: no proof callable => fail closed."""
+        from bot.authority_heartbeat import _check_authority_once
+
+        self._set_healthy_env()
+        # SimpleNamespace (not MagicMock) so the attribute is genuinely absent.
+        singleton = types.SimpleNamespace(acquired=True, lost=False)
+        fake_ewa = types.ModuleType("bot.entrypoint_writer_authority")
+        fake_ewa.get_entrypoint_writer_authority = lambda: singleton
+
+        with patch.dict(
+            sys.modules,
+            {"bot.entrypoint_writer_authority": fake_ewa, "entrypoint_writer_authority": fake_ewa},
+        ):
+            ok, err = _check_authority_once(timeout_s=5.0)
+
+        self.assertFalse(ok)
+        self.assertIn("renewal health proof unavailable", err)
 
     def test_calls_redis_check_when_no_singleton(self):
         """When no singleton is available the Redis check must run."""
@@ -483,11 +511,18 @@ class TestAuthorityHeartbeatSingletonDeference(_Base):
 # ===========================================================================
 
 class TestGenerationScopeRepatchKey(unittest.TestCase):
+    """Process writer generation stays process-scoped (domain separation).
 
-    def test_patched_get_redis_generation_uses_canonical_key(self):
-        """Patched get_redis_generation must read nija:lease:generation."""
+    Superseded behavior: the repair patch used to redirect the process tracker's
+    get_redis_generation to the shared ``nija:lease:generation`` key. It is now a
+    compatibility no-op so the process-writer and nonce generation domains cannot
+    cross-contaminate. These tests pin the new contract.
+    """
+
+    def _load_patch(self):
         import importlib.util
         from pathlib import Path
+
         spec = importlib.util.spec_from_file_location(
             "_wgsr_test",
             Path(_REPO_ROOT) / "writer_generation_scope_repair_patch.py",
@@ -495,9 +530,10 @@ class TestGenerationScopeRepatchKey(unittest.TestCase):
         assert spec and spec.loader
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        return mod
 
-        os.environ.pop("NIJA_LEASE_GENERATION_KEY", None)
-        os.environ.pop("KRAKEN_PLATFORM_API_KEY", None)
+    def _assert_not_redirected(self, env_key: str | None) -> None:
+        mod = self._load_patch()
         requested: list[str] = []
 
         class FakeClient:
@@ -506,53 +542,28 @@ class TestGenerationScopeRepatchKey(unittest.TestCase):
                 return "1234"
 
         fake_tracker = types.ModuleType("fake_tracker")
-        fake_tracker.get_redis_generation = lambda: (0, "")
+        original = lambda: (0, "")  # noqa: E731
+        fake_tracker.get_redis_generation = original
         fake_tracker._connect_redis = lambda timeout_s=2: (FakeClient(), "")
 
-        assert mod._patch_generation_tracker(fake_tracker)
-        gen, err = fake_tracker.get_redis_generation()
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("KRAKEN_PLATFORM_API_KEY", None)
+            if env_key is None:
+                os.environ.pop("NIJA_LEASE_GENERATION_KEY", None)
+            else:
+                os.environ["NIJA_LEASE_GENERATION_KEY"] = env_key
+            self.assertTrue(mod._patch_generation_tracker(fake_tracker))
 
-        self.assertEqual(err, "")
-        self.assertEqual(gen, 1234)
-        self.assertEqual(
-            requested,
-            ["nija:lease:generation"],
-            f"Expected ['nija:lease:generation'] but got {requested!r}",
-        )
+        # The getter is preserved (not redirected) and never reads a shared key.
+        self.assertIs(fake_tracker.get_redis_generation, original)
+        self.assertEqual(fake_tracker.get_redis_generation(), (0, ""))
+        self.assertEqual(requested, [])
+
+    def test_patched_get_redis_generation_uses_canonical_key(self):
+        self._assert_not_redirected(None)
 
     def test_patched_get_redis_generation_honours_env_override(self):
-        """NIJA_LEASE_GENERATION_KEY env override must be used."""
-        import importlib.util
-        from pathlib import Path
-        spec = importlib.util.spec_from_file_location(
-            "_wgsr_override_test",
-            Path(_REPO_ROOT) / "writer_generation_scope_repair_patch.py",
-        )
-        assert spec and spec.loader
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)  # type: ignore[union-attr]
-
-        os.environ["NIJA_LEASE_GENERATION_KEY"] = "nija:custom:generation"
-        try:
-            requested: list[str] = []
-
-            class FakeClient:
-                def get(self, key: str):
-                    requested.append(key)
-                    return "77"
-
-            fake_tracker = types.ModuleType("fake_tracker2")
-            fake_tracker.get_redis_generation = lambda: (0, "")
-            fake_tracker._connect_redis = lambda timeout_s=2: (FakeClient(), "")
-
-            assert mod._patch_generation_tracker(fake_tracker)
-            gen, err = fake_tracker.get_redis_generation()
-
-            self.assertEqual(err, "")
-            self.assertEqual(gen, 77)
-            self.assertEqual(requested, ["nija:custom:generation"])
-        finally:
-            os.environ.pop("NIJA_LEASE_GENERATION_KEY", None)
+        self._assert_not_redirected("nija:custom:generation")
 
 
 if __name__ == "__main__":

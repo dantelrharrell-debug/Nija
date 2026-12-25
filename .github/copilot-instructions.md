@@ -154,6 +154,16 @@ The bot operates in dual-mode:
 - Document changes in commit messages
 - Update strategy documentation files
 
+## User-Facing Copy (Brand Voice)
+
+Marketing, website, email, social, support, influencer and course copy follows
+`docs/brand/NIJA_AI_Trading_Master_Brand_Voice_and_Marketing_Standard_v1.0.txt`.
+Check drafts with `review_brand_copy()` in `bot/compliance_language_guard.py`;
+recorded example evidence is in `docs/brand/brand_training_examples_v1.0.json`.
+Never promise returns, imply unverified live trading, invent testimonials, or
+misstate pricing, trials, capabilities or certification. Drafts only: publishing
+or sending requires an owner approval bound to the exact text.
+
 ## Documentation Files
 
 - `README.md` - Main project documentation

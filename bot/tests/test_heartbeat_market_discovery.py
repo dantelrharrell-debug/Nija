@@ -400,7 +400,7 @@ class TestHeartbeatExecutesOnDiscoveryFailure(unittest.TestCase):
             broker._last_known_balance = 100.0
         return strategy
 
-    def test_heartbeat_executes_when_market_discovery_raises(self):
+    def test_heartbeat_fails_closed_when_market_discovery_raises(self):
         """If get_available_markets() raises, heartbeat falls back and still executes."""
         broker = MagicMock()
         broker.connected = True
@@ -411,12 +411,13 @@ class TestHeartbeatExecutesOnDiscoveryFailure(unittest.TestCase):
         strategy = self._make_strategy_with_broker(broker)
 
         result = strategy._execute_heartbeat_trade()
-        self.assertTrue(
-            result,
-            "Heartbeat must succeed even when get_available_markets() raises an exception",
-        )
+        # Hardened contract: the legacy unprotected market-entry heartbeat is
+        # forbidden (HEARTBEAT_LEGACY_MARKET_ENTRY_FORBIDDEN); discovery failure
+        # must neither enable it nor dispatch to the broker.
+        self.assertFalse(result)
+        broker.execute_order.assert_not_called()
 
-    def test_heartbeat_executes_when_broker_lacks_market_discovery(self):
+    def test_heartbeat_fails_closed_when_broker_lacks_market_discovery(self):
         """If broker has no get_available_markets() or get_all_products(), heartbeat uses default symbol."""
         broker = MagicMock(spec=[])  # spec=[] means no attributes
         # Force-set the minimal attributes the heartbeat path needs to function
@@ -426,10 +427,10 @@ class TestHeartbeatExecutesOnDiscoveryFailure(unittest.TestCase):
         strategy = self._make_strategy_with_broker(broker)
 
         result = strategy._execute_heartbeat_trade()
-        self.assertTrue(
-            result,
-            "Heartbeat must succeed when broker has no market discovery method",
-        )
+        # Hardened contract (see sibling test): legacy market-entry heartbeat is
+        # forbidden, so there is no broker dispatch even without discovery.
+        self.assertFalse(result)
+        broker.execute_order.assert_not_called()
 
 
 if __name__ == '__main__':
