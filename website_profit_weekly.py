@@ -123,3 +123,62 @@ def compare_weeks(days: list[dict[str, Any]], last_complete_day: date, weekly_un
 
     return {"current": period(last_complete_day),
             "previous": period(previous_end)}
+
+
+TARGET_NET_PROFIT_PER_VISITOR_USD = Decimal("1.00")
+FUNNEL_COUNTS = ("assessment_starts", "assessment_completions")
+BRAND_REVIEW_STATUSES = ("BLOCKED", "NEEDS_REVISION", "READY_FOR_APPROVAL")
+
+
+def _rate(numerator: int | None, denominator: int | None) -> str | None:
+    if numerator is None or denominator is None or denominator <= 0 or numerator > denominator:
+        return None
+    return str((Decimal(numerator) / Decimal(denominator)).quantize(Decimal("0.0001")))
+
+
+def weekly_marketing_review(days: list[dict[str, Any]], end: date,
+                            weekly_unique_counts: dict[str, Any] | None = None,
+                            content_reviews: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Weekly marketing review: profit target, funnel rates and brand-review outcomes.
+
+    Rates are reported only from the same certified daily evidence as summarize_week;
+    missing evidence stays None and the $1 target is never reported as met without it.
+    """
+    summary = summarize_week(days, end, weekly_unique_counts)
+    target_met = summary["target_met"]
+    review: dict[str, Any] = {
+        "week": summary,
+        "target_net_profit_per_visitor_usd": str(TARGET_NET_PROFIT_PER_VISITOR_USD),
+        "target_status": "UNVERIFIED" if target_met is None else ("MET" if target_met else "NOT_MET"),
+        "assessment_completion_rate": None,
+        "paid_conversion_rate": _rate(summary["course_purchases"], summary["qualified_leads"]),
+    }
+    if summary["verification_status"] != "UNVERIFIED":
+        totals: dict[str, int] = {}
+        for field in FUNNEL_COUNTS:
+            values = [_decimal(item.get(field)) for item in days]
+            if all(v is not None and v >= 0 and v == v.to_integral_value() for v in values):
+                totals[field] = int(sum(values, Decimal(0)))
+        if len(totals) == len(FUNNEL_COUNTS):
+            review["assessment_completion_rate"] = _rate(totals["assessment_completions"],
+                                                         totals["assessment_starts"])
+
+    start, end_str = summary["start"], summary["end"]
+    in_week = [row for row in (content_reviews or []) if isinstance(row, dict)
+               and isinstance(row.get("reviewed_on"), str) and start <= row["reviewed_on"] <= end_str]
+    counts = {status: 0 for status in BRAND_REVIEW_STATUSES}
+    invalid = 0
+    for row in in_week:
+        if row.get("status") in counts:
+            counts[row["status"]] += 1
+        else:
+            invalid += 1
+    review["brand_content"] = {
+        "reviewed": len(in_week),
+        "by_status": counts,
+        "invalid_records": invalid,
+        "approved": sum(1 for row in in_week if row.get("approval_valid") is True),
+        "published_without_valid_approval": sum(
+            1 for row in in_week if row.get("published") is True and row.get("approval_valid") is not True),
+    }
+    return review
