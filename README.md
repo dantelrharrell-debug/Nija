@@ -1,5 +1,28 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
+## Recovery milestone — December 14, 2026 (Pacific)
+
+**Source checkpoint verified; production activation NOT certified.** Preserve the following exact Git commits independently of moving development branches. The checkpoint branches were created and their commit identities read back on December 14. They are ordinary Git references, not immutable or off-host backups.
+
+| Lane | Recovery reference | Exact commit |
+| --- | --- | --- |
+| Integrated main baseline | [checkpoint main](https://github.com/dantelrharrell-debug/Nija/tree/feature/checkpoint-20261214-main) | `eed5d12ca3029bc5004df4821ce93cc08fc25954` |
+| Protected Kraken candidate [#4394](https://github.com/dantelrharrell-debug/Nija/pull/4394) | [checkpoint Kraken](https://github.com/dantelrharrell-debug/Nija/tree/feature/checkpoint-20261214-kraken) | `9a1e79350da8cf8809710262d65e91bc414b779f` |
+| Corrective candidate [#4432](https://github.com/dantelrharrell-debug/Nija/pull/4432) | [checkpoint corrective](https://github.com/dantelrharrell-debug/Nija/tree/feature/checkpoint-20261214-corrective) | `7ccd8a6507ffd79fa9b807689eef0c669759d52b` |
+
+PR #4432 reports the heartbeat precision regression reproduced in 16/25 runs before correction and 25/25 passing afterward in isolation. Combined-suite contamination, dependency availability, independent review and exact-artifact security remain unresolved. Neither candidate is merged or approved for production. Keep standalone lanes for brokerage, Academy, Trading IQ, Founding 100, CRM, revenue and store; integrations must use controlled interfaces. The prior December 6 and December 5 evidence below remains historical. No new authenticated runtime observation is asserted.
+
+### Recovery procedure (isolated, never a production reset)
+
+1. Clone the authorized repository into a fresh private directory. Fetch the checkpoint references and verify each resolves to its exact full commit above with `git rev-parse`. Stop on mismatch.
+2. Create a new recovery working branch from the selected exact commit (for example, `git switch -c recovery-main-20261214 eed5d12ca3029bc5004df4821ce93cc08fc25954`). Do not reset or force-push main or protected branches. Keep candidates separate.
+3. Reconstruct the pinned dependencies and isolated test environment; verify source, dependency, image and test evidence. Keep network/provider writes and live orders disabled. Do not copy production credentials into the checkout.
+4. Restore data only from independently verified private backups into disposable storage. Verify hashes, schema, ledger/journal continuity, reconciliation, entitlement and restart behavior before considering any separately approved rollout.
+5. Maintain READ_ONLY_RECOVERY and allow_new_orders=false until all required independent safety gates and 13/13 fresh production observations are certified. No automatic deployment, billing or trading activation follows a source restore.
+
+### Backup completeness and limitations
+
+The three Git references preserve repository source history only. Private revision bundles, untracked files, databases, provider configuration, credentials, exact OCI artifacts and independent custody require separate verified backup and restoration evidence. A private candidate reported outside GitHub could not be resolved in this repository and is not represented by these references. Retain existing private evidence; do not publish it or secrets. For durable off-host source custody, create a private `git bundle` of the verified refs, verify it, record SHA-256, and test a fresh isolated clone; store it in authorized private storage. This off-host operation has not been performed by this checkpoint.
 ## Website disaster recovery & complete reconstruction blueprint — December 14, 2026
 
 **Scope:** Recreate https://nijaaitrading.com from an empty hosting environment through the latest independently verified website checkpoint, without depending on continued access to the original IONOS builder. This is a recovery runbook, not evidence that a complete export or restoration exists. The website and trading engine are independent release boundaries. Keep production trading in READ_ONLY_RECOVERY with `allow_new_orders=false`; do not activate live payments or change DNS without separate owner approval.
