@@ -1,5 +1,24 @@
 "use strict";
 
+const SEGMENTS = new Set(["learn_before_you_trade", "build_financial_confidence", "trade_with_discipline"]);
+const TOKEN = /^[A-Za-z0-9._~:+-]{1,100}$/;
+const ATTRIBUTION = {
+  utm_source: TOKEN, utm_medium: TOKEN, utm_campaign: TOKEN, utm_content: TOKEN, utm_term: TOKEN,
+  referral_code: TOKEN, product_interest: TOKEN, page_source: /^\/[A-Za-z0-9._~\/-]{0,199}$/,
+};
+
+// Campaign attribution never blocks lead delivery: values that fail the server's rules are dropped.
+function attributionOf(record) {
+  const stored = record.payload && typeof record.payload === "object" ? record.payload : {};
+  const out = {};
+  for (const [key, pattern] of Object.entries(ATTRIBUTION)) {
+    const value = key === "page_source" ? record.page_source : stored[key];
+    if (typeof value === "string" && pattern.test(value)) out[key] = value;
+  }
+  if (SEGMENTS.has(stored.acquisition_segment)) out.acquisition_segment = stored.acquisition_segment;
+  return Object.keys(out).length ? out : undefined;
+}
+
 // Load only from the existing server dispatcher, after its claim and consent checks.
 async function forwardLead(record, decision, config, fetchWithoutRedirect) {
   const id = record.event_id;
@@ -30,6 +49,8 @@ async function forwardLead(record, decision, config, fetchWithoutRedirect) {
     receipt_requested: decision.receipt_requested,
     email_suppressed: decision.email_suppressed,
   };
+  const attribution = attributionOf(record);
+  if (attribution) payload.attribution = attribution;
   try {
     // The caller must provide a standards-compliant fetch with a bounded timeout
     // and redirect:error enforcement. PocketBase's default $http.send follows redirects.
@@ -56,4 +77,4 @@ async function forwardLead(record, decision, config, fetchWithoutRedirect) {
   }
 }
 
-module.exports = { forwardLead };
+module.exports = { forwardLead, attributionOf };
