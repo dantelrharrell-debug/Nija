@@ -46,3 +46,23 @@ test("invalid destination, missing suppression evidence and auth rejection are h
   assert.deepEqual(await forwardLead(record, decision, config, async () => ({ status: 401 })),
     { state: "needs_review" });
 });
+
+test("valid campaign attribution is forwarded; invalid values are dropped, never blocking", async () => {
+  const withAttribution = { ...record, page_source: "/free", payload: {
+    utm_source: "tiktok", utm_campaign: "learn-before-you-trade", utm_term: "bad value <x>",
+    acquisition_segment: "learn_before_you_trade", email: "leak@example.com" } };
+  let sent;
+  const receipt = await forwardLead(withAttribution, decision, config, async (url, options) => {
+    sent = JSON.parse(options.body);
+    return { status: 201, json: async () => ({ accepted: true, source_event_id: record.event_id,
+      lead_id: "b".repeat(16) }) };
+  });
+  assert.equal(receipt.state, "accepted");
+  assert.deepEqual(sent.attribution, { utm_source: "tiktok", utm_campaign: "learn-before-you-trade",
+    page_source: "/free", acquisition_segment: "learn_before_you_trade" });
+  await forwardLead(record, decision, config, async (url, options) => {
+    assert.equal("attribution" in JSON.parse(options.body), false);
+    return { status: 201, json: async () => ({ accepted: true, source_event_id: record.event_id,
+      lead_id: "b".repeat(16) }) };
+  });
+});

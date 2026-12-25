@@ -49,6 +49,11 @@ COINBASE_IGNORE_GLOBAL_CAPITAL_FLOOR: bool = (
     in ("1", "true", "yes")
 )
 
+def _env_flag(name: str) -> bool:
+    """Return True only for an explicit opt-in value; unset means False."""
+    return os.getenv(name, "").strip().lower() in ("1", "true", "yes")
+
+
 #: When true, all Kraken order execution is disabled (Step 5 & 6).
 KRAKEN_EXECUTION_DISABLED: bool = (
     os.getenv("KRAKEN_EXECUTION_DISABLED", "false").strip().lower()
@@ -134,13 +139,15 @@ BROKER_PROFILES: dict = {
     },
 
     # ------------------------------------------------------------------
-    # Alpaca — active, $1 floor, fee-free crypto
+    # Alpaca — passive by default, $1 floor, fee-free crypto.
+    # Profile activation alone never permits orders: the per-lane gate in
+    # bot/broker_lane_execution_gate.py must also authorize the lane.
     # ------------------------------------------------------------------
     "alpaca": {
         "min_capital_usd": float(os.getenv("ALPACA_MIN_CAPITAL", "1.0")),
         "min_order_usd": float(os.getenv("ALPACA_MIN_ORDER", "1.0")),
         "micro_cap_enabled": False,
-        "execution_mode": "active",
+        "execution_mode": "active" if _env_flag("NIJA_ALPACA_EXECUTION_ENABLED") else "passive",
         "risk_mode": "active",
         "include_in_execution_capital": True,
         "base_execution_weight": float(os.getenv("ALPACA_EXECUTION_WEIGHT", "0.8")),
@@ -148,13 +155,13 @@ BROKER_PROFILES: dict = {
     },
 
     # ------------------------------------------------------------------
-    # Binance — active, $5 floor
+    # Binance — passive by default, $5 floor (same lane-gate rule as Alpaca)
     # ------------------------------------------------------------------
     "binance": {
         "min_capital_usd": float(os.getenv("BINANCE_MIN_CAPITAL", "5.0")),
         "min_order_usd": float(os.getenv("BINANCE_MIN_ORDER", "5.0")),
         "micro_cap_enabled": False,
-        "execution_mode": "active",
+        "execution_mode": "active" if _env_flag("NIJA_BINANCE_EXECUTION_ENABLED") else "passive",
         "risk_mode": "active",
         "include_in_execution_capital": True,
         "base_execution_weight": float(os.getenv("BINANCE_EXECUTION_WEIGHT", "0.8")),

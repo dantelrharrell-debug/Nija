@@ -66,8 +66,8 @@ copy_from_platform: true
 
 ```yaml
 broker: KRAKEN
-api_key: XEB37FsbsQ2Wj/bknOy6HPZTFqs25nyU10M2oxF/ja//Yh/r2kSRCAp/
-api_secret: iINPAKFyVe9rTfYCKnauFCpOfqdsm9+lBFxzx2KLFkArjStbjAQ9Rr+FuA5lZgnzpZ85wMwnzKpkO07iHmMLmw==
+api_key: your_kraken_api_key
+api_secret: your_kraken_api_secret
 enabled: true
 copy_from_platform: true
 ```

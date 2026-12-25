@@ -19,6 +19,9 @@ from bot.multi_asset_executor import CoinbaseBrokerAdapter
 class LiveBrokerAdapterAuthorityTests(unittest.TestCase):
     def test_disconnected_adapter_returns_hard_error_not_simulated_fill(self):
         with patch(
+            "bot.live_broker_adapters.lane_execution_decision",
+            return_value=SimpleNamespace(allowed=True, lane="alpaca", reason="lane_authorized"),
+        ), patch(
             "bot.live_broker_adapters.can_execute",
             return_value=SimpleNamespace(allowed=True, reason="ok"),
         ), patch(
@@ -167,7 +170,10 @@ class KillSwitchFeedbackLoopContractTests(unittest.TestCase):
         """live_broker_adapters: allowed can_execute() must return None so the order proceeds."""
         _allowed = SimpleNamespace(allowed=True, reason="ok")
 
-        with patch("bot.live_broker_adapters.can_execute", return_value=_allowed), \
+        _lane = SimpleNamespace(allowed=True, lane="alpaca", reason="lane_authorized")
+
+        with patch("bot.live_broker_adapters.lane_execution_decision", return_value=_lane), \
+             patch("bot.live_broker_adapters.can_execute", return_value=_allowed), \
              patch("bot.live_broker_adapters.emit_pretrade_execution_validator_trace"):
             result = live_broker_adapters._authority_blocked("alpaca", "AAPL", "BUY", 10.0)
 

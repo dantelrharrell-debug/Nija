@@ -469,13 +469,15 @@ class CommissioningRuntimeTests(unittest.TestCase):
             "close[price]": self.plan.stop_trigger,
             "close[price2]": self.plan.stop_limit,
         })
-        with self.assertRaisesRegex(Exception, "API not initialized"):
-            KrakenBroker._kraken_private_call(broker, "AddOrder", exact)
+        # Lane authorization is covered separately; isolate commissioning checks here.
+        with patch("bot.broker_manager.enforce_kraken_transport"):
+            with self.assertRaisesRegex(Exception, "API not initialized"):
+                KrakenBroker._kraken_private_call(broker, "AddOrder", exact)
 
-        adapter.consume(self.request)
-        wrong = dict(exact, price="1001")
-        with self.assertRaisesRegex(AdmissionDenied, "parameters_mismatch") as denied:
-            KrakenBroker._kraken_private_call(broker, "AddOrder", wrong)
+            adapter.consume(self.request)
+            wrong = dict(exact, price="1001")
+            with self.assertRaisesRegex(AdmissionDenied, "parameters_mismatch") as denied:
+                KrakenBroker._kraken_private_call(broker, "AddOrder", wrong)
         self.assertTrue(is_internal_dispatch_failure(str(denied.exception)))
 
     def test_pipeline_dispatch_does_not_fall_back_when_commissioning_is_disabled(self):

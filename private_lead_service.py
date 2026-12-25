@@ -28,8 +28,18 @@ DECISIONS = ("crm_allowed", "receipt_requested", "email_suppressed")
 FIELDS = {
     "source_event_id", "source_created_at", "submitted_at", "form_name", "email",
     "name", "phone", "consent_marketing_email", "consent_sms", "consent_ai_voice",
-    "program_consent", "consent_detail", *DECISIONS,
+    "program_consent", "consent_detail", "attribution", *DECISIONS,
 }
+ACQUISITION_SEGMENTS = {"learn_before_you_trade", "build_financial_confidence", "trade_with_discipline"}
+ATTRIBUTION_TOKEN = re.compile(r"[A-Za-z0-9._~:+-]{1,100}")
+ATTRIBUTION_PATH = re.compile(r"/[A-Za-z0-9._~/-]{0,199}")
+ATTRIBUTION_FIELDS = {
+    "utm_source": ATTRIBUTION_TOKEN, "utm_medium": ATTRIBUTION_TOKEN, "utm_campaign": ATTRIBUTION_TOKEN,
+    "utm_content": ATTRIBUTION_TOKEN, "utm_term": ATTRIBUTION_TOKEN, "referral_code": ATTRIBUTION_TOKEN,
+    "product_interest": ATTRIBUTION_TOKEN, "page_source": ATTRIBUTION_PATH, "acquisition_segment": None,
+}
+ATTRIBUTION_COLUMNS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+                       "referral_code", "product_interest", "page_source", "acquisition_segment")
 MAX_BODY = 16384
 CLAIM_SECONDS = 90
 WORKER_STALE_SECONDS = 60
@@ -59,7 +69,38 @@ def _checked_payload(payload):
         raise ValueError("invalid_source_id")
     created = _parse_time(payload.get("source_created_at"))
     _parse_time(payload.get("submitted_at"))
+    _checked_attribution(payload.get("attribution"))
     return created
+
+
+def _checked_attribution(value):
+    """Bounded campaign attribution: no free text, no contact data, closed segment list."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or not value or set(value) - set(ATTRIBUTION_FIELDS):
+        raise ValueError("invalid_attribution")
+    for key, item in value.items():
+        pattern = ATTRIBUTION_FIELDS[key]
+        if not isinstance(item, str) or (
+            item not in ACQUISITION_SEGMENTS if pattern is None else not pattern.fullmatch(item)
+        ):
+            raise ValueError("invalid_attribution")
+    return value
+
+
+def _record_attribution(conn, event_key, form_name, attribution):
+    # The first attribution recorded for a lead is kept; later retries cannot rewrite it.
+    conn.execute(
+        """INSERT OR IGNORE INTO website_lead_attribution(event_key, form_name, recorded_at,
+               utm_source, utm_medium, utm_campaign, utm_content, utm_term, referral_code,
+               product_interest, page_source, acquisition_segment)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (event_key, form_name, time.time(), *(attribution.get(c) for c in ATTRIBUTION_COLUMNS)),
+    )
+
+
+def _digest(payload):
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def _json_response(start, status, body):
@@ -110,19 +151,32 @@ class PrivateLeadService:
                 conn.execute("PRAGMA user_version = 1")
             conn.execute("""CREATE INDEX IF NOT EXISTS idx_private_lead_mail_due
                             ON private_lead_dispatch(mail_state, next_attempt)""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS website_lead_attribution (
+                event_key TEXT PRIMARY KEY REFERENCES website_leads(event_key),
+                form_name TEXT NOT NULL, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT,
+                utm_content TEXT, utm_term TEXT, referral_code TEXT, product_interest TEXT,
+                page_source TEXT, acquisition_segment TEXT, recorded_at REAL NOT NULL
+            )""")
 
     def accept(self, payload: dict) -> dict:
         """Store one authenticated source event and its eligible work atomically."""
         created = _checked_payload(payload)
         source_id = payload["source_event_id"]
-        digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        digest = _digest(payload)
+        attribution = _checked_attribution(payload.get("attribution"))
         with closing(intake._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             prior = conn.execute("SELECT * FROM private_lead_dispatch WHERE source_id=?", (source_id,)).fetchone()
             if prior:
-                if not hmac.compare_digest(prior["payload_sha256"], digest):
+                # A retry of an event first accepted before attribution was forwarded only
+                # adds attribution; every contact, consent and decision field must still match.
+                legacy = attribution and hmac.compare_digest(
+                    prior["payload_sha256"], _digest({k: v for k, v in payload.items() if k != "attribution"}))
+                if not (hmac.compare_digest(prior["payload_sha256"], digest) or legacy):
                     raise ValueError("conflicting_source_id")
                 event_key, mail_state = prior["event_key"], prior["mail_state"]
+                if legacy:
+                    _record_attribution(conn, event_key, payload["form_name"], attribution)
             else:
                 if not self.activation <= created <= time.time() + 60:
                     raise ValueError("source_event_outside_activation")
@@ -131,6 +185,8 @@ class PrivateLeadService:
                     raise ValueError("existing_lead_requires_reconciliation")
                 if payload["crm_allowed"]:
                     crm.enqueue_sqlite_lead(conn, canonical, event_key)
+                if attribution:
+                    _record_attribution(conn, event_key, payload["form_name"], attribution)
                 mail_state = "skipped"
                 if payload["receipt_requested"]:
                     mail_state = "suppressed" if payload["email_suppressed"] else "pending"

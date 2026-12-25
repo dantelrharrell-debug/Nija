@@ -1,5 +1,10 @@
 # Educational Onboarding System - Summary
 
+> **Voice and review:** lesson and marketing copy follows the NIJA brand standard v1.0
+> (`docs/brand/NIJA_AI_Trading_Master_Brand_Voice_and_Marketing_Standard_v1.0.txt`).
+> Run drafts through `review_brand_copy(text, "education")` in
+> `bot/compliance_language_guard.py` and obtain owner approval before publishing.
+
 ## What Was Delivered
 
 ### 1. Technical Specification Document
@@ -15,14 +20,14 @@
 - Business logic for tier calculation
 - Content management structure
 
-**Critical Clarification**: 
+**Critical Clarification**:
 - ✅ **Developers**: Build the infrastructure (database, APIs, UI)
 - ✅ **You (Product Owner)**: Create the actual content (lessons, quizzes, tutorials)
 
 ---
 
 ### 2. Python Reference Implementation
-**Files**: 
+**Files**:
 - `mobile/lesson_map.py` (34KB) - Lesson data structures + sample lessons
 - `mobile/lesson_graduation.py` (20KB) - Graduation system + scoring
 - `mobile/tutorial_scripts.py` (28KB) - Tutorial system
