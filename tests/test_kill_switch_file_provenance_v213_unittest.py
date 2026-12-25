@@ -48,7 +48,7 @@ class KillSwitchFileProvenanceV213Tests(unittest.TestCase):
         )
         self.assertFalse(latest.get("marker_rewritten", True))
 
-        state = json.loads((root / KillSwitch.KILL_SWITCH_STATE_FILE).read_text())
+        state = json.loads((root / type(ks).KILL_SWITCH_STATE_FILE).read_text())
         self.assertTrue(state["is_active"])
         self.assertEqual(state["history"][-1]["source"], "FILE_SYSTEM")
 

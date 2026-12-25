@@ -98,7 +98,7 @@ def test_active_state_invariant_raises_when_not_ready(monkeypatch, caplog) -> No
     assert "WRITER_STATE_INCONSISTENT" in caplog.text
 
 
-def test_get_status_does_not_fail_local_authority_gate_when_singleton_unknown(monkeypatch) -> None:
+def test_get_status_fails_closed_when_singleton_unknown(monkeypatch) -> None:
     _install_distributed_status_stub(monkeypatch, strict_required=False, ok=False)
     _install_entrypoint_authority_stub(
         monkeypatch,
@@ -115,10 +115,16 @@ def test_get_status_does_not_fail_local_authority_gate_when_singleton_unknown(mo
     monkeypatch.setenv("NIJA_WRITER_HEARTBEAT_ALIVE_TS", "9999999999")
     monkeypatch.delenv("NIJA_CORE_THREAD_ALIVE", raising=False)
 
-    status = WriterAuthority.get_status(enforce_active_invariant=True)
-
-    assert status.ready is True
+    # Fail-closed contract: an unknown local singleton gives no core thread, and
+    # core_thread_alive is a hard readiness requirement, so the writer is NOT
+    # ready and the ACTIVE invariant is enforced (older "ready" expectation
+    # predated the readiness hardening).
+    status = WriterAuthority.get_status(enforce_active_invariant=False)
+    assert status.ready is False
+    assert status.checks["core_thread_alive"] is False
     assert status.checks["local_authority_known_state"] is False
+    with pytest.raises(RuntimeError, match="WRITER_STATE_INCONSISTENT"):
+        WriterAuthority.get_status(enforce_active_invariant=True)
 
 
 def test_get_status_startup_grace_when_core_thread_not_registered(monkeypatch) -> None:

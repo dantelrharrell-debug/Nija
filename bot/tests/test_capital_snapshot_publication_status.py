@@ -55,6 +55,7 @@ class _AuthorityForCoordinator:
 class _PositiveBroker:
     def __init__(self, balance: float) -> None:
         self._balance = balance
+        self.authenticated_account_id = 'acct-fixture-1'
         self._fetched_at = datetime.now(timezone.utc).timestamp()
 
     def get_account_balance(self):
@@ -77,6 +78,8 @@ class _FakeSnapshot:
         self.open_exposure_usd = 0.0
         self.real_capital = float(sum(broker_balances.values()))
         self.broker_count = len(broker_balances)
+        from bot.capital_observation_identity import ObservationBinding
+        self.broker_bindings = {k: ObservationBinding(k, 'PLATFORM', 'fp-' + k, '', 1, 1) for k in broker_balances}
 
 
 def _make_bare_ca() -> CapitalAuthority:

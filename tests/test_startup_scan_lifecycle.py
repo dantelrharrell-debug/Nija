@@ -253,6 +253,8 @@ class TestScanStartedWatchdogLoop:
     def test_timeout_while_scan_active_sets_deadline_flag(self, authority):
         inst, _ = authority
         inst._acquired_at = time.time() - 1000.0
+        # The startup deadline is measured from the engine handoff (arm time), not acquisition.
+        inst._scan_deadline_armed_at = time.time() - 1000.0
         inst._stop.set()
         inst._scan_started_watchdog_loop(deadline_s=30.0)
         assert inst._scan_deadline_exceeded is True
@@ -261,7 +263,10 @@ class TestScanStartedWatchdogLoop:
         inst, hs_mod = authority
         inst._acquired_at = time.time() - 1000.0
         inst._scan_deadline_exceeded = True
-        hs_mod.get_heartbeat_state().advance_phase(hs_mod.WriterLifecyclePhase.SCAN_COMPLETE)
+        # record_scan_complete() is the production path: it stamps _scan_complete_at and
+        # advances the heartbeat lifecycle phase.
+        inst.record_scan_complete()
+        assert hs_mod.get_heartbeat_state().phase == hs_mod.WriterLifecyclePhase.SCAN_COMPLETE
         t = self._make_watchdog_thread(inst, deadline_s=30.0)
         t.start()
         t.join(timeout=2.0)
@@ -273,6 +278,7 @@ class TestScanStartedWatchdogLoop:
         inst, _ = authority
         # Place acquisition in the past so the deadline is already exceeded.
         inst._acquired_at = time.time() - 400.0
+        inst._scan_deadline_armed_at = time.time() - 400.0
         t = self._make_watchdog_thread(inst, deadline_s=30.0)
         t.start()
         # Give the thread a moment to fire the deadline.
@@ -288,6 +294,7 @@ class TestScanStartedWatchdogLoop:
         inst, _ = authority
         # Place acquisition in the past so it's already past the (short) deadline.
         inst._acquired_at = time.time() - 100.0
+        inst._scan_deadline_armed_at = time.time() - 100.0
         t = self._make_watchdog_thread(inst, deadline_s=30.0)
         t.start()
         time.sleep(0.15)

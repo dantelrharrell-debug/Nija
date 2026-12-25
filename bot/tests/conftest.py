@@ -81,34 +81,6 @@ _BOT_MAIN_DIRECT_HANDOFF_TESTS = {
 }
 _BOT_MAIN_BASE_HANDOFF = None
 
-# One legacy test still asserts the pre-latch direct restart scheduler. The
-# production callback now delegates terminal writer loss to
-# terminal_writer_loss_latch, which owns exit/restart sequencing. Quarantine the
-# obsolete final assertion with strict xfail while a focused v287 replacement
-# test verifies the canonical latch delegation. Strict mode means reintroducing
-# the legacy direct scheduler unexpectedly turns this into XPASS and fails CI.
-_LEGACY_RESTART_ASSERTION_NODE = (
-    "test_entrypoint_writer_authority.py::BotMainAuthorityOrderingTests::"
-    "test_writer_acquisition_pins_exact_runtime_before_heartbeat_start"
-)
-
-
-def pytest_collection_modifyitems(items):
-    """Mark only the obsolete direct-restart assertion as a strict expected fail."""
-    for item in items:
-        if item.nodeid.endswith(_LEGACY_RESTART_ASSERTION_NODE):
-            item.add_marker(
-                pytest.mark.xfail(
-                    strict=True,
-                    reason=(
-                        "legacy direct restart assertion superseded by "
-                        "terminal_writer_loss_latch; canonical v287 replacement "
-                        "test verifies delegation"
-                    ),
-                )
-            )
-
-
 def _remove_kill_switch_artifacts() -> None:
     """Delete kill-switch state files if they exist."""
     for path in _KILL_SWITCH_ARTIFACTS:
@@ -353,3 +325,80 @@ def _clean_kill_switch_state(request, monkeypatch):
             eks_module._protector = None
     except Exception:
         pass
+
+
+@pytest.fixture(autouse=True)
+def _restore_sys_modules_between_tests():
+    """Undo direct ``sys.modules[...] = fake`` assignments made by a test.
+
+    Many tests install fake ``ModuleType`` objects (for example
+    ``bot.entrypoint_writer_authority`` or ``bot.heartbeat_state``) by assigning
+    into ``sys.modules`` without restoring it. In a single-process run those
+    fakes leaked into later files and caused order-dependent failures (the real
+    classes became "unknown location" imports). Restore replaced entries and
+    drop synthetic modules (no ``__file__``/``__spec__``) that a test added.
+    Test-only; no effect on production code or on genuinely imported modules.
+    """
+    before = dict(sys.modules)
+    try:
+        yield
+    finally:
+        for name, mod in list(sys.modules.items()):
+            if name in before:
+                if before[name] is not mod:
+                    sys.modules[name] = before[name]
+            elif (
+                getattr(mod, "__file__", None) is None
+                and getattr(mod, "__spec__", None) is None
+                and name.split(".")[0] in {"bot", "entrypoint_writer_authority", "heartbeat_state"}
+                | {n.split(".")[0] for n in before if n.startswith("bot")}
+            ):
+                sys.modules.pop(name, None)
+        for name in list(before):
+            if name not in sys.modules:
+                sys.modules[name] = before[name]
+
+
+@pytest.fixture(autouse=True)
+def _restore_environ_between_tests():
+    """Restore ``os.environ`` after each test.
+
+    Several tests assign ``os.environ[...]`` directly (not via monkeypatch), so
+    writer/heartbeat flags leaked into later tests in a single-process run.
+    """
+    import os as _os
+
+    snapshot = dict(_os.environ)
+    try:
+        yield
+    finally:
+        if dict(_os.environ) != snapshot:
+            _os.environ.clear()
+            _os.environ.update(snapshot)
+
+
+@pytest.fixture(autouse=True)
+def _reset_canonical_heartbeat_state_between_tests():
+    """Give every test a fresh canonical HeartbeatState.
+
+    The state is a process-wide singleton (shared via ``builtins``). Tests that
+    record heartbeats (or leave a healthy snapshot) otherwise change what later
+    tests observe: e.g. ``_heartbeat_ready`` reads canonical state before its
+    env fallback and reported a stale age taken from an earlier file.
+    Only acts if the module was already imported; never imports it itself.
+    """
+    def _reset() -> None:
+        for name in ("bot.heartbeat_state", "heartbeat_state"):
+            mod = sys.modules.get(name)
+            reset = getattr(mod, "reset_heartbeat_state_for_testing", None)
+            if callable(reset):
+                try:
+                    reset()
+                except Exception:
+                    pass
+
+    _reset()
+    try:
+        yield
+    finally:
+        _reset()

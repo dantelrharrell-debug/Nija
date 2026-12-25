@@ -132,13 +132,16 @@ def _record_observation(
     observed_mono: float,
     observed_epoch: float,
     source: str,
+    binding: Any = None,
 ) -> None:
     sequence = int(getattr(guard, "_BROKER_SEQUENCE", {}).get(broker_id, 0))
     observation_cls = getattr(guard, "_Observation", None)
     if observation_cls is None:
         return
     try:
-        observation = observation_cls(value, observed_mono, observed_epoch, sequence)
+        observation = observation_cls(
+            value, observed_mono, observed_epoch, sequence, binding
+        )
     except TypeError:
         observation = observation_cls(
             value=value,
@@ -167,6 +170,17 @@ def _capture_success(instance: Any, broker_id: str, raw: Any, started_mono: floa
     value = _scalar(raw)
     if value is None:
         return
+    # Rev 135: an observation made outside the bounded worker is recorded only
+    # when the adapter's identity can be established; it is bound to it.
+    identity = getattr(guard, "_identity", None)
+    binding = identity.binding_for(instance, broker_id) if identity is not None else None
+    if binding is None:
+        logger.warning(
+            "CAPITAL_REFRESH_OBSERVATION_NOT_RECORDED marker=%s broker=%s reason=unverifiable_adapter_identity",
+            MARKER,
+            broker_id,
+        )
+        return
 
     observed_epoch = _wall_ts(getattr(instance, "_balance_last_updated", None))
     getter = getattr(instance, "get_balance_fetch_timestamp", None)
@@ -191,7 +205,7 @@ def _capture_success(instance: Any, broker_id: str, raw: Any, started_mono: floa
         observed_epoch = finished_epoch
         source = "broker_success_clean_state"
 
-    _record_observation(guard, broker_id, value, observed_mono, observed_epoch, source)
+    _record_observation(guard, broker_id, value, observed_mono, observed_epoch, source, binding)
     logger.info(
         "CAPITAL_REFRESH_FETCH_SUCCESS marker=%s cycle_id=%s broker=%s latency=%.3f timestamp=%.6f source=%s",
         MARKER,
@@ -262,6 +276,7 @@ def _patch_guard(guard: ModuleType) -> bool:
     @wraps(original_init)
     def init(self: Any, broker_map: Dict[str, Any]) -> None:
         self._nija_v37_resolved = {}
+        self._nija_v37_bindings = {}
         self._nija_v37_lock = threading.Lock()
         original_init(self, broker_map)
 
@@ -273,9 +288,24 @@ def _patch_guard(guard: ModuleType) -> bool:
         if lock is not None:
             with lock:
                 if bid in resolved:
-                    value = resolved[bid]
-                    _decision(bid, bool((_scalar(value) or 0.0) > 0.0), "same_cycle_success_preserved")
-                    return value
+                    # Rev 137: a same-cycle sticky success is only valid for the
+                    # identity it was resolved under; any rebind drops it.
+                    ident = getattr(guard, "_identity", None)
+                    stored = getattr(self, "_nija_v37_bindings", {}).get(bid)
+                    still_ok = False
+                    if ident is not None and stored is not None:
+                        try:
+                            still_ok = bool(ident.verify(stored, ident.binding_for(broker, bid))[0])
+                        except Exception:
+                            still_ok = False
+                    if still_ok:
+                        value = resolved[bid]
+                        _decision(bid, bool((_scalar(value) or 0.0) > 0.0), "same_cycle_success_preserved")
+                        return value
+                    resolved.pop(bid, None)
+                    getattr(self, "_nija_v37_bindings", {}).pop(bid, None)
+                    _decision(bid, False, "same_cycle_success_dropped_identity_changed")
+                    return 0.0
 
         before_live = dict(getattr(getattr(guard, "_REFRESH_CONTEXT", object()), "live_brokers", {}) or {})
         value = original_result_for(self, bid, broker)
@@ -284,6 +314,9 @@ def _patch_guard(guard: ModuleType) -> bool:
             if lock is not None:
                 with lock:
                     resolved.setdefault(bid, value)
+                    _b = (getattr(self, "_bindings_now", {}) or {}).get(bid) or (getattr(self, "_bindings", {}) or {}).get(bid)
+                    if _b is not None:
+                        getattr(self, "_nija_v37_bindings", {}).setdefault(bid, _b)
             after_live = dict(getattr(getattr(guard, "_REFRESH_CONTEXT", object()), "live_brokers", {}) or {})
             live_record = after_live.get(bid)
             if bid not in before_live and isinstance(live_record, dict):
@@ -312,6 +345,14 @@ def _patch_guard(guard: ModuleType) -> bool:
         if lock is not None:
             with lock:
                 existing = resolved.get(bid)
+                _stored = getattr(self, "_nija_v37_bindings", {}).get(bid)
+            _ident = getattr(guard, "_identity", None)
+            _now_b = (getattr(self, "_bindings_now", {}) or {}).get(bid)
+            if existing is not None and not (
+                _ident is not None and _stored is not None and _now_b is not None
+                and _ident.verify(_stored, _now_b)[0]
+            ):
+                existing = None
             if (_scalar(existing) or 0.0) > 0.0:
                 _decision(bid, True, "same_cycle_success_preserved")
                 return float(_scalar(existing) or 0.0)
@@ -328,7 +369,16 @@ def _patch_guard(guard: ModuleType) -> bool:
         age_s = max(0.0, now - observed_mono) if observed_mono > 0.0 else float("inf")
         ttl_s = float(getattr(guard, "_freshness_ttl_seconds")())
         cached_value = _scalar(getattr(observation, "value", None))
-        fresh = bool(cached_value is not None and cached_value > 0.0 and age_s <= ttl_s)
+        identity_check = getattr(self, "observation_identity_check", None)
+        if callable(identity_check):
+            identity_ok, identity_reason = identity_check(bid, observation)
+        else:  # older guard without identity support must fail closed
+            identity_ok, identity_reason = False, "identity_support_missing"
+        if observation is not None and not identity_ok:
+            reason = f"{reason}|identity:{identity_reason}"
+        fresh = bool(
+            cached_value is not None and cached_value > 0.0 and age_s <= ttl_s and identity_ok
+        )
 
         if reason == "timeout":
             flight = getattr(self, "_flights", {}).get(bid)
@@ -361,6 +411,7 @@ def _patch_guard(guard: ModuleType) -> bool:
                 "value": float(cached_value),
                 "age_s": age_s,
                 "observed": True,
+                "identity_verified": True,
                 "observed_epoch": float(getattr(observation, "observed_epoch", 0.0) or 0.0),
                 "sequence": int(getattr(observation, "sequence", 0) or 0),
                 "cached_valid": True,
@@ -374,6 +425,9 @@ def _patch_guard(guard: ModuleType) -> bool:
             if lock is not None:
                 with lock:
                     resolved.setdefault(bid, float(cached_value))
+                    _nb = (getattr(self, "_bindings_now", {}) or {}).get(bid)
+                    if _nb is not None:
+                        getattr(self, "_nija_v37_bindings", {}).setdefault(bid, _nb)
             logger.warning(
                 "CAPITAL_REFRESH_BROKER_FETCH_TIMEOUT_FALLBACK marker=%s cycle_id=%s broker=%s reason=%s cached_payload=true cached_age_s=%.2f",
                 MARKER,
@@ -390,6 +444,7 @@ def _patch_guard(guard: ModuleType) -> bool:
             excluded[bid] = {
                 "age_s": age_s,
                 "observed": observation is not None,
+                "identity_verified": False,
                 "observed_epoch": float(getattr(observation, "observed_epoch", 0.0) or 0.0),
                 "reason": reason,
                 "cached_valid": False,

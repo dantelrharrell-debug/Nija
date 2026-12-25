@@ -394,6 +394,14 @@ def test_attempt_emergency_stop_recovery_clears_and_converges(monkeypatch):
         "bot.runtime_authority_convergence_repair_patch",
         convergence_module,
     )
+    # ``from bot import X`` prefers the package attribute over sys.modules; an
+    # earlier test that imported the real modules would shadow these fakes.
+    import bot as _bot_pkg
+
+    monkeypatch.setattr(_bot_pkg, "operator_emergency_stop_clear_patch", clear_module, raising=False)
+    monkeypatch.setattr(
+        _bot_pkg, "runtime_authority_convergence_repair_patch", convergence_module, raising=False
+    )
 
     assert guard._attempt_emergency_stop_recovery("unit_test") == 1
     assert calls == [

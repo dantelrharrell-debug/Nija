@@ -82,7 +82,7 @@ def _patch_get_broker_manager(stub_manager):
     return patchers
 
 
-def check_refresh_hydrates_from_registry_when_broker_map_empty():
+def test_refresh_hydrates_from_registry_when_broker_map_empty():
     """During the startup window, an empty broker_map triggers refresh_registry()
     then defers (returns early) — balances remain zero until sources are available."""
     _reset_state()
@@ -115,7 +115,7 @@ def check_refresh_hydrates_from_registry_when_broker_map_empty():
     assert authority.get_raw_per_broker("coinbase") == 0.0
 
 
-def check_refresh_hydration_skips_none_brokers():
+def test_refresh_hydration_skips_none_brokers():
     """None entries in the broker_map are skipped; non-None entries are fetched."""
     _reset_state()
     manager = _StubBrokerManagerReady(
@@ -140,7 +140,7 @@ def check_refresh_hydration_skips_none_brokers():
     assert authority.get_raw_per_broker("coinbase") == 50.0
 
 
-def check_refresh_prefers_explicit_broker_map_over_registry_hydration():
+def test_refresh_prefers_explicit_broker_map_over_registry_hydration():
     """Explicit broker_map is used as-is; registry brokers NOT in the map are excluded."""
     _reset_state()
     manager = _StubBrokerManagerReady({_StubBrokerKey("kraken"): _StubBroker(999.0)})
@@ -156,7 +156,7 @@ def check_refresh_prefers_explicit_broker_map_over_registry_hydration():
     assert authority.get_raw_per_broker("kraken") == 0.0
 
 
-def check_refresh_hydrates_zero_balance():
+def test_refresh_hydrates_zero_balance():
     """A refresh with confirmed zero balances should hydrate the authority."""
     _reset_state()
     manager = _StubBrokerManagerReady({"coinbase": _StubBroker(0.0)})
@@ -175,8 +175,8 @@ def check_refresh_hydrates_zero_balance():
 
 
 if __name__ == "__main__":
-    check_refresh_hydrates_from_registry_when_broker_map_empty()
-    check_refresh_hydration_skips_none_brokers()
-    check_refresh_prefers_explicit_broker_map_over_registry_hydration()
-    check_refresh_hydrates_zero_balance()
+    test_refresh_hydrates_from_registry_when_broker_map_empty()
+    test_refresh_hydration_skips_none_brokers()
+    test_refresh_prefers_explicit_broker_map_over_registry_hydration()
+    test_refresh_hydrates_zero_balance()
     print("✅ capital_authority_refresh_hydration_checks passed")

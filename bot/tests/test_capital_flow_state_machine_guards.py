@@ -1,19 +1,50 @@
-"""Regression checks for capital flow FSM coercion and terminal-transition guards."""
+"""Regression tests for capital-flow coordinator safety contracts.
+
+Authoritative contracts pinned here (sources in parentheses):
+
+* K1 freshness authority: ``CapitalAuthority.get_snapshot_publication_status()``
+  is the only source of truth for stale/expired publication; a stale publication
+  is never returned or announced as published
+  (bot/current_capital_snapshot_freshness_repair_patch.py docstring,
+  bot/tests/test_capital_snapshot_publication_status.py).
+* K2 zero live balance: a live balance of exactly 0 never resurrects a previous
+  positive balance.  The base coordinator drops zero rows; CapitalAuthority
+  rejects the resulting hollow snapshot fail-closed
+  (bot/capital_authority.py "EMPTY SNAPSHOT REJECTED"); v209 restores exact-zero
+  live entries only at runtime (bot/runtime_zero_balance_completeness_v209_patch.py).
+* K3 failed fetch (revised Rev 135): a failed fetch is never an observation; the
+  coordinator excludes the broker and never republishes the previous authority
+  balance.  The only sanctioned reuse is the identity-bound, TTL-limited,
+  explicitly labelled fallback of the v35 stall guard
+  (bot/capital_observation_identity.py, test_capital_observation_identity_v135).
+* K4 snapshot age: the base coordinator records the age of the PREVIOUS snapshot
+  (stage-2 comment); the runtime repair hook
+  bot/current_snapshot_freshness_repair.py reports the current snapshot's own age.
+
+NOTE: the original ``check_*`` functions were never collected by pytest and had
+drifted from these contracts (wrong patch target ``capital_authority`` vs the
+``bot.capital_authority`` module the coordinator imports, a dead
+``_current_refresh_requires_stale`` hook, and an exact ``== 0.0`` age).
+"""
 
 from __future__ import annotations
 
 import os
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from unittest.mock import patch
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pytest
 
-from capital_flow_state_machine import (
+import bot.capital_flow_state_machine as _cfsm
+from bot.capital_authority import SnapshotPublicationStatus
+from bot.capital_flow_state_machine import (
     CapitalBootstrapState,
     CapitalEventBus,
+    CapitalEventType,
     CapitalRefreshCoordinator,
     CapitalRuntimeStateMachine,
     get_capital_bootstrap_fsm,
@@ -58,6 +89,8 @@ class _PositiveBroker:
 
     def __init__(self, balance: float) -> None:
         self._balance = balance
+        # Rev 137: a positive observation must be bound to an authenticated account.
+        self.authenticated_account_id = 'acct-fixture-1'
 
     def get_account_balance(self):
         return self._balance
@@ -95,92 +128,134 @@ def _build_coordinator() -> tuple[CapitalRefreshCoordinator, CapitalRuntimeState
     return coordinator, runtime
 
 
-def check_zero_or_failed_fetch_never_reuses_stale_positive_balance() -> None:
+@contextmanager
+def _freshness_repair_scoped():
+    """Install the runtime freshness-repair hook on CapitalSnapshot, then undo it."""
+    import bot.current_snapshot_freshness_repair as repair
+
+    cls = _cfsm.CapitalSnapshot
+    already = id(cls) in repair._PATCHED_CLASSES
+    try:
+        repair._patch_snapshot_class(_cfsm)
+        yield
+    finally:
+        if not already:
+            if "__getattribute__" in cls.__dict__:
+                delattr(cls, "__getattribute__")
+            repair._PATCHED_CLASSES.discard(id(cls))
+
+
+def _refresh(authority, broker_map, trigger):
     coordinator, _runtime = _build_coordinator()
+    with patch("bot.capital_authority.get_capital_authority", return_value=authority):
+        return coordinator.execute_refresh(
+            broker_map=broker_map, trigger=trigger, open_exposure_usd=0.0
+        )
+
+
+def test_zero_live_balance_never_reuses_previous_positive_balance() -> None:
     authority = _StubAuthority(previous=250.0)
-
-    with patch("capital_authority.get_capital_authority", return_value=authority):
-        zero_snapshot = coordinator.execute_refresh(
-            broker_map={"kraken": _ZeroBalanceBroker()},
-            trigger="test_zero",
-            open_exposure_usd=0.0,
-        )
-        failed_snapshot = coordinator.execute_refresh(
-            broker_map={"kraken": _FailingBroker()},
-            trigger="test_fail",
-            open_exposure_usd=0.0,
-        )
-
-    assert zero_snapshot is not None
-    assert failed_snapshot is not None
-    assert zero_snapshot.real_capital == 0.0
-    assert failed_snapshot.real_capital == 0.0
-    assert zero_snapshot.broker_balances == {}
-    assert failed_snapshot.broker_balances == {}
+    snapshot = _refresh(authority, {"kraken": _ZeroBalanceBroker()}, "test_zero")
+    assert snapshot is not None
+    assert snapshot.real_capital == 0.0
+    assert snapshot.broker_balances == {}
+    assert all(s.real_capital == 0.0 for s, _w in authority.published)
 
 
-def check_enum_kraken_current_fetch_is_fresh_even_when_previous_snapshot_is_stale() -> None:
-    coordinator, _runtime = _build_coordinator()
+def test_hollow_zero_snapshot_is_rejected_by_real_authority_fail_closed() -> None:
+    from bot.tests.test_capital_snapshot_publication_status import _make_bare_ca
+
+    ca = _make_bare_ca()
+    ca._hydrated = True
+    snapshot = _refresh(ca, {"kraken": _ZeroBalanceBroker()}, "test_zero_real_ca")
+    assert snapshot is None
+
+
+def test_failed_fetch_never_reuses_previous_authority_balance() -> None:
+    """K3 (revised Rev 135): a failed fetch is not an observation.
+
+    The previous CapitalAuthority balance has no adapter/account provenance, so
+    the base coordinator excludes the broker instead of republishing it.
+    """
+    authority = _StubAuthority(previous=250.0)
+    snapshot = _refresh(authority, {"kraken": _FailingBroker()}, "test_fail_prev")
+    assert snapshot is not None
+    assert snapshot.broker_balances == {}
+    assert snapshot.real_capital == 0.0
+    assert all(s.real_capital == 0.0 for s, _w in authority.published)
+
+
+def test_failed_fetch_without_previous_balance_excludes_broker() -> None:
+    authority = _StubAuthority(previous=0.0)
+    snapshot = _refresh(authority, {"kraken": _FailingBroker()}, "test_fail_noprev")
+    assert snapshot is not None
+    assert snapshot.broker_balances == {}
+    assert snapshot.real_capital == 0.0
+
+
+def _enum_kraken_snapshot():
     authority = _StubAuthority(previous=0.0)
     authority.last_updated = datetime.now(timezone.utc) - timedelta(minutes=10)
-
-    with patch("capital_authority.get_capital_authority", return_value=authority):
-        snapshot = coordinator.execute_refresh(
-            broker_map={_BrokerType.KRAKEN: _TimestampedKrakenBroker(226.45)},
-            trigger="test_enum_kraken_freshness",
-            open_exposure_usd=0.0,
-        )
-
+    snapshot = _refresh(
+        authority,
+        {_BrokerType.KRAKEN: _TimestampedKrakenBroker(226.45)},
+        "test_enum_kraken_freshness",
+    )
     assert snapshot is not None
+    return snapshot
+
+
+def test_enum_kraken_current_fetch_is_fresh_even_when_previous_snapshot_is_stale() -> None:
+    snapshot = _enum_kraken_snapshot()
     assert snapshot.real_capital == 226.45
     assert snapshot.confidence.freshness_score > 0.90
     assert snapshot.is_fresh is True
     assert snapshot.is_stale is False
-    assert snapshot.snapshot_age_s == 0.0
+    # Base coordinator records the PREVIOUS snapshot's age (10 min), see K4.
+    assert snapshot.snapshot_age_s >= 590.0
 
 
-def check_expired_timeout_fallback_remains_stale() -> None:
+def test_runtime_repair_reports_current_snapshot_age_not_previous_age() -> None:
+    with _freshness_repair_scoped():
+        snapshot = _enum_kraken_snapshot()
+        assert snapshot.is_fresh is True
+        assert snapshot.is_stale is False
+        assert 0.0 <= snapshot.snapshot_age_s < 5.0
+    # Hook fully undone: base behaviour restored.
+    assert "__getattribute__" not in _cfsm.CapitalSnapshot.__dict__
+
+
+def test_stale_publication_is_never_returned_or_announced_as_published() -> None:
+    """Expired/stale fallback: CapitalAuthority publication status is authoritative."""
+    stale = SnapshotPublicationStatus(
+        accepted=False,
+        stale=True,
+        reason="snapshot expired at publish",
+        timestamp=datetime.now(timezone.utc),
+        expiry=datetime.now(timezone.utc) - timedelta(seconds=1),
+    )
+    authority = _StubAuthority(previous=250.0)
+    authority.get_snapshot_publication_status = lambda: stale
     coordinator, _runtime = _build_coordinator()
-    authority = _StubAuthority(previous=0.0)
-
-    with patch(
-        "capital_authority.get_capital_authority",
-        return_value=authority,
-    ), patch(
-        "capital_flow_state_machine._current_refresh_requires_stale",
-        return_value=True,
-    ):
+    events = []
+    coordinator._bus.subscribe(lambda e: events.append(e.event_type))
+    with patch("bot.capital_authority.get_capital_authority", return_value=authority):
         snapshot = coordinator.execute_refresh(
-            broker_map={_BrokerType.KRAKEN: _TimestampedKrakenBroker(226.45)},
+            broker_map={"kraken": _FailingBroker()},
             trigger="test_expired_fallback",
             open_exposure_usd=0.0,
         )
+    coordinator._bus.dispatch_pending()
+    assert snapshot is None
+    assert CapitalEventType.SNAPSHOT_PUBLISHED not in events
+    assert CapitalEventType.REFRESH_REQUESTED in events
 
-    assert snapshot is not None
-    assert snapshot.is_fresh is False
-    assert snapshot.is_stale is True
 
-
-def check_runtime_refresh_does_not_mutate_terminal_bootstrap_state() -> None:
+def test_runtime_refresh_does_not_mutate_terminal_bootstrap_state() -> None:
     coordinator, _runtime = _build_coordinator()
     bootstrap = get_capital_bootstrap_fsm()
     bootstrap.force_transition(CapitalBootstrapState.RUNNING, "test terminal")
     authority = _StubAuthority(previous=0.0)
-
-    with patch("capital_authority.get_capital_authority", return_value=authority):
-        snapshot = coordinator.execute_refresh(
-            broker_map={"kraken": _PositiveBroker(50.0)},
-            trigger="test_terminal_skip",
-            open_exposure_usd=0.0,
-        )
-
+    snapshot = _refresh(authority, {"kraken": _PositiveBroker(50.0)}, "test_terminal_skip")
     assert snapshot is not None
     assert bootstrap.state == CapitalBootstrapState.RUNNING
-
-
-if __name__ == "__main__":
-    check_zero_or_failed_fetch_never_reuses_stale_positive_balance()
-    check_enum_kraken_current_fetch_is_fresh_even_when_previous_snapshot_is_stale()
-    check_expired_timeout_fallback_remains_stale()
-    check_runtime_refresh_does_not_mutate_terminal_bootstrap_state()
-    print("✅ test_capital_flow_state_machine_guards passed")
