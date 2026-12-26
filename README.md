@@ -1,5 +1,16 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
+## Operational activation policy | December 20, 2026
+
+NIJA prioritizes independently qualified activation of existing systems over expansion of development scope. Each system has an independent operational lane, dashboard status, data ownership and failure boundary, with explicit controlled interfaces.
+
+- Qualify Academy, Trading IQ and Founding 100 independently using authorized isolated payment testing and verified fulfillment evidence.
+- Prioritize Kraken brokerage qualification, then Coinbase and OKX, subject to provider eligibility, applicable regulatory requirements and separate release authorization.
+- Preserve and qualify existing website, commerce, fulfillment, business communications, analytics and AI service integrations.
+- Reuse eligible existing infrastructure; Codespaces is not a runtime or development prerequisite. Target zero additional spending; do not incur charges without explicit approval.
+- Require exact-release evidence, independent review, durable recovery and hosted acceptance before declaring a lane operational. Keep confidential evidence in restricted storage.
+
+This policy does not certify any new live system, authorize production deployment or change existing trading, billing or security safeguards. Historical checkpoints below remain intact.
 ## Website disaster recovery & complete reconstruction blueprint — December 14, 2026
 
 **Scope:** Recreate https://nijaaitrading.com from an empty hosting environment through the latest independently verified website checkpoint, without depending on continued access to the original IONOS builder. This is a recovery runbook, not evidence that a complete export or restoration exists. The website and trading engine are independent release boundaries. Keep production trading in READ_ONLY_RECOVERY with `allow_new_orders=false`; do not activate live payments or change DNS without separate owner approval.
