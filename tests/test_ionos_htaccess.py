@@ -12,8 +12,7 @@ sys.path.insert(0, str(ROOT / "ops/website/ionos"))
 import build_htaccess  # noqa: E402
 
 HTACCESS = (ROOT / "ops/website/ionos/.htaccess").read_text(encoding="utf-8")
-ROUTE_RULES = [re.compile(m, re.I)
-               for m in re.findall(r"^  RewriteRule (\^\S+\$) index\.html \[NC,L\]$", HTACCESS, re.M)]
+ROUTE_RULES = [re.compile(m) for m in re.findall(r"^  RewriteRule (\^\S+\$) index\.html \[L\]$", HTACCESS, re.M)]
 
 
 def served_as_app(path: str) -> bool:
@@ -37,14 +36,15 @@ class IonosHtaccessRoutingTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(served_as_app(path))
 
-    def test_route_case_matches_react_router(self):
-        self.assertTrue(served_as_app("/Pricing"))
-        self.assertTrue(served_as_app("/ACADEMY/Ages-5-8"))
-        self.assertFalse(served_as_app("/Pricing-x"))
+    def test_only_canonical_lowercase_paths_get_200(self):
+        self.assertTrue(served_as_app("/legal/privacy"))
+        self.assertTrue(served_as_app("/legal/risk-disclosure"))
+        for path in ("/legal/foo", "/legal/termsx", "/Pricing", "/legal/Privacy", "/ACADEMY/Ages-5-8", "/academy/Ages-5-8/lesson/1"):
+            self.assertFalse(served_as_app(path), path)
 
     def test_ionos_backend_and_font_paths_bypass_route_rules(self):
         bypass = HTACCESS.index("  RewriteRule ^\\.sfs - [L]")
-        first_route = HTACCESS.index(" index.html [NC,L]")
+        first_route = HTACCESS.index(" index.html [L]")
         self.assertLess(bypass, first_route)
 
     def test_404_keeps_app_shell_and_status(self):

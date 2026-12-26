@@ -68,7 +68,8 @@ def route_patterns(bundle_js: str) -> list[str]:
     params = {
         ":ageGroup": "(?:" + "|".join(_literal(a) for a in age_groups) + ")",
         ":lessonIndex": "[0-9]{1,3}",
-        ":type": "[a-z0-9-]{1,40}",
+        # /legal/:type keys in Policies-*.js; any other value falls back to Terms, so it is not a page.
+        ":type": "(?:terms|privacy|terms-of-service|privacy-policy|risk-disclosure|cancellation-policy)",
     }
     patterns = set()
     for path in sorted(set(_ROUTE_RE.findall(bundle_js))):
@@ -135,8 +136,9 @@ def build_htaccess(index_html: str, bundle_js: str, bundle_name: str, csp_header
         "  RewriteRule ^ - [L]",
         "  RewriteRule ^\\.sfs - [L]",
     ]
-    # React Router matches paths case-insensitively unless a route sets caseSensitive.
-    lines += [f"  RewriteRule ^{pattern}/?$ index.html [NC,L]" for pattern in routes]
+    # Case-sensitive on purpose: the app's slug and policy lookups are case-sensitive, so only canonical
+    # lowercase paths get 200; other casings still render via ErrorDocument but return 404.
+    lines += [f"  RewriteRule ^{pattern}/?$ index.html [L]" for pattern in routes]
     lines += ["</IfModule>", ""]
     return "\n".join(lines)
 

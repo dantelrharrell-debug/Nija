@@ -23,9 +23,9 @@ expect() { local want=$1 path=$2 got; got=$(curl -s -o /dev/null -w '%{http_code
   printf '%-4s %-4s %s\n' "$want" "$got" "$path"; [ "$got" = "$want" ] || fail=1; }
 echo "WANT GOT  PATH"
 for p in $(grep -oE '<loc>[^<]+' "$WORK/sitemap.xml" | sed -E 's#<loc>https://nijaaitrading.com##'); do expect 200 "${p:-/}"; done
-for p in /Pricing /ACADEMY/Ages-5-8 /admin /dashboard /course-access /academy/dashboard /academy/ages-5-8/lesson/3 /academy/ages-66-plus/certificate \
+for p in /admin /dashboard /course-access /academy/dashboard /academy/ages-5-8/lesson/3 /academy/ages-66-plus/certificate \
          /legal/privacy /pricing/ /robots.txt /sitemap.xml /assets/$(basename "$BUNDLE") /static/nija-logo-official.png; do expect 200 "$p"; done
-for p in /this-does-not-exist-xyz /a/b/c /academy/ages-99-100 /academy/courses/x /pricingx /admin/../etc/passwd /.env /wp-login.php; do expect 404 "$p"; done
+for p in /legal/foo /Pricing /legal/Privacy /ACADEMY/Ages-5-8 /this-does-not-exist-xyz /a/b/c /academy/ages-99-100 /academy/courses/x /pricingx /admin/../etc/passwd /.env /wp-login.php; do expect 404 "$p"; done
 body404=$(curl -s "$BASE/this-does-not-exist-xyz" | sha256sum | cut -c1-16); bodyidx=$(sha256sum < "$WORK/index.html" | cut -c1-16)
 echo "404 body == index.html: $([ "$body404" = "$bodyidx" ] && echo yes || { echo no; fail=1; })"
 curl -sI "$BASE/" | grep -iE '^(strict-transport-security|content-security-policy)' | cut -c1-120
