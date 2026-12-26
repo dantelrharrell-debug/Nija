@@ -135,7 +135,8 @@ def build_htaccess(index_html: str, bundle_js: str, bundle_name: str, csp_header
         "  RewriteRule ^ - [L]",
         "  RewriteRule ^\\.sfs - [L]",
     ]
-    lines += [f"  RewriteRule ^{pattern}/?$ index.html [L]" for pattern in routes]
+    # React Router matches paths case-insensitively unless a route sets caseSensitive.
+    lines += [f"  RewriteRule ^{pattern}/?$ index.html [NC,L]" for pattern in routes]
     lines += ["</IfModule>", ""]
     return "\n".join(lines)
 
