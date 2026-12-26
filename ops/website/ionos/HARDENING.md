@@ -11,6 +11,12 @@ It is **not deployed**. Deploying it is a production change and needs Dante's ap
 | No `Strict-Transport-Security` header. | `max-age=300`, no `includeSubDomains`, no `preload` (stage 1). |
 | No Content-Security-Policy. | `Content-Security-Policy-Report-Only` with the 3 executable inline scripts pinned by SHA-256, same-origin app/backend, Google tag, Printful images, `frame-ancestors 'none'`, `object-src 'none'`. |
 
+**Report-Only protects nothing.** In stage 1, browsers only report CSP violations. `frame-ancestors`, `object-src`
+and the `script-src` hash list do not block clickjacking, plugins or injected scripts until stage 2 sends the
+enforcing `Content-Security-Policy` header. Stage 2 needs its own browser test and Dante's approval for that exact file.
+The unit tests check the policy text, not browser enforcement. `X-Frame-Options: DENY` is not added; add it only
+after confirming nothing legitimately embeds the site and with owner approval.
+
 Not changed: robots.txt, sitemap, page content. The reported "duplicate meta description" was a false
 positive: `index.html` has one `<meta name="description">`; the second match is a `querySelector` in inline JS.
 
@@ -39,7 +45,7 @@ The builder refuses unknown dynamic route segments, so a new `:param` route need
 | Stage | Change | Hold |
 |---|---|---|
 | 1 | This file (HSTS 300 s, CSP Report-Only) | 7 days of clean console checks |
-| 2 | HSTS `max-age=86400`; CSP enforced (`build_htaccess.py --enforce-csp`) | 14 days |
+| 2 | HSTS `max-age=86400`; CSP enforced (`build_htaccess.py --enforce-csp`), first protective stage; separate test + approval | 14 days |
 | 3 | HSTS `max-age=31536000` | `includeSubDomains`/`preload` only after every subdomain is HTTPS-only |
 
 ## Rollback

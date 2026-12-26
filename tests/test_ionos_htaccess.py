@@ -63,7 +63,8 @@ class IonosHtaccessHeaderTests(unittest.TestCase):
         self.assertNotIn("preload", HTACCESS)
         self.assertNotIn("includeSubDomains", HTACCESS)
 
-    def test_csp_blocks_framing_plugins_and_eval(self):
+    def test_csp_policy_text_denies_framing_plugins_and_eval(self):
+        """Policy content only: Report-Only enforces none of these until the separately approved enforcing stage."""
         csp = self.csp()
         self.assertEqual(csp["frame-ancestors"], "'none'")
         self.assertEqual(csp["object-src"], "'none'")
