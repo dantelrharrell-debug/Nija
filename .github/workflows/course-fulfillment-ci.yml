@@ -3,6 +3,7 @@ name: Foundations course delivery tests
 on:
   pull_request:
     paths:
+      - 'requirements-billing.txt'
       - 'billing_service.py'
       - 'billing_service_store.py'
       - 'course_fulfillment.py'
@@ -17,6 +18,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'requirements-billing.txt'
       - 'billing_service.py'
       - 'billing_service_store.py'
       - 'course_fulfillment.py'

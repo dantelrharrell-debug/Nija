@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main, release/justcall-handoff-only-20261017 ]
 
+permissions:
+  contents: read
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
