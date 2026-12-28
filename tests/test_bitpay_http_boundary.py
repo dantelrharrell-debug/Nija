@@ -14,7 +14,8 @@ from bitcoin_billing import BitPayClient, BitcoinBillingError, register_bitcoin_
     "https://bitpay.com/api", "https://bitpay.com?next=other",
     "https://bitpay.com#other", "https://127.0.0.1",
 ])
-def test_unapproved_origin_is_rejected_before_transport(origin):
+def test_unapproved_origin_is_rejected_before_transport(origin: str) -> None:
+    """Reject alternate origins before any HTTP call."""
     session = Mock()
     with pytest.raises(BitcoinBillingError, match="^bitpay_api_origin_invalid$"):
         BitPayClient("synthetic", base_url=origin, session=session)
@@ -27,7 +28,8 @@ def test_unapproved_origin_is_rejected_before_transport(origin):
     "", "../invoices", "a/b", "a\\b", "a?token=x", "a#other",
     "%2e%2e", "a\n", "a\r", "a b", "é", "a" * 129, None, 7,
 ])
-def test_invoice_id_cannot_change_the_request_target(invoice_id):
+def test_invoice_id_cannot_change_the_request_target(invoice_id: object) -> None:
+    """Reject path, query and control syntax supplied as an invoice ID."""
     session = Mock()
     client = BitPayClient("synthetic", session=session)
     with pytest.raises(BitcoinBillingError, match="^bitpay_invoice_id_invalid$"):
@@ -36,7 +38,8 @@ def test_invoice_id_cannot_change_the_request_target(invoice_id):
 
 
 @pytest.mark.parametrize("origin", ["https://bitpay.com", "https://test.bitpay.com"])
-def test_valid_invoice_stays_on_provider_without_redirects(origin):
+def test_valid_invoice_stays_on_provider_without_redirects(origin: str) -> None:
+    """Preserve valid provider retrieval while disabling redirects."""
     session = Mock()
     session.get.return_value.status_code = 200
     session.get.return_value.json.return_value = {"data": {"id": "invoice_1-Ab"}}
@@ -51,7 +54,8 @@ def test_valid_invoice_stays_on_provider_without_redirects(origin):
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 @pytest.mark.parametrize("operation", ["create", "retrieve"])
-def test_redirect_cannot_forward_provider_credentials(status, operation):
+def test_redirect_cannot_forward_provider_credentials(status: int, operation: str) -> None:
+    """Reject redirect responses from both credential-bearing operations."""
     session = Mock()
     response = session.get.return_value = session.post.return_value = Mock(status_code=status)
     client = BitPayClient("synthetic", session=session)
@@ -68,7 +72,8 @@ def test_redirect_cannot_forward_provider_credentials(status, operation):
     response.json.assert_not_called()
 
 
-def test_identity_exception_details_are_not_returned(monkeypatch):
+def test_identity_exception_details_are_not_returned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Return a fixed identity error instead of private exception contents."""
     monkeypatch.setenv("NIJA_BITCOIN_PAYMENTS_ENABLED", "true")
     app = Flask(__name__)
     register_bitcoin_routes(app, store_getter=Mock(),
@@ -79,7 +84,8 @@ def test_identity_exception_details_are_not_returned(monkeypatch):
     assert response.get_json() == {"error": "invalid_billing_identity"}
 
 
-def test_callback_uses_durable_invoice_identity_and_redacts_errors(caplog):
+def test_callback_uses_durable_invoice_identity_and_redacts_errors(caplog: pytest.LogCaptureFixture) -> None:
+    """Reconcile durable identity and keep provider exceptions out of logs."""
     app = Flask(__name__)
     store = Mock()
     store.get_bitcoin_order_by_invoice.return_value = {"bitpay_invoice_id": "durable_1"}
