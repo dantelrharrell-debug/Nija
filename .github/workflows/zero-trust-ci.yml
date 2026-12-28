@@ -42,7 +42,7 @@ jobs:
       NIJA_DEFER_RUNTIME_SITE_HOOKS: "1"
     steps:
       - name: Harden Runner (Network Egress Control)
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -118,7 +118,7 @@ jobs:
       id-token: write
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -219,7 +219,7 @@ jobs:
               bot/tests/test_runtime_kraken_margin_full_protection_v371.py
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -286,7 +286,7 @@ jobs:
       contents: read
     steps:
       - name: Cleanup Artifacts
-        uses: geekyeggo/delete-artifact@v2
+        uses: geekyeggo/delete-artifact@54ab544f12cdb7b71613a16a2b5a37a9ade990af # v2
         with:
           name: build-artifacts-${{ github.sha }}
           failOnError: false
