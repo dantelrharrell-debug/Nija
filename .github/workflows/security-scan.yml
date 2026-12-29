@@ -69,7 +69,7 @@ jobs:
 
     - name: Gitleaks Secret Scan (with config)
       if: github.event_name != 'pull_request'
-      uses: gitleaks/gitleaks-action@v2
+      uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # upstream v2, 2026-12-28
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }} # Only required for Gitleaks Enterprise
@@ -119,7 +119,7 @@ jobs:
 
     - name: TruffleHog Secret Scan (Pull Request)
       if: github.event_name == 'pull_request'
-      uses: trufflesecurity/trufflehog@main
+      uses: trufflesecurity/trufflehog@de08ba546b29b41af0a67d8eb5e2e85f60182a3c # upstream main, 2026-12-28
       with:
         path: ./
         base: ${{ github.event.pull_request.base.sha }}
@@ -130,7 +130,7 @@ jobs:
       # Only scan diff when github.event.before is valid (not the Git null SHA)
       # The null SHA (all zeros) indicates a new branch or initial commit
       if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
-      uses: trufflesecurity/trufflehog@main
+      uses: trufflesecurity/trufflehog@de08ba546b29b41af0a67d8eb5e2e85f60182a3c # upstream main, 2026-12-28
       with:
         path: ./
         base: ${{ github.event.before }}
@@ -140,14 +140,14 @@ jobs:
     - name: TruffleHog Secret Scan (Push - Full Scan for New Branch)
       # Full scan when github.event.before is the Git null SHA (new branch/initial commit)
       if: github.event_name == 'push' && github.event.before == '0000000000000000000000000000000000000000'
-      uses: trufflesecurity/trufflehog@main
+      uses: trufflesecurity/trufflehog@de08ba546b29b41af0a67d8eb5e2e85f60182a3c # upstream main, 2026-12-28
       with:
         path: ./
         extra_args: --debug --only-verified
 
     - name: TruffleHog Secret Scan (Scheduled/Full Scan)
       if: github.event_name == 'schedule'
-      uses: trufflesecurity/trufflehog@main
+      uses: trufflesecurity/trufflehog@de08ba546b29b41af0a67d8eb5e2e85f60182a3c # upstream main, 2026-12-28
       with:
         path: ./
         extra_args: --debug --only-verified
@@ -255,6 +255,9 @@ jobs:
 
     - name: Verify balance diagnostic credential redaction without broker access
       run: python -S -m unittest discover -s tests -p 'test_balance_diagnostic_redaction.py' -v
+
+    - name: Verify Redis probe TLS and diagnostic privacy offline
+      run: python -S -m unittest discover -s tests -p 'test_redis_probe_tls.py' -v
 
     - name: Run pre-commit on all files
       id: precommit
