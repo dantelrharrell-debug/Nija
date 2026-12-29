@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import secrets
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Callable, Iterable, Optional
+from urllib.parse import quote
 
 import requests
 from flask import Blueprint, jsonify, request
@@ -27,6 +29,7 @@ from pricing_policy import OFFERS
 logger = logging.getLogger("nija.billing.bitcoin")
 
 _BITPAY_VERSION = "2.0.0"
+_BITPAY_BASE_URLS = {"https://bitpay.com", "https://test.bitpay.com"}
 _VERIFIED_STATES = {"confirmed", "complete"}
 _PENDING_STATES = {"new", "paid"}
 _FAILED_STATES = {"expired", "invalid", "declined"}
@@ -56,6 +59,8 @@ class BitPayClient:
             raise RuntimeError("BITPAY_POS_TOKEN is not configured")
         self.token = token
         self.base_url = str(base_url or "https://bitpay.com").rstrip("/")
+        if self.base_url not in _BITPAY_BASE_URLS:
+            raise BitcoinBillingError("bitpay_api_origin_invalid")
         self.timeout_seconds = max(1.0, float(timeout_seconds))
         self.session = session or requests.Session()
 
@@ -116,17 +121,26 @@ class BitPayClient:
             json=payload,
             headers=self.headers,
             timeout=self.timeout_seconds,
+            allow_redirects=False,
         )
+        if 300 <= response.status_code < 400:
+            raise BitcoinBillingError("bitpay_redirect_rejected")
         response.raise_for_status()
         return self._unwrap(response.json())
 
     def retrieve_invoice(self, invoice_id: str) -> dict[str, Any]:
+        """Retrieve one opaque invoice identifier from the configured provider."""
+        if not isinstance(invoice_id, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", invoice_id) is None:
+            raise BitcoinBillingError("bitpay_invoice_id_invalid")
         response = self.session.get(
-            f"{self.base_url}/invoices/{invoice_id}",
+            f"{self.base_url}/invoices/{quote(invoice_id, safe='')}",
             params={"token": self.token},
             headers=self.headers,
             timeout=self.timeout_seconds,
+            allow_redirects=False,
         )
+        if 300 <= response.status_code < 400:
+            raise BitcoinBillingError("bitpay_redirect_rejected")
         response.raise_for_status()
         return self._unwrap(response.json())
 
@@ -239,8 +253,8 @@ def register_bitcoin_routes(
 
         try:
             identity = identity_loader()
-        except identity_errors as exc:
-            return jsonify({"error": str(exc)}), 401
+        except identity_errors:
+            return jsonify({"error": "invalid_billing_identity"}), 401
         except RuntimeError:
             logger.exception("Bitcoin checkout identity configuration is incomplete")
             return jsonify({"error": "billing_temporarily_unavailable"}), 503
@@ -350,16 +364,16 @@ def register_bitcoin_routes(
             return ("", 200)
 
         try:
-            invoice = client_factory().retrieve_invoice(invoice_id)
-        except Exception:
-            logger.exception("Could not reconcile BitPay invoice %s", invoice_id)
+            invoice = client_factory().retrieve_invoice(str(record["bitpay_invoice_id"]))
+        except Exception as exc:
+            logger.error("Could not reconcile BitPay invoice (%s)", type(exc).__name__)
             # Non-2xx asks the provider to retry the notification.
             return jsonify({"error": "bitcoin_reconciliation_failed"}), 503
 
         try:
             status = _validate_authoritative_invoice(invoice, record)
         except BitcoinBillingError as exc:
-            logger.warning("Rejected BitPay invoice authority mismatch %s: %s", invoice_id, exc)
+            logger.warning("Rejected BitPay invoice authority mismatch")
             store.update_bitcoin_order_state(
                 invoice_id=invoice_id,
                 provider_status=str(invoice.get("status") or "mismatch").lower(),

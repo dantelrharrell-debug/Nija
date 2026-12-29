@@ -96,8 +96,8 @@ def _read_resp(sock_obj: socket.socket):
     if prefix == b"+":
         return _read_line(sock_obj).decode("utf-8", errors="replace")
     if prefix == b"-":
-        msg = _read_line(sock_obj).decode("utf-8", errors="replace")
-        raise RuntimeError(f"Redis error reply: {msg}")
+        _read_line(sock_obj)
+        raise RuntimeError("Redis error reply")
     if prefix == b":":
         return int(_read_line(sock_obj))
     if prefix == b"$":
@@ -121,18 +121,24 @@ def _ping_once(redis_url: str, timeout_s: float = 5.0) -> str:
     port = parsed.port
     if not host or port is None:
         raise RuntimeError("Invalid Redis URL (missing host/port)")
+    if scheme not in {"redis", "rediss"}:
+        raise RuntimeError("Unsupported Redis URL scheme")
+    if parsed.password and scheme != "rediss":
+        raise RuntimeError("Redis credentials require TLS")
 
     raw_sock = socket.create_connection((host, int(port)), timeout=timeout_s)
     sock_obj: socket.socket = raw_sock
     try:
         if scheme == "rediss":
             context = ssl.create_default_context()
-            sock_obj = context.wrap_socket(raw_sock, server_hostname=host)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls_sock = context.wrap_socket(raw_sock, server_hostname=host)
+            sock_obj = tls_sock
 
-        if parsed.password:
-            user = parsed.username or "default"
-            sock_obj.sendall(_resp(["AUTH", user, parsed.password]))
-            _read_resp(sock_obj)
+            if parsed.password:
+                user = parsed.username or "default"
+                tls_sock.sendall(_resp(["AUTH", user, parsed.password]))
+                _read_resp(tls_sock)
 
         db_raw = (parsed.path or "").lstrip("/")
         db = db_raw if db_raw.isdigit() else "0"
@@ -142,7 +148,9 @@ def _ping_once(redis_url: str, timeout_s: float = 5.0) -> str:
 
         sock_obj.sendall(_resp(["PING"]))
         pong = _read_resp(sock_obj)
-        return str(pong)
+        if pong != "PONG":
+            raise RuntimeError("Unexpected Redis PING response")
+        return "PONG"
     finally:
         try:
             sock_obj.close()
@@ -186,7 +194,7 @@ def _prioritized_alt_urls(primary_url: str) -> list[str]:
             return (0, host)
         if host.endswith(".proxy.rlwy.net") or host.endswith(".up.railway.app"):
             return (3, host)
-        if ".rlwy.net" in host:
+        if host.endswith(".rlwy.net"):
             return (2, host)
         return (1, host)
 
@@ -281,7 +289,7 @@ def main() -> int:
 
         return 0
     except Exception as exc:
-        print(f"RESULT: Redis connectivity FAILED: {exc}")
+        print(f"RESULT: Redis connectivity FAILED ({type(exc).__name__})")
         return 1
 
 
