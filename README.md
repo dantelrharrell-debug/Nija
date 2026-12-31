@@ -1,5 +1,21 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
+## Operational checkpoint | December 30, 2026 (Pacific)
+
+**Commercial activation is independent of automated trading.** Each revenue lane must satisfy its own applicable payment, delivery, refund, recovery and operational requirements. Do not impose trading-only clearance on standalone educational or retail products.
+
+| Lane | Latest reported evidence | Remaining acceptance |
+| --- | --- | --- |
+| Academy ($99) | Detached actual-repository [candidate 366e1045](https://github.com/dantelrharrell-debug/Nija/commit/366e1045e59e210df0a33ca50448c2c0dd4f4975); 40/40 scoped local checks reported passing. | Hosted PostgreSQL role/TLS/schema and recovery, cross-receiver isolation, Stripe TEST tax/API compatibility, signed payment, private delivery, refund/revocation and independent review. |
+| Trading IQ | $1.75 successor offer under TEST qualification; 69/69 scoped local checks reported passing. | Actual PostgreSQL routine/ACL validation, offer binding, webhook isolation, hosted payment/report/refund and recovery. No LIVE price change inferred. |
+| Founding 100 | Existing $50/month terms and 14-day trial beginning after first verified qualifying live trade preserved. | Separate hosted billing qualification; no premature trial or billing. |
+| NIJA Store | Existing storefront and fulfillment infrastructure. | Verify public availability, checkout, fulfillment funding, tax documentation and payout reconciliation independently. |
+| Marketing and revenue | Prioritize no-cost organic acquisition and consenting-lead conversion. | Direct purchase traffic only to qualified offers; reconcile actual payments, refunds, fulfillment costs and bank settlements. Target $1 net operating profit per verified unique visitor, not guaranteed. |
+
+Local fixture tests and detached review objects are not hosted acceptance or release clearance. Actual customer-generated revenue and bank deposits are not established by this checkpoint. Preserve READ_ONLY_RECOVERY, `allow_new_orders=false`, independent human review and witnessed recovery where applicable, and $0 additional spending. No production deployment, LIVE payment changes, credential/network changes or trading activation is authorized by this documentation update. Confidential provider and customer evidence remains restricted.
+
+---
+
 ## Operational activation policy | December 20, 2026
 
 NIJA prioritizes independently qualified activation of existing systems over expansion of development scope. Each system has an independent operational lane, dashboard status, data ownership and failure boundary, with explicit controlled interfaces.
