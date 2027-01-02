@@ -1,5 +1,23 @@
 # NIJA AI Trading LLC — Trading Platform Architecture & Recovery Guide
 
+## Operational checkpoint | January 1, 2027 (Pacific)
+
+NIJA AI Trading LLC is an education-first trading technology business, not an investment advisory service. Commercial qualification and automated-trading recovery are independent release boundaries.
+
+| Workstream | Current recorded status |
+| --- | --- |
+| Trading platform | Read-only recovery remains in force. Recent reported runtime synchronization is progress, not independent execution certification. New orders remain disabled. |
+| Academy and Trading IQ | Engineering qualification continues; hosted payment, delivery, refund, recovery and applicable independent acceptance remain required before paid activation. |
+| Educational workshop and journal | Standalone offer qualification authorized; not released by this checkpoint. |
+| Merchandise | Existing commerce and fulfillment infrastructure; verify applicable provider eligibility, funding, tax and positive transaction economics independently. |
+| Founding 100 | Waitlist; preserve the approved trial trigger and separate billing acceptance. |
+
+Prioritize the first independently qualified offer, without waiting for unrelated products or trading recovery. Verify actual customer receipts, fees, refunds, tax, fulfillment costs and bank settlement before reporting realized cash flow. The target of $1 net operating profit per verified unique visitor is not an achieved result or guarantee.
+
+Preserve `READ_ONLY_RECOVERY`, `allow_new_orders=false`, applicable independent review, separate final release authorization and $0 additional owner-funded spending. No production deployment, live payment, credential change or trading activation is authorized by this documentation. Historical checkpoints below are retained; confidential evidence remains private.
+
+---
+
 ## Operational checkpoint | December 30, 2026 (Pacific)
 
 **Commercial activation is independent of automated trading.** Each revenue lane must satisfy its own applicable payment, delivery, refund, recovery and operational requirements. Do not impose trading-only clearance on standalone educational or retail products.
