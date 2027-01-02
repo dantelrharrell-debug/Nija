@@ -1,10 +1,27 @@
 # NIJA AI Trading LLC — Platform, Operations & Recovery
 
-Official project documentation. Revised January 1, 2027 (Pacific).
+Official project documentation. Revised January 2, 2027 (Pacific).
+
+## Current operational status — January 2, 2027 (Pacific)
+
+This checkpoint supersedes earlier open-status descriptions without invalidating historical evidence.
+
+| Workstream | Recorded status and next action |
+| --- | --- |
+| Academy ($99) | Owner acceptance and synthetic recipient archive integrity reported PASS. Paid activation remains subject to applicable licensing, tax, settlement, channel scope and final release approval. |
+| Trading IQ | Security qualification remains held; resolve exact outstanding findings before hosted acceptance. |
+| Billing | Isolated candidate regression progress recorded; additional negative cases remain unresolved. Not a production release. |
+| Workshop, journal and merchandise | Independent qualification and positive transaction economics required; no new activation certified. |
+| Founding 100 | Waitlist; approved qualifying-trade trial trigger unchanged. |
+| Website | Private conversion-funnel preview reported tested; visual, navigation and consent QA plus separate publication approval remain. |
+| Market Mastery | Planned private educational simulation upgrade: career progression, risk planning, market scenarios, replay and journal; reward decision quality rather than trading frequency or profit. No implementation or public release certified. |
+| Trading | READ_ONLY_RECOVERY; allow_new_orders=false. Independent execution certification remains outstanding. |
+
+Keep commercial lanes independent. No genuine customer settlement certified by this checkpoint. Preserve zero additional owner-funded spending, free core educational gameplay, no wagering or paid gameplay advantages, and separate release approvals.
 
 ## Commercial verification update — January 1, 2027
 
-Authenticated commerce readback confirms the Academy $99 digital course remains in draft with its course archive attached. Attachment and stated delivery/refund terms do not establish successful recipient delivery, enforced download limits or refund revocation. Complete product-specific acceptance before paid activation.
+Authenticated commerce readback confirms the Academy $99 digital course remains in draft with its course archive attached. Attachment alone did not establish recipient delivery or refund enforcement at that checkpoint; see January 2 status for subsequent acceptance evidence. Complete product-specific acceptance before paid activation.
 
 Prioritize the first independently qualified offer. Reconcile applicable gross-receipts taxes, processor fees, refunds, fulfillment costs and actual bank settlement. Documentation-only changes must not trigger unnecessary deployments or incremental costs; verify CI and deployment triggers before merging.
 
