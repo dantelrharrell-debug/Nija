@@ -2,6 +2,12 @@
 
 Official project documentation. Revised January 1, 2027 (Pacific).
 
+## Commercial verification update — January 1, 2027
+
+Authenticated commerce readback confirms the Academy $99 digital course remains in draft with its course archive attached. Attachment and stated delivery/refund terms do not establish successful recipient delivery, enforced download limits or refund revocation. Complete product-specific acceptance before paid activation.
+
+Prioritize the first independently qualified offer. Reconcile applicable gross-receipts taxes, processor fees, refunds, fulfillment costs and actual bank settlement. Documentation-only changes must not trigger unnecessary deployments or incremental costs; verify CI and deployment triggers before merging.
+
 ## Operational checkpoint | January 1, 2027 (Pacific)
 
 NIJA AI Trading LLC is an education-first trading technology business, not an investment advisory service. Commercial qualification and automated-trading recovery are independent release boundaries.
